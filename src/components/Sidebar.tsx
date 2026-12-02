@@ -64,9 +64,12 @@ export const Sidebar = memo(function Sidebar({
     <div className="flex h-full flex-col bg-white dark:bg-[#111827] border-r border-slate-200 dark:border-slate-800">
       {/* Brand header */}
       <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800 shrink-0">
-        <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-          DersRotası
-        </span>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <img src="/favicon.svg" alt="DersRotası" className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs" />
+          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            DersRotası
+          </span>
+        </div>
         <button
           type="button"
           onClick={onCloseMobile}

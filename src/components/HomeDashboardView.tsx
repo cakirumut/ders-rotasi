@@ -24,6 +24,7 @@ interface HomeDashboardViewProps {
   onOpenTrash: () => void;
   onDeleteCourse: (courseId: string) => void;
   onUpdateCourseCategory: (courseId: string, category: string) => void;
+  onLoadSampleCourses?: () => void;
   trashedCount: number;
 }
 
@@ -36,11 +37,11 @@ export function HomeDashboardView({
   onOpenTrash,
   onDeleteCourse,
   onUpdateCourseCategory,
+  onLoadSampleCourses,
   trashedCount,
 }: HomeDashboardViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
 
   // Aggregate global statistics across all active courses
   const globalStats = useMemo(() => {
@@ -117,6 +118,15 @@ export function HomeDashboardView({
               <Plus className="h-4 w-4" aria-hidden="true" />
               <span>Oynatma Listesi Ekle</span>
             </button>
+            {courses.length === 0 && onLoadSampleCourses && (
+              <button
+                type="button"
+                onClick={onLoadSampleCourses}
+                className="inline-flex items-center gap-2 rounded-xl border border-teal-500/60 bg-teal-500/10 hover:bg-teal-500/20 px-4 py-3 text-sm font-semibold text-teal-200 transition-colors"
+              >
+                <span>Örnek Dersleri Yükle</span>
+              </button>
+            )}
             {trashedCount > 0 && (
               <button
                 type="button"
@@ -215,16 +225,27 @@ export function HomeDashboardView({
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-12 text-center space-y-4">
             <FolderOpen className="h-10 w-10 text-slate-400 mx-auto" aria-hidden="true" />
             <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              Eşleşen oynatma listesi bulunamadı.
+              {courses.length === 0 ? 'Henüz kayıtlı oynatma listeniz yok.' : 'Eşleşen oynatma listesi bulunamadı.'}
             </p>
-            <button
-              type="button"
-              onClick={onOpenAddModal}
-              className="inline-flex items-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 transition-colors"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Yeni Liste Ekle</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={onOpenAddModal}
+                className="inline-flex items-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 transition-colors"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Yeni Liste Ekle</span>
+              </button>
+              {courses.length === 0 && onLoadSampleCourses && (
+                <button
+                  type="button"
+                  onClick={onLoadSampleCourses}
+                  className="inline-flex items-center gap-2 rounded-lg border border-teal-600 dark:border-teal-500 bg-teal-50 dark:bg-teal-950/40 px-4 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 transition-colors"
+                >
+                  <span>Örnek Dersleri Yükle</span>
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

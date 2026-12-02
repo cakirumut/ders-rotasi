@@ -3,6 +3,7 @@ import { AlertTriangle, CloudOff, Loader2, Menu, Plus, RefreshCw, X } from 'luci
 import type { ActiveView, CoursePlaylist, StudyAppState, StudyPlanSettings } from './types/study';
 import { testFirestoreConnection } from './firebase';
 import { createEmptySafeState } from './utils/storage';
+import { createSeedState } from './data/seedData';
 import {
   computeCourseMetrics,
   generateStudySchedule,
@@ -692,6 +693,12 @@ export default function App() {
     setFeedback(`"${course.title}" için çalışma çizelgesi oluşturuldu.`);
   }, []);
 
+  const handleLoadSampleCourses = useCallback(() => {
+    const seed = createSeedState();
+    setState(seed);
+    setFeedback('Örnek ders programları yüklendi.');
+  }, []);
+
   const handleUpdateCourseCategory = useCallback((courseId: string, category: string) => {
     setState((prev) => ({
       ...prev,
@@ -955,7 +962,7 @@ export default function App() {
               <span className="font-semibold sm:font-medium text-slate-900 sm:text-slate-500 dark:text-slate-100 sm:dark:text-slate-400 whitespace-nowrap shrink-0">
                 {VIEW_LABELS[activeView]}
               </span>
-              {activeCourse && (
+              {activeCourse && activeView !== 'home' && (
                 <>
                   <span
                     aria-hidden="true"
@@ -1034,6 +1041,24 @@ export default function App() {
               <Loader2 className="h-6 w-6 animate-spin text-teal-600 dark:text-teal-400" aria-hidden="true" />
               <p className="text-sm font-medium">Firebase verileriniz yükleniyor...</p>
             </div>
+          ) : activeView === 'home' ? (
+            <Suspense fallback={<ViewFallback />}>
+              <HomeDashboardView
+                courses={activeCourses}
+                categories={state.categories}
+                activeCourseId={activeCourse?.id ?? null}
+                onSelectCourse={(id) => {
+                  handleSelectCourse(id);
+                  setActiveView('schedule');
+                }}
+                onOpenAddModal={handleOpenAddModal}
+                onOpenTrash={handleOpenTrash}
+                onDeleteCourse={handleRequestDeleteCourse}
+                onUpdateCourseCategory={handleUpdateCourseCategory}
+                onLoadSampleCourses={handleLoadSampleCourses}
+                trashedCount={trashedCourses.length}
+              />
+            </Suspense>
           ) : !activeCourse || !metrics ? (
             <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
               <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
