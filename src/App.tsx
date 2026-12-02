@@ -29,7 +29,7 @@ import {
   type RemoteCloudMeta,
 } from './utils/firestoreSync';
 import { Sidebar } from './components/Sidebar';
-import { OverviewView } from './components/OverviewView';
+import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
@@ -52,7 +52,7 @@ const TrashModal = lazy(() =>
 );
 
 const VIEW_LABELS: Record<ActiveView, string> = {
-  overview: 'Genel Bakış',
+  home: 'Anasayfa',
   schedule: 'Çalışma Çizelgesi',
   videos: 'Video Listesi',
   studio: 'Odak Stüdyosu',
@@ -75,7 +75,7 @@ function ViewFallback() {
 
 export default function App() {
   const [state, setState] = useState<StudyAppState>(() => createEmptySafeState());
-  const [activeView, setActiveView] = useState<ActiveView>('overview');
+  const [activeView, setActiveView] = useState<ActiveView>('home');
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [trashModalOpen, setTrashModalOpen] = useState(false);
@@ -692,6 +692,14 @@ export default function App() {
     setFeedback(`"${course.title}" için çalışma çizelgesi oluşturuldu.`);
   }, []);
 
+  const handleUpdateCourseCategory = useCallback((courseId: string, category: string) => {
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => (c.id === courseId ? { ...c, category } : c)),
+    }));
+    setFeedback('Ders kategorisi güncellendi.');
+  }, []);
+
   const handleRequestDeleteCourse = useCallback(
     (courseId: string) => {
       const target = activeCourses.find((c) => c.id === courseId);
@@ -1056,18 +1064,6 @@ export default function App() {
             </section>
           ) : (
             <Suspense fallback={<ViewFallback />}>
-              {activeView === 'overview' && (
-                <OverviewView
-                  course={activeCourse}
-                  schedule={schedule}
-                  metrics={metrics}
-                  onToggleComplete={handleToggleComplete}
-                  onOpenInStudio={handleOpenInStudio}
-                  onPullOverdueToToday={handlePullOverdueToToday}
-                  onNavigateSchedule={handleNavigateSchedule}
-                  onNavigateVideos={handleNavigateVideos}
-                />
-              )}
 
               {activeView === 'schedule' && (
                 <ScheduleView

@@ -29,7 +29,7 @@ interface SidebarProps {
 }
 
 const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'overview', label: 'Genel Bakış', icon: LayoutDashboard },
+  { id: 'home', label: 'Anasayfa', icon: LayoutDashboard },
   { id: 'schedule', label: 'Çalışma Çizelgesi', icon: CalendarDays },
   { id: 'videos', label: 'Video Listesi', icon: ListVideo },
   { id: 'studio', label: 'Odak Stüdyosu', icon: Headphones },

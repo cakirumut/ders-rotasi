@@ -84,4 +84,4 @@ export interface StudyAppState {
   updatedAt?: string;
 }
 
-export type ActiveView = 'overview' | 'schedule' | 'videos' | 'studio';
+export type ActiveView = 'home' | 'schedule' | 'videos' | 'studio';

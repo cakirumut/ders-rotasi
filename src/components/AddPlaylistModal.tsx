@@ -28,6 +28,7 @@ import {
   getTodayIso,
 } from '../utils/scheduler';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { detectCourseCategory } from '../utils/categoryDetector';
 
 interface AddPlaylistModalProps {
   open: boolean;
@@ -153,6 +154,7 @@ export function AddPlaylistModal({
           const authData = await fetchAuthenticatedYouTubePlaylist(listId, tokenToUse);
           setFetched(authData);
           setCourseTitle((prev) => prev.trim() || authData.title);
+          setCategory(detectCourseCategory(authData.title, authData.channel, categories));
           return;
         } catch (err) {
           if (err instanceof YouTubeAuthError && err.status === 401) {
