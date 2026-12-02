@@ -1,0 +1,276 @@
+import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer as createViteServer } from 'vite';
+import { extractYouTubePlaylistId } from './src/utils/playlistParser.ts';
+import {
+  parseYouTubePlaylistData,
+  type ExtractedYouTubeVideo,
+} from './src/utils/youtubeDataParser.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+interface ExtractedPlaylist {
+  playlistId: string;
+  title: string;
+  channel: string;
+  sourceUrl: string;
+  videos: ExtractedYouTubeVideo[];
+}
+
+const YOUTUBE_CLIENT_CONTEXT = {
+  client: {
+    clientName: 'WEB',
+    clientVersion: '2.20241126.01.00',
+    hl: 'tr',
+    gl: 'TR',
+  },
+};
+
+function extractBalancedJson(source: string, startIndex: number): string | null {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let openIndex = -1;
+
+  for (let i = startIndex; i < source.length; i++) {
+    const ch = source[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      if (depth === 0) openIndex = i;
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0 && openIndex !== -1) {
+        return source.slice(openIndex, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
+async function callYouTubeBrowseApi(
+  body: Record<string, unknown>,
+  playlistId: string
+): Promise<Record<string, unknown>> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const response = await fetch('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+        Origin: 'https://www.youtube.com',
+        Referer: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+      },
+      body: JSON.stringify({
+        context: YOUTUBE_CLIENT_CONTEXT,
+        ...body,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`YouTube servisine erişilemedi (HTTP ${response.status}).`);
+    }
+
+    const text = await response.text();
+    if (text.length > 8_000_000) {
+      throw new Error('Oynatma listesi yanıtı çok büyük.');
+    }
+
+    return JSON.parse(text) as Record<string, unknown>;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function fetchPlaylistViaHtmlFallback(playlistId: string): Promise<ExtractedPlaylist | null> {
+  const targetUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}&hl=tr`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const response = await fetch(targetUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+        Cookie: 'CONSENT=YES+cb.20210328-17-p0.en+FX+667',
+      },
+    });
+
+    const finalHost = new URL(response.url).hostname.toLowerCase();
+    if (finalHost !== 'youtube.com' && !finalHost.endsWith('.youtube.com')) {
+      throw new Error('Beklenmeyen yönlendirme algılandı.');
+    }
+    if (!response.ok) return null;
+
+    const html = await response.text();
+    if (html.length > 8_000_000) return null;
+
+    const markers = ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = '];
+    let jsonStr: string | null = null;
+    for (const marker of markers) {
+      const idx = html.indexOf(marker);
+      if (idx !== -1) {
+        jsonStr = extractBalancedJson(html, idx + marker.length);
+        if (jsonStr) break;
+      }
+    }
+    if (!jsonStr) return null;
+
+    const data = JSON.parse(jsonStr) as Record<string, unknown>;
+    const parsed = parseYouTubePlaylistData(data);
+    if (parsed.videos.length === 0) return null;
+
+    return {
+      playlistId,
+      title: parsed.title,
+      channel: parsed.channel,
+      sourceUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+      videos: parsed.videos,
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function fetchPublicYouTubePlaylist(playlistId: string): Promise<ExtractedPlaylist> {
+  // Primary path: YouTube InnerTube browse endpoint (handles both modern lockupViewModel and pagination)
+  const browseId = playlistId.startsWith('VL') ? playlistId : `VL${playlistId}`;
+  const allVideos: ExtractedYouTubeVideo[] = [];
+  const seenIds = new Set<string>();
+  let title = 'YouTube Oynatma Listesi';
+  let channel = 'YouTube Kanalı';
+
+  try {
+    const firstPageData = await callYouTubeBrowseApi({ browseId }, playlistId);
+    const firstPage = parseYouTubePlaylistData(firstPageData);
+    title = firstPage.title;
+    channel = firstPage.channel;
+
+    for (const video of firstPage.videos) {
+      if (!seenIds.has(video.youtubeId)) {
+        seenIds.add(video.youtubeId);
+        allVideos.push(video);
+      }
+    }
+
+    // Fetch up to 2 continuation pages (up to ~250 videos total) for long courses
+    let nextToken = firstPage.continuationToken;
+    for (let page = 0; page < 2 && nextToken && allVideos.length < 250; page++) {
+      try {
+        const contData = await callYouTubeBrowseApi({ continuation: nextToken }, playlistId);
+        const contParsed = parseYouTubePlaylistData(contData, channel);
+        let added = 0;
+        for (const video of contParsed.videos) {
+          if (!seenIds.has(video.youtubeId) && allVideos.length < 250) {
+            seenIds.add(video.youtubeId);
+            allVideos.push(video);
+            added++;
+          }
+        }
+        nextToken = added > 0 ? contParsed.continuationToken : null;
+      } catch {
+        break;
+      }
+    }
+  } catch {
+    // Fall through to HTML fallback
+  }
+
+  if (allVideos.length > 0) {
+    return {
+      playlistId,
+      title,
+      channel,
+      sourceUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
+      videos: allVideos,
+    };
+  }
+
+  // Fallback path: direct playlist HTML parse
+  const htmlFallback = await fetchPlaylistViaHtmlFallback(playlistId);
+  if (htmlFallback && htmlFallback.videos.length > 0) {
+    return htmlFallback;
+  }
+
+  throw new Error(
+    'Oynatma listesi gizli, silinmiş veya herkese açık değil. Videoları "Hızlı Liste / Manuel" sekmesinden de ekleyebilirsiniz.'
+  );
+}
+
+async function startServer() {
+  const app = express();
+  const port = Number(process.env.PORT) || 3000;
+  const isProd = process.env.NODE_ENV === 'production';
+
+  app.use(express.json({ limit: '256kb' }));
+
+  app.post('/api/playlist', async (req, res) => {
+    const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
+    const playlistId = extractYouTubePlaylistId(rawUrl);
+
+    if (!playlistId) {
+      res.status(400).json({
+        error:
+          'Geçerli bir YouTube oynatma listesi bağlantısı girin (ör. youtube.com/playlist?list=...).',
+      });
+      return;
+    }
+
+    try {
+      const playlist = await fetchPublicYouTubePlaylist(playlistId);
+      res.json(playlist);
+    } catch (err) {
+      const message =
+        err instanceof Error && err.name === 'AbortError'
+          ? 'YouTube yanıt vermedi (zaman aşımı). İnternet bağlantınızı kontrol edin veya videoları manuel yapıştırın.'
+          : err instanceof Error
+            ? err.message
+            : 'Oynatma listesi alınamadı.';
+      res.status(422).json({ error: message });
+    }
+  });
+
+  if (!isProd) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`DersRotası server running on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer();

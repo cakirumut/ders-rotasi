@@ -1,0 +1,85 @@
+export interface VideoItem {
+  id: string;
+  youtubeId?: string;
+  title: string;
+  durationSeconds: number;
+  watchedSeconds: number;
+  completed: boolean;
+  completedAt?: string; // YYYY-MM-DD
+  notes: string;
+  bookmarked?: boolean;
+  channel?: string;
+  thumbnailUrl?: string;
+}
+
+export interface StudyPlanSettings {
+  dailyMinutes: number;
+  /** 0 = Pazar, 1 = Pazartesi, ... 6 = Cumartesi */
+  studyDays: number[];
+  playbackSpeed: number;
+  startDate: string; // YYYY-MM-DD
+  /** Extra note-taking/review minutes added per video */
+  bufferMinutesPerVideo: number;
+}
+
+export interface CoursePlaylist {
+  id: string;
+  title: string;
+  channel?: string;
+  sourceUrl?: string;
+  category: string;
+  createdAt: string;
+  videos: VideoItem[];
+  plan: StudyPlanSettings;
+  /** Optional user override mapping videoId -> YYYY-MM-DD */
+  manualDayOverrides: Record<string, string>;
+}
+
+export interface ScheduledDay {
+  date: string; // YYYY-MM-DD
+  dayOfWeek: number;
+  isToday: boolean;
+  isPast: boolean;
+  videos: VideoItem[];
+  rawTotalSeconds: number;
+  effectiveTotalSeconds: number;
+  completedCount: number;
+  isCompletedDay: boolean;
+}
+
+export interface CourseMetrics {
+  totalVideos: number;
+  completedVideos: number;
+  remainingVideos: number;
+  totalSeconds: number;
+  completedSeconds: number;
+  remainingSeconds: number;
+  effectiveRemainingSeconds: number;
+  completionPercent: number;
+  estimatedFinishDate: string | null;
+  totalStudyDays: number;
+  todayVideos: VideoItem[];
+  overdueVideos: VideoItem[];
+  streakDays: number;
+}
+
+export const DEFAULT_CATEGORIES = [
+  'Matematik',
+  'Yazılım',
+  'Fen Bilimleri',
+  'Yabancı Dil',
+  'Tarih / Edebiyat',
+  'Genel',
+] as const;
+
+export interface StudyAppState {
+  version: number;
+  courses: CoursePlaylist[];
+  activeCourseId: string | null;
+  categories: string[];
+  dailyLog: Record<string, { minutes: number; completedVideos: number }>;
+  theme: 'light' | 'dark';
+  updatedAt?: string;
+}
+
+export type ActiveView = 'overview' | 'schedule' | 'videos' | 'studio';

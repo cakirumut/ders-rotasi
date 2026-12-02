@@ -1,0 +1,346 @@
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { isValidYouTubeVideoId } from '../utils/playlistParser';
+
+declare global {
+  interface Window {
+    YT?: {
+      Player: new (
+        element: HTMLElement | string,
+        config: Record<string, unknown>
+      ) => YTPlayerInstance;
+      PlayerState: {
+        UNSTARTED: number;
+        ENDED: number;
+        PLAYING: number;
+        PAUSED: number;
+        BUFFERING: number;
+        CUED: number;
+      };
+    };
+    onYouTubeIframeAPIReady?: () => void;
+  }
+}
+
+interface YTPlayerInstance {
+  destroy(): void;
+  getCurrentTime(): number;
+  getDuration(): number;
+  getPlayerState(): number;
+  seekTo(seconds: number, allowSeekAhead?: boolean): void;
+  playVideo(): void;
+  pauseVideo(): void;
+  setPlaybackRate(rate: number): void;
+  getAvailablePlaybackRates?(): number[];
+}
+
+export interface YouTubeSyncPlayerHandle {
+  seekTo: (seconds: number) => void;
+  play: () => void;
+  pause: () => void;
+}
+
+export type PlayerSyncStatus = 'loading' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
+
+interface YouTubeSyncPlayerProps {
+  videoId: string;
+  title: string;
+  initialStartSeconds: number;
+  playbackSpeed: number;
+  onLiveTime: (currentSeconds: number, durationSeconds: number, status: PlayerSyncStatus) => void;
+  onVideoEnded: (durationSeconds: number) => void;
+}
+
+let ytApiPromise: Promise<void> | null = null;
+
+function loadYouTubeIframeApi(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (window.YT && typeof window.YT.Player === 'function') {
+    return Promise.resolve();
+  }
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise<void>((resolve, reject) => {
+    const previousCallback = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof previousCallback === 'function') {
+        previousCallback();
+      }
+      resolve();
+    };
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://www.youtube.com/iframe_api"]'
+    );
+    if (!existingScript) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = () => reject(new Error('YouTube oynatıcı yüklenemedi.'));
+      document.head.appendChild(script);
+    }
+  });
+
+  return ytApiPromise;
+}
+
+export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSyncPlayerProps>(
+  function YouTubeSyncPlayer(
+    { videoId, title, initialStartSeconds, playbackSpeed, onLiveTime, onVideoEnded },
+    ref
+  ) {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const playerRef = useRef<YTPlayerInstance | null>(null);
+    const pollTimerRef = useRef<number | null>(null);
+    const [embedError, setEmbedError] = useState<string | null>(null);
+
+    const onLiveTimeRef = useRef(onLiveTime);
+    const onVideoEndedRef = useRef(onVideoEnded);
+    const speedRef = useRef(playbackSpeed);
+    const initialStartRef = useRef(initialStartSeconds);
+
+    useEffect(() => {
+      onLiveTimeRef.current = onLiveTime;
+    }, [onLiveTime]);
+
+    useEffect(() => {
+      onVideoEndedRef.current = onVideoEnded;
+    }, [onVideoEnded]);
+
+    useEffect(() => {
+      speedRef.current = playbackSpeed;
+      const p = playerRef.current;
+      if (p) {
+        try {
+          p.setPlaybackRate(playbackSpeed);
+        } catch {
+          // ignore if player not ready yet
+        }
+      }
+    }, [playbackSpeed]);
+
+    useEffect(() => {
+      initialStartRef.current = initialStartSeconds;
+    }, [videoId, initialStartSeconds]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        seekTo: (seconds: number) => {
+          const p = playerRef.current;
+          if (!p) return;
+          try {
+            p.seekTo(Math.max(0, seconds), true);
+          } catch {
+            // ignore if player not ready
+          }
+        },
+        play: () => {
+          try {
+            playerRef.current?.playVideo();
+          } catch {
+            // ignore
+          }
+        },
+        pause: () => {
+          try {
+            playerRef.current?.pauseVideo();
+          } catch {
+            // ignore
+          }
+        },
+      }),
+      []
+    );
+
+    useEffect(() => {
+      if (!isValidYouTubeVideoId(videoId)) return;
+
+      let cancelled = false;
+      setEmbedError(null);
+      onLiveTimeRef.current(initialStartRef.current, 0, 'loading');
+
+      const stopPolling = () => {
+        if (pollTimerRef.current !== null) {
+          window.clearInterval(pollTimerRef.current);
+          pollTimerRef.current = null;
+        }
+      };
+
+      const startPolling = () => {
+        stopPolling();
+        pollTimerRef.current = window.setInterval(() => {
+          const p = playerRef.current;
+          if (!p) return;
+          try {
+            const current = p.getCurrentTime();
+            const duration = p.getDuration();
+            if (Number.isFinite(current)) {
+              onLiveTimeRef.current(current, Number.isFinite(duration) ? duration : 0, 'playing');
+            }
+          } catch {
+            // ignore transient state errors
+          }
+        }, 400);
+      };
+
+      loadYouTubeIframeApi()
+        .then(() => {
+          if (cancelled || !containerRef.current || !window.YT) return;
+
+          // Mount into a fresh inner div so React owns containerRef cleanly
+          containerRef.current.innerHTML = '';
+          const mountNode = document.createElement('div');
+          mountNode.style.width = '100%';
+          mountNode.style.height = '100%';
+          containerRef.current.appendChild(mountNode);
+
+          const startAt =
+            initialStartRef.current > 3 ? Math.floor(initialStartRef.current) : undefined;
+
+          const player = new window.YT.Player(mountNode, {
+            // Standard youtube.com host preserves signed-in YouTube / Katıl membership session cookies
+            host: 'https://www.youtube.com',
+            videoId,
+            width: '100%',
+            height: '100%',
+            playerVars: {
+              rel: 0,
+              modestbranding: 1,
+              enablejsapi: 1,
+              origin: window.location.origin,
+              ...(startAt ? { start: startAt } : {}),
+            },
+            events: {
+              onReady: (event: { target: YTPlayerInstance }) => {
+                if (cancelled) return;
+                try {
+                  event.target.setPlaybackRate(speedRef.current);
+                  const dur = event.target.getDuration();
+                  const cur = event.target.getCurrentTime();
+                  onLiveTimeRef.current(
+                    Number.isFinite(cur) && cur > 0 ? cur : initialStartRef.current,
+                    Number.isFinite(dur) ? dur : 0,
+                    'ready'
+                  );
+                } catch {
+                  onLiveTimeRef.current(initialStartRef.current, 0, 'ready');
+                }
+              },
+              onStateChange: (event: { data: number; target: YTPlayerInstance }) => {
+                if (cancelled || !window.YT) return;
+                const state = event.data;
+                const PS = window.YT.PlayerState;
+                let cur = 0;
+                let dur = 0;
+                try {
+                  cur = event.target.getCurrentTime();
+                  dur = event.target.getDuration();
+                } catch {
+                  // ignore
+                }
+
+                if (state === PS.PLAYING) {
+                  onLiveTimeRef.current(
+                    Number.isFinite(cur) ? cur : 0,
+                    Number.isFinite(dur) ? dur : 0,
+                    'playing'
+                  );
+                  startPolling();
+                } else if (state === PS.PAUSED) {
+                  stopPolling();
+                  onLiveTimeRef.current(
+                    Number.isFinite(cur) ? cur : 0,
+                    Number.isFinite(dur) ? dur : 0,
+                    'paused'
+                  );
+                } else if (state === PS.ENDED) {
+                  stopPolling();
+                  const finalDur = Number.isFinite(dur) && dur > 0 ? dur : cur;
+                  onLiveTimeRef.current(finalDur, finalDur, 'ended');
+                  onVideoEndedRef.current(finalDur);
+                } else if (state === PS.BUFFERING) {
+                  onLiveTimeRef.current(
+                    Number.isFinite(cur) ? cur : 0,
+                    Number.isFinite(dur) ? dur : 0,
+                    'playing'
+                  );
+                }
+              },
+              onError: (event: { data: number }) => {
+                if (cancelled) return;
+                stopPolling();
+                const code = event.data;
+                if (code === 101 || code === 150 || code === 153) {
+                  setEmbedError(
+                    'Bu video kanal sahibi tarafından gömülü oynatmaya kapatılmış veya tarayıcıda YouTube oturumu gerektiriyor. YouTube üzerinde açıp izleyebilirsiniz.'
+                  );
+                } else {
+                  setEmbedError(
+                    'Video oynatıcıda açılamadı. Üyelik (Katıl) videosuysa bu tarayıcıda YouTube hesabınızın açık olduğundan emin olun.'
+                  );
+                }
+                onLiveTimeRef.current(initialStartRef.current, 0, 'error');
+              },
+            },
+          });
+
+          playerRef.current = player;
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setEmbedError('YouTube oynatıcısı yüklenemedi.');
+            onLiveTimeRef.current(initialStartRef.current, 0, 'error');
+          }
+        });
+
+      return () => {
+        cancelled = true;
+        stopPolling();
+        if (playerRef.current) {
+          try {
+            const cur = playerRef.current.getCurrentTime();
+            const dur = playerRef.current.getDuration();
+            if (Number.isFinite(cur) && cur > 0) {
+              onLiveTimeRef.current(cur, Number.isFinite(dur) ? dur : 0, 'paused');
+            }
+          } catch {
+            // ignore
+          }
+          try {
+            playerRef.current.destroy();
+          } catch {
+            // ignore
+          }
+          playerRef.current = null;
+        }
+      };
+    }, [videoId]);
+
+    if (!isValidYouTubeVideoId(videoId)) return null;
+
+    return (
+      <div className="relative aspect-video w-full bg-slate-950">
+        <div
+          ref={containerRef}
+          aria-label={`${title} video oynatıcısı`}
+          className="h-full w-full"
+        />
+        {embedError && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950 p-6 text-center text-slate-200">
+            <p className="max-w-md text-xs leading-relaxed text-slate-300">{embedError}</p>
+            <a
+              href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-500 transition-colors"
+            >
+              <span>YouTube&apos;da İzle</span>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+          </div>
+        )}
+      </div>
+    );
+  }
+);
