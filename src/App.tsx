@@ -980,7 +980,6 @@ export default function App() {
 
           <UserProfileMenu
             googleUser={googleUser}
-            stats={profileStats}
             cloudStatus={cloudStatus}
             cloudLastSyncedAt={cloudLastSyncedAt}
             cloudError={cloudError}

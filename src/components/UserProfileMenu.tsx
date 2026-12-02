@@ -9,14 +9,6 @@ import {
 } from 'lucide-react';
 import type { GoogleAccountProfile } from '../utils/googleAuth';
 import { formatCloudTimeTurkish } from '../utils/firestoreSyncHelpers';
-import { formatDurationTurkish } from '../utils/playlistParser';
-
-interface UserProfileStats {
-  totalCourses: number;
-  completedVideos: number;
-  totalVideos: number;
-  totalWatchedSeconds: number;
-}
 
 export type CloudSyncStatus =
   | 'idle'
@@ -29,7 +21,6 @@ export type CloudSyncStatus =
 
 interface UserProfileMenuProps {
   googleUser: GoogleAccountProfile;
-  stats: UserProfileStats;
   cloudStatus: CloudSyncStatus;
   cloudLastSyncedAt: string | null;
   cloudError: string | null;
@@ -41,7 +32,6 @@ interface UserProfileMenuProps {
 
 export const UserProfileMenu = memo(function UserProfileMenu({
   googleUser,
-  stats,
   cloudStatus,
   cloudLastSyncedAt,
   cloudError,
@@ -165,30 +155,6 @@ export const UserProfileMenu = memo(function UserProfileMenu({
             </div>
           </div>
 
-          {/* Study Progress Overview */}
-          <div className="grid grid-cols-3 divide-x divide-slate-200 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
-            <div className="px-3 py-2.5 text-center">
-              <p className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {stats.totalCourses}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Liste</p>
-            </div>
-            <div className="px-3 py-2.5 text-center">
-              <p className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100">
-                {stats.completedVideos}/{stats.totalVideos}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Tamamlanan</p>
-            </div>
-            <div className="px-3 py-2.5 text-center">
-              <p className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-slate-100 truncate">
-                {stats.totalWatchedSeconds > 0
-                  ? formatDurationTurkish(stats.totalWatchedSeconds)
-                  : '0 dk'}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">İzlenen</p>
-            </div>
-          </div>
-
           {/* Firebase Cloud Sync Section */}
           <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
@@ -197,7 +163,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
               ) : (
                 <CloudOff className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               )}
-              <span>Firebase Veritabanı</span>
+              <span>Firebase Veritabanı ve Yedekleme</span>
             </div>
 
             <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">

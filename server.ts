@@ -221,6 +221,42 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
   );
 }
 
+const playlistRateLimitMap = new Map<string, { count: number; resetTime: number }>();
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of playlistRateLimitMap.entries()) {
+    if (now > entry.resetTime) {
+      playlistRateLimitMap.delete(ip);
+    }
+  }
+}, 5 * 60 * 1000);
+
+function playlistRateLimiter(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const forwarded = req.headers['x-forwarded-for'];
+  const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : null) || req.socket.remoteAddress || '127.0.0.1';
+  const now = Date.now();
+  const windowMs = 60 * 1000;
+  const maxRequests = 10;
+
+  let record = playlistRateLimitMap.get(ip);
+  if (!record || now > record.resetTime) {
+    record = { count: 1, resetTime: now + windowMs };
+    playlistRateLimitMap.set(ip, record);
+    next();
+    return;
+  }
+
+  record.count += 1;
+  if (record.count > maxRequests) {
+    res.status(429).json({
+      error: 'Çok fazla istek gönderdiniz. Lütfen 1 dakika bekleyip tekrar deneyin.',
+    });
+    return;
+  }
+
+  next();
+}
+
 async function startServer() {
   const app = express();
   const port = Number(process.env.PORT) || 3000;
@@ -228,7 +264,7 @@ async function startServer() {
 
   app.use(express.json({ limit: '256kb' }));
 
-  app.post('/api/playlist', async (req, res) => {
+  app.post('/api/playlist', playlistRateLimiter, async (req, res) => {
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
     const playlistId = extractYouTubePlaylistId(rawUrl);
 
