@@ -34,6 +34,7 @@ import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
+import { PWAInstallButton } from './components/PWAInstallButton';
 
 // Code-split secondary views & modals so initial bundle stays minimal and fast
 const ScheduleView = lazy(() =>
@@ -978,16 +979,19 @@ export default function App() {
             </nav>
           </div>
 
-          <UserProfileMenu
-            googleUser={googleUser}
-            cloudStatus={cloudStatus}
-            cloudLastSyncedAt={cloudLastSyncedAt}
-            cloudError={cloudError}
-            isOnline={isOnline}
-            onGoogleSignOut={handleGoogleSignOut}
-            onSyncNow={handleManualSyncNow}
-            onReloadFromCloud={handleReloadFromCloud}
-          />
+          <div className="flex items-center gap-2">
+            <PWAInstallButton />
+            <UserProfileMenu
+              googleUser={googleUser}
+              cloudStatus={cloudStatus}
+              cloudLastSyncedAt={cloudLastSyncedAt}
+              cloudError={cloudError}
+              isOnline={isOnline}
+              onGoogleSignOut={handleGoogleSignOut}
+              onSyncNow={handleManualSyncNow}
+              onReloadFromCloud={handleReloadFromCloud}
+            />
+          </div>
         </header>
 
         {/* Main Workspace Viewport */}
