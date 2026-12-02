@@ -133,3 +133,41 @@ test('parseCloudSnapshot returns empty, ok, or corrupted without falling back to
     assert.equal(areStatesContentEqual(seed, parsed.state), true);
   }
 });
+
+test('soft-deleting and restoring a playlist syncs deletedAt cleanly and keeps activeCourseId valid', () => {
+  const seed = createSeedState('2026-12-02');
+  const trashedAt = '2026-12-02T14:15:00.000Z';
+  const withTrashed = {
+    ...seed,
+    courses: seed.courses.map((c, i) => (i === 0 ? { ...c, deletedAt: trashedAt } : c)),
+  };
+
+  // Trashing marks only that course + profile (activeCourseId) dirty
+  const prevFp = computeSyncFingerprint(seed);
+  const diff = computeDirtyChanges(prevFp, withTrashed);
+  assert.equal(diff.profileDirty, true);
+  assert.deepEqual(diff.dirtyCourseIds, ['course-tyt-mat']);
+  assert.deepEqual(diff.deletedCourseIds, []);
+
+  // Build payloads for update: trashed course writes deletedAt; restored course clears deletedAt to null
+  const trashedPayload = buildCourseDocData('uid-1', withTrashed.courses[0], '__TS__', false);
+  assert.equal(trashedPayload.data.deletedAt, trashedAt);
+
+  const restoredPayload = buildCourseDocData('uid-1', seed.courses[0], '__TS__', false);
+  assert.equal(restoredPayload.data.deletedAt, null);
+
+  // Cloud snapshot parser picks active non-trashed course as activeCourseId
+  const profileDoc = buildUserProfileDocData('uid-1', withTrashed, trashedAt, true);
+  assert.equal(profileDoc.activeCourseId, 'course-react-ts');
+  const courseDocs = withTrashed.courses.map((c) => {
+    const built = buildCourseDocData('uid-1', c, trashedAt, true);
+    return { id: built.courseId, data: built.data };
+  });
+  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
+  assert.equal(parsed.status, 'ok');
+  if (parsed.status === 'ok') {
+    assert.equal(parsed.state.activeCourseId, 'course-react-ts');
+    assert.equal(parsed.state.courses[0].deletedAt, trashedAt);
+    assert.equal(parsed.state.courses[1].deletedAt, undefined);
+  }
+});

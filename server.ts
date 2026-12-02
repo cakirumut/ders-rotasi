@@ -217,7 +217,7 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
   }
 
   throw new Error(
-    'Oynatma listesi gizli, silinmiş veya herkese açık değil. Videoları "Hızlı Liste / Manuel" sekmesinden de ekleyebilirsiniz.'
+    'Oynatma listesi gizli, silinmiş veya herkese açık değil. Gizli veya üyelere özel listeler için YouTube hesabınızla bağlanarak listeyi alabilirsiniz.'
   );
 }
 

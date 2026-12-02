@@ -165,6 +165,7 @@ service cloud.firestore {
         && isValidPlan(data.plan)
         && data.manualDayOverrides is map
         && data.manualDayOverrides.size() <= 250
+        && (!('deletedAt' in data) || data.deletedAt == null || (data.deletedAt is string && data.deletedAt.size() <= 40))
         && data.serverCreatedAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -260,6 +261,7 @@ service cloud.firestore {
             'videos',
             'plan',
             'manualDayOverrides',
+            'deletedAt',
             'serverCreatedAt',
             'updatedAt'
           ])
@@ -278,7 +280,7 @@ service cloud.firestore {
           && incoming().serverCreatedAt == existing().serverCreatedAt
           && incoming().updatedAt == request.time
           && (
-            // Action: Sync course progress, plan, metadata, or manual day overrides
+            // Action: Sync course progress, plan, metadata, trash state, or manual day overrides
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title',
               'channel',
@@ -287,6 +289,7 @@ service cloud.firestore {
               'videos',
               'plan',
               'manualDayOverrides',
+              'deletedAt',
               'updatedAt'
             ])
           )

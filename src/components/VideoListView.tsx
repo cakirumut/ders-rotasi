@@ -86,12 +86,32 @@ export function VideoListView({
     setShowAddRow(false);
   };
 
-  const counts = {
-    all: course.videos.length,
-    pending: course.videos.filter((v) => !v.completed).length,
-    completed: course.videos.filter((v) => v.completed).length,
-    bookmarked: course.videos.filter((v) => v.bookmarked).length,
-  };
+  const { counts, totalDurationSeconds } = useMemo(() => {
+    let pending = 0;
+    let completed = 0;
+    let bookmarked = 0;
+    let totalDuration = 0;
+    for (const v of course.videos) {
+      totalDuration += v.durationSeconds;
+      if (v.completed) {
+        completed += 1;
+      } else {
+        pending += 1;
+      }
+      if (v.bookmarked) {
+        bookmarked += 1;
+      }
+    }
+    return {
+      counts: {
+        all: course.videos.length,
+        pending,
+        completed,
+        bookmarked,
+      },
+      totalDurationSeconds: totalDuration,
+    };
+  }, [course.videos]);
 
   return (
     <div className="space-y-6">
@@ -101,8 +121,7 @@ export function VideoListView({
             Video Listesi
           </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            {course.videos.length} video · Toplam{' '}
-            {formatDurationTurkish(course.videos.reduce((s, v) => s + v.durationSeconds, 0))}
+            {course.videos.length} video · Toplam {formatDurationTurkish(totalDurationSeconds)}
           </p>
         </div>
 

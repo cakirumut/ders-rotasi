@@ -7,15 +7,6 @@ import type {
 } from '../types/study';
 
 export const TURKISH_DAY_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] as const;
-export const TURKISH_DAY_FULL = [
-  'Pazar',
-  'Pazartesi',
-  'Salı',
-  'Çarşamba',
-  'Perşembe',
-  'Cuma',
-  'Cumartesi',
-] as const;
 export const TURKISH_MONTH_SHORT = [
   'Oca',
   'Şub',

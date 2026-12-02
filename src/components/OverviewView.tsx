@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import {
   ArrowRight,
   CalendarClock,
@@ -25,7 +25,7 @@ interface OverviewViewProps {
   onNavigateVideos: () => void;
 }
 
-export function OverviewView({
+export const OverviewView = memo(function OverviewView({
   course,
   schedule,
   metrics,
@@ -398,4 +398,4 @@ export function OverviewView({
       </div>
     </div>
   );
-}
+});

@@ -33,6 +33,8 @@ export interface CoursePlaylist {
   plan: StudyPlanSettings;
   /** Optional user override mapping videoId -> YYYY-MM-DD */
   manualDayOverrides: Record<string, string>;
+  /** ISO timestamp when moved to trash; undefined/null means active playlist */
+  deletedAt?: string;
 }
 
 export interface ScheduledDay {

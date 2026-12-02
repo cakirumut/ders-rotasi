@@ -123,6 +123,11 @@
           "type": "object",
           "description": "Map of videoId -> YYYY-MM-DD manual schedule overrides (max 250 entries)."
         },
+        "deletedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional ISO timestamp when playlist is moved to Trash; null or omitted when active."
+        },
         "serverCreatedAt": {
           "type": "string",
           "format": "date-time",

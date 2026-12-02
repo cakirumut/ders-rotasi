@@ -1,14 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CloudOff, Menu, Plus, RefreshCw, X } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, CloudOff, Loader2, Menu, Plus, RefreshCw, X } from 'lucide-react';
 import type { ActiveView, CoursePlaylist, StudyAppState, StudyPlanSettings } from './types/study';
 import { testFirestoreConnection } from './firebase';
-import { createSeedState } from './data/seedData';
-import {
-  exportStudyStateJson,
-  loadStudyStateWithStatus,
-  saveStudyState,
-  validateImportedState,
-} from './utils/storage';
+import { createEmptySafeState } from './utils/storage';
 import {
   computeCourseMetrics,
   generateStudySchedule,
@@ -25,7 +19,6 @@ import {
 import { formatFirestoreErrorTurkish } from './utils/firestoreErrors';
 import {
   FIRESTORE_DEBOUNCE_MS,
-  areStatesContentEqual,
   computeDirtyChanges,
   computeSyncFingerprint,
   type SyncFingerprint,
@@ -33,17 +26,30 @@ import {
 import {
   flushDirtyStateToCloud,
   loadUserCloudSnapshot,
-  pushFullStateToCloud,
   type RemoteCloudMeta,
 } from './utils/firestoreSync';
 import { Sidebar } from './components/Sidebar';
 import { OverviewView } from './components/OverviewView';
-import { ScheduleView } from './components/ScheduleView';
-import { VideoListView } from './components/VideoListView';
-import { StudioView } from './components/StudioView';
-import { AddPlaylistModal } from './components/AddPlaylistModal';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
-import { CloudSyncConflictModal } from './components/CloudSyncConflictModal';
+import { ConfirmActionModal } from './components/ConfirmActionModal';
+import { GoogleSignInButton } from './components/GoogleSignInButton';
+
+// Code-split secondary views & modals so initial bundle stays minimal and fast
+const ScheduleView = lazy(() =>
+  import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
+);
+const VideoListView = lazy(() =>
+  import('./components/VideoListView').then((m) => ({ default: m.VideoListView }))
+);
+const StudioView = lazy(() =>
+  import('./components/StudioView').then((m) => ({ default: m.StudioView }))
+);
+const AddPlaylistModal = lazy(() =>
+  import('./components/AddPlaylistModal').then((m) => ({ default: m.AddPlaylistModal }))
+);
+const TrashModal = lazy(() =>
+  import('./components/TrashModal').then((m) => ({ default: m.TrashModal }))
+);
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   overview: 'Genel Bakış',
@@ -52,50 +58,49 @@ const VIEW_LABELS: Record<ActiveView, string> = {
   studio: 'Odak Stüdyosu',
 };
 
-interface PendingCloudConflict {
-  cloudState: StudyAppState;
-  cloudUpdatedAtIso: string | null;
-  hasProfileDoc: boolean;
-  knownCourseIds: string[];
+type PendingConfirmAction =
+  | { kind: 'trash-course'; course: CoursePlaylist }
+  | { kind: 'permanent-delete-course'; course: CoursePlaylist }
+  | { kind: 'empty-trash'; count: number }
+  | { kind: 'delete-video'; videoId: string; title: string };
+
+function ViewFallback() {
+  return (
+    <div className="flex items-center justify-center py-20 text-xs text-slate-500 dark:text-slate-400 gap-2">
+      <Loader2 className="h-4 w-4 animate-spin text-teal-600" aria-hidden="true" />
+      <span>Yükleniyor...</span>
+    </div>
+  );
 }
 
 export default function App() {
-  const initialLocalLoad = useMemo(() => loadStudyStateWithStatus(), []);
-
-  const [state, setState] = useState<StudyAppState>(() => initialLocalLoad.state);
-  const [localCorrupted, setLocalCorrupted] = useState<boolean>(
-    () => initialLocalLoad.status === 'corrupted'
-  );
-  const [localStorageError, setLocalStorageError] = useState<string | null>(
-    () => initialLocalLoad.errorMessage ?? null
-  );
+  const [state, setState] = useState<StudyAppState>(() => createEmptySafeState());
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [trashModalOpen, setTrashModalOpen] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
-  // Google account profile & optional in-memory YouTube import token
+  // Firebase Google Auth state
+  const [authInitialized, setAuthInitialized] = useState(false);
   const [googleUser, setGoogleUser] = useState<GoogleAccountProfile | null>(null);
   const [youtubeAccessToken, setYouTubeAccessToken] = useState<string | null>(null);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [youtubeAuthLoading, setYouTubeAuthLoading] = useState(false);
 
-  // Firestore cloud sync state
+  // Firestore database state
   const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('idle');
   const [cloudReady, setCloudReady] = useState<boolean>(false);
   const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState<string | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
-  const [cloudConflict, setCloudConflict] = useState<PendingCloudConflict | null>(null);
-  const [conflictBusy, setConflictBusy] = useState<boolean>(false);
 
   const stateRef = useRef<StudyAppState>(state);
   stateRef.current = state;
-  const localCorruptedRef = useRef<boolean>(localCorrupted);
-  localCorruptedRef.current = localCorrupted;
   const lastSyncedFingerprintRef = useRef<SyncFingerprint | null>(null);
   const remoteMetaRef = useRef<RemoteCloudMeta>({
     hasProfileDoc: false,
@@ -103,6 +108,7 @@ export default function App() {
   });
   const activeSyncUidRef = useRef<string | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
+  const wasOfflineRef = useRef<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
   // Validate Firestore connectivity once on startup
   useEffect(() => {
@@ -114,7 +120,7 @@ export default function App() {
     const handleOnline = () => setIsOnline(true);
     const handleOffline = () => {
       setIsOnline(false);
-      setCloudStatus((prev) => (prev === 'conflict' || prev === 'error' ? prev : 'offline'));
+      setCloudStatus((prev) => (prev === 'error' ? prev : 'offline'));
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -131,20 +137,16 @@ export default function App() {
     }
   }, []);
 
-  // Inspect Firestore for the signed-in user without silently overwriting or deleting any data
-  const bootstrapCloudForUser = useCallback(
-    async (uid: string, forceCheck = false) => {
-      if (!forceCheck && activeSyncUidRef.current === uid && cloudReady) {
-        return;
-      }
+  // Load the signed-in user's study data directly from Firebase Firestore (single source of truth)
+  const loadFromFirebase = useCallback(
+    async (uid: string, notifyLoaded = false) => {
       activeSyncUidRef.current = uid;
       clearPendingDebounce();
       setCloudStatus('loading');
       setCloudError(null);
 
       try {
-        const snapshot = await loadUserCloudSnapshot(uid);
-        // Ignore stale async completion if user signed out or switched accounts
+        const snapshot = await loadUserCloudSnapshot(uid, 'server');
         if (activeSyncUidRef.current !== uid) return;
 
         if (snapshot.status === 'corrupted') {
@@ -155,79 +157,44 @@ export default function App() {
         }
 
         if (snapshot.status === 'empty') {
-          if (localCorruptedRef.current) {
-            setCloudReady(false);
-            setCloudStatus('error');
-            setCloudError(
-              'Bulutta kayıtlı veri bulunamadı ve bu cihazdaki yerel veri bozuk olduğu için otomatik aktarım durduruldu.'
-            );
-            return;
-          }
-
-          // First sign-in with empty cloud: upload current localStorage data to Firestore
-          setCloudStatus('syncing');
-          const uploadResult = await pushFullStateToCloud(uid, stateRef.current, {
+          const empty = createEmptySafeState();
+          remoteMetaRef.current = {
             hasProfileDoc: false,
             knownCourseIds: new Set<string>(),
-          });
-          if (activeSyncUidRef.current !== uid) return;
-
-          remoteMetaRef.current = {
-            hasProfileDoc: uploadResult.hasProfileDoc,
-            knownCourseIds: uploadResult.knownCourseIds,
           };
-          lastSyncedFingerprintRef.current = computeSyncFingerprint(stateRef.current);
-          setCloudLastSyncedAt(uploadResult.syncedAtIso);
+          lastSyncedFingerprintRef.current = computeSyncFingerprint(empty);
+          setState(empty);
+          setActiveVideoId(null);
+          setCloudLastSyncedAt(null);
           setCloudReady(true);
-          setCloudStatus('synced');
-          setFeedback('Yerel verileriniz Firebase bulut veritabanına aktarıldı.');
+          setCloudStatus(navigator.onLine ? 'synced' : 'offline');
+          if (notifyLoaded) {
+            setFeedback('Firebase veritabanınız hazır.');
+          }
           return;
         }
 
-        // Cloud has valid data
         remoteMetaRef.current = {
           hasProfileDoc: snapshot.hasProfileDoc,
           knownCourseIds: new Set(snapshot.knownCourseIds),
         };
-
-        // If local data was corrupted, safely recover from valid cloud data
-        if (localCorruptedRef.current) {
-          setLocalCorrupted(false);
-          setLocalStorageError(null);
-          setState(snapshot.state);
-          lastSyncedFingerprintRef.current = computeSyncFingerprint(snapshot.state);
-          setCloudLastSyncedAt(snapshot.updatedAtIso);
-          setCloudReady(true);
-          setCloudStatus('synced');
-          setFeedback('Firebase bulut hesabınızdaki sağlam veriler yüklendi.');
-          return;
+        lastSyncedFingerprintRef.current = computeSyncFingerprint(snapshot.state);
+        setState(snapshot.state);
+        setActiveVideoId(null);
+        setCloudLastSyncedAt(snapshot.updatedAtIso ?? new Date().toISOString());
+        setCloudReady(true);
+        setCloudStatus(navigator.onLine ? 'synced' : 'offline');
+        if (notifyLoaded) {
+          setFeedback('Firebase veritabanından en güncel veriler yüklendi.');
         }
-
-        if (areStatesContentEqual(stateRef.current, snapshot.state)) {
-          lastSyncedFingerprintRef.current = computeSyncFingerprint(snapshot.state);
-          setCloudLastSyncedAt(snapshot.updatedAtIso);
-          setCloudReady(true);
-          setCloudStatus('synced');
-          return;
-        }
-
-        // Cloud and local differ: ask the user explicitly before overwriting either side
-        setCloudReady(false);
-        setCloudStatus('conflict');
-        setCloudConflict({
-          cloudState: snapshot.state,
-          cloudUpdatedAtIso: snapshot.updatedAtIso,
-          hasProfileDoc: snapshot.hasProfileDoc,
-          knownCourseIds: snapshot.knownCourseIds,
-        });
       } catch (err) {
         if (activeSyncUidRef.current !== uid) return;
         setCloudReady(false);
         setCloudStatus('error');
-        setCloudError(formatFirestoreErrorTurkish(err, 'Bulut verileri yükleme'));
+        setCloudError(formatFirestoreErrorTurkish(err, 'Firebase verilerini yükleme'));
       }
     },
-    [clearPendingDebounce, cloudReady]
+    [clearPendingDebounce]
   );
 
   // Initialize Firebase Google Auth listener
@@ -236,80 +203,85 @@ export default function App() {
       (profile, tokens) => {
         setGoogleUser(profile);
         setYouTubeAccessToken(tokens.youtubeAccessToken);
+        setAuthInitialized(true);
       },
       () => {
         activeSyncUidRef.current = null;
         clearPendingDebounce();
         setGoogleUser(null);
         setYouTubeAccessToken(null);
+        setState(createEmptySafeState());
+        setActiveVideoId(null);
         setCloudReady(false);
         setCloudStatus('idle');
         setCloudLastSyncedAt(null);
         setCloudError(null);
-        setCloudConflict(null);
         lastSyncedFingerprintRef.current = null;
         remoteMetaRef.current = { hasProfileDoc: false, knownCourseIds: new Set<string>() };
+        setAuthInitialized(true);
       }
     );
     return unsubscribe;
   }, [clearPendingDebounce]);
 
-  // Trigger initial Firestore check whenever a Google user signs in
+  // Automatically load from Firebase whenever a Google user signs in
   useEffect(() => {
     if (!googleUser?.uid) return;
     if (activeSyncUidRef.current === googleUser.uid) return;
-    void bootstrapCloudForUser(googleUser.uid, true);
-  }, [googleUser?.uid, bootstrapCloudForUser]);
-
-  // Persist to localStorage (secondary local cache) — never overwrite corrupted localStorage until resolved
-  useEffect(() => {
-    if (localCorrupted) return;
-    const result = saveStudyState({ ...state, updatedAt: new Date().toISOString() });
-    if (!result.ok && result.error) {
-      setLocalStorageError(result.error);
-    }
-  }, [state, localCorrupted]);
+    void loadFromFirebase(googleUser.uid, false);
+  }, [googleUser?.uid, loadFromFirebase]);
 
   // Flush only dirty profile / changed courses / deleted courses to Firestore
-  const flushDirtyNow = useCallback(async () => {
-    if (!googleUser || !cloudReady || cloudConflict || localCorrupted) return;
-    const uid = googleUser.uid;
-    const diff = computeDirtyChanges(lastSyncedFingerprintRef.current, stateRef.current);
-    const hasChanges =
-      diff.profileDirty || diff.dirtyCourseIds.length > 0 || diff.deletedCourseIds.length > 0;
-    if (!hasChanges) {
-      setCloudStatus(isOnline ? 'synced' : 'offline');
-      return;
-    }
+  const flushDirtyNow = useCallback(
+    async (manualTrigger = false): Promise<boolean> => {
+      if (!googleUser || !cloudReady) return false;
+      const uid = googleUser.uid;
+      const diff = computeDirtyChanges(lastSyncedFingerprintRef.current, stateRef.current);
+      const hasChanges =
+        diff.profileDirty || diff.dirtyCourseIds.length > 0 || diff.deletedCourseIds.length > 0;
+      if (!hasChanges) {
+        setCloudStatus(navigator.onLine ? 'synced' : 'offline');
+        if (manualTrigger) {
+          setFeedback('Verileriniz Firebase veritabanı ile güncel.');
+        }
+        return false;
+      }
 
-    setCloudStatus('syncing');
-    setCloudError(null);
-    try {
-      const result = await flushDirtyStateToCloud(
-        uid,
-        stateRef.current,
-        diff,
-        remoteMetaRef.current
-      );
-      if (activeSyncUidRef.current !== uid) return;
+      setCloudStatus('syncing');
+      setCloudError(null);
+      try {
+        const result = await flushDirtyStateToCloud(
+          uid,
+          stateRef.current,
+          diff,
+          remoteMetaRef.current
+        );
+        if (activeSyncUidRef.current !== uid) return false;
 
-      remoteMetaRef.current = {
-        hasProfileDoc: result.hasProfileDoc,
-        knownCourseIds: result.knownCourseIds,
-      };
-      lastSyncedFingerprintRef.current = computeSyncFingerprint(stateRef.current);
-      setCloudLastSyncedAt(result.syncedAtIso);
-      setCloudStatus(navigator.onLine ? 'synced' : 'offline');
-    } catch (err) {
-      if (activeSyncUidRef.current !== uid) return;
-      setCloudStatus('error');
-      setCloudError(formatFirestoreErrorTurkish(err, 'Bulut kaydı'));
-    }
-  }, [googleUser, cloudReady, cloudConflict, localCorrupted, isOnline]);
+        remoteMetaRef.current = {
+          hasProfileDoc: result.hasProfileDoc,
+          knownCourseIds: result.knownCourseIds,
+        };
+        lastSyncedFingerprintRef.current = computeSyncFingerprint(stateRef.current);
+        setCloudLastSyncedAt(result.syncedAtIso);
+        setCloudStatus(navigator.onLine ? 'synced' : 'offline');
+        if (manualTrigger) {
+          setFeedback('Değişiklikler Firebase veritabanına kaydedildi.');
+        }
+        return true;
+      } catch (err) {
+        if (activeSyncUidRef.current !== uid) return false;
+        setCloudStatus('error');
+        setCloudError(formatFirestoreErrorTurkish(err, 'Firebase kaydı'));
+        return false;
+      }
+    },
+    [googleUser, cloudReady]
+  );
 
   // 3-second debounced dirty-only Firestore writes to protect daily write quota
   useEffect(() => {
-    if (!googleUser || !cloudReady || cloudConflict || localCorrupted) return;
+    if (!googleUser || !cloudReady) return;
 
     const diff = computeDirtyChanges(lastSyncedFingerprintRef.current, state);
     const hasChanges =
@@ -321,38 +293,47 @@ export default function App() {
 
     debounceTimerRef.current = window.setTimeout(() => {
       debounceTimerRef.current = null;
-      void flushDirtyNow();
+      void flushDirtyNow(false);
     }, FIRESTORE_DEBOUNCE_MS);
 
     return clearPendingDebounce;
-  }, [
-    state,
-    googleUser,
-    cloudReady,
-    cloudConflict,
-    localCorrupted,
-    isOnline,
-    clearPendingDebounce,
-    flushDirtyNow,
-  ]);
+  }, [state, googleUser, cloudReady, isOnline, clearPendingDebounce, flushDirtyNow]);
 
-  // Automatically resync when connectivity returns
+  // Flush pending changes immediately if the user hides or leaves the tab/PWA
   useEffect(() => {
-    if (!isOnline || !googleUser) return;
-    if (cloudReady && !cloudConflict) {
-      void flushDirtyNow();
-    } else if (cloudStatus === 'error' || cloudStatus === 'offline') {
-      void bootstrapCloudForUser(googleUser.uid, true);
+    if (!googleUser || !cloudReady) return;
+    const flushOnLeave = () => {
+      if (debounceTimerRef.current !== null) {
+        clearPendingDebounce();
+        void flushDirtyNow(false);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushOnLeave();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', flushOnLeave);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', flushOnLeave);
+    };
+  }, [googleUser, cloudReady, clearPendingDebounce, flushDirtyNow]);
+
+  // Automatically resync strictly on an offline -> online connectivity transition
+  useEffect(() => {
+    if (!isOnline) {
+      wasOfflineRef.current = true;
+      return;
     }
-  }, [
-    isOnline,
-    googleUser,
-    cloudReady,
-    cloudConflict,
-    cloudStatus,
-    flushDirtyNow,
-    bootstrapCloudForUser,
-  ]);
+    if (!wasOfflineRef.current) return;
+    wasOfflineRef.current = false;
+    if (!googleUser) return;
+    if (cloudReady) {
+      void flushDirtyNow(false);
+    } else {
+      void loadFromFirebase(googleUser.uid, false);
+    }
+  }, [isOnline, googleUser, cloudReady, flushDirtyNow, loadFromFirebase]);
 
   // Sync Tailwind v4 `.dark` class on <html>
   useEffect(() => {
@@ -371,9 +352,22 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [feedback]);
 
+  const activeCourses = useMemo(
+    () => state.courses.filter((c) => !c.deletedAt),
+    [state.courses]
+  );
+
+  const trashedCourses = useMemo(
+    () =>
+      state.courses
+        .filter((c) => Boolean(c.deletedAt))
+        .sort((a, b) => (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '')),
+    [state.courses]
+  );
+
   const activeCourse = useMemo(
-    () => state.courses.find((c) => c.id === state.activeCourseId) ?? state.courses[0] ?? null,
-    [state.courses, state.activeCourseId]
+    () => activeCourses.find((c) => c.id === state.activeCourseId) ?? activeCourses[0] ?? null,
+    [activeCourses, state.activeCourseId]
   );
 
   const schedule = useMemo(
@@ -390,7 +384,7 @@ export default function App() {
     let totalVideos = 0;
     let completedVideos = 0;
     let totalWatchedSeconds = 0;
-    for (const course of state.courses) {
+    for (const course of activeCourses) {
       for (const video of course.videos) {
         totalVideos += 1;
         if (video.completed) {
@@ -402,12 +396,12 @@ export default function App() {
       }
     }
     return {
-      totalCourses: state.courses.length,
+      totalCourses: activeCourses.length,
       completedVideos,
       totalVideos,
       totalWatchedSeconds,
     };
-  }, [state.courses]);
+  }, [activeCourses]);
 
   const activeCourseId = activeCourse?.id ?? null;
 
@@ -433,7 +427,7 @@ export default function App() {
     return fallback;
   };
 
-  const handleGoogleSignIn = async (): Promise<void> => {
+  const handleGoogleSignIn = useCallback(async (): Promise<void> => {
     setGoogleAuthLoading(true);
     try {
       const result = await signInWithGoogle();
@@ -445,9 +439,9 @@ export default function App() {
     } finally {
       setGoogleAuthLoading(false);
     }
-  };
+  }, []);
 
-  const handleYouTubeSignIn = async (loginHintEmail?: string): Promise<string | null> => {
+  const handleYouTubeSignIn = useCallback(async (loginHintEmail?: string): Promise<string | null> => {
     setYouTubeAuthLoading(true);
     try {
       const result = await signInForYouTube(loginHintEmail);
@@ -465,129 +459,90 @@ export default function App() {
     } finally {
       setYouTubeAuthLoading(false);
     }
-  };
+  }, []);
 
-  const handleGoogleSignOut = async () => {
+  const handleGoogleSignOut = useCallback(async () => {
     clearPendingDebounce();
+    if (cloudReady) {
+      await flushDirtyNow(false);
+    }
     await signOutGoogle();
-    activeSyncUidRef.current = null;
-    setGoogleUser(null);
-    setYouTubeAccessToken(null);
-    setCloudReady(false);
-    setCloudStatus('idle');
-    setCloudLastSyncedAt(null);
-    setCloudError(null);
-    setCloudConflict(null);
-    lastSyncedFingerprintRef.current = null;
-    remoteMetaRef.current = { hasProfileDoc: false, knownCourseIds: new Set<string>() };
-    setFeedback('Google oturumu kapatıldı. Verileriniz bu cihazda saklanmaya devam eder.');
-  };
+    setFeedback('Oturum kapatıldı.');
+  }, [clearPendingDebounce, cloudReady, flushDirtyNow]);
 
-  const handleYouTubeTokenExpired = () => {
+  const handleYouTubeTokenExpired = useCallback(() => {
     clearYouTubeAccessToken();
     setYouTubeAccessToken(null);
-  };
+  }, []);
 
-  const handleResolveUseCloud = () => {
-    if (!cloudConflict) return;
-    setConflictBusy(true);
-    try {
-      const chosen = cloudConflict.cloudState;
-      remoteMetaRef.current = {
-        hasProfileDoc: cloudConflict.hasProfileDoc,
-        knownCourseIds: new Set(cloudConflict.knownCourseIds),
-      };
-      lastSyncedFingerprintRef.current = computeSyncFingerprint(chosen);
-      setLocalCorrupted(false);
-      setLocalStorageError(null);
-      setState(chosen);
-      setActiveVideoId(null);
-      setCloudLastSyncedAt(cloudConflict.cloudUpdatedAtIso);
-      setCloudConflict(null);
-      setCloudReady(true);
-      setCloudStatus(isOnline ? 'synced' : 'offline');
-      setCloudError(null);
-      setFeedback('Firebase buluttaki verileriniz bu cihaza yüklendi.');
-    } finally {
-      setConflictBusy(false);
-    }
-  };
-
-  const handleResolveUseLocal = async () => {
-    if (!cloudConflict || !googleUser) return;
-    setConflictBusy(true);
-    setCloudError(null);
-    try {
-      const result = await pushFullStateToCloud(googleUser.uid, stateRef.current, {
-        hasProfileDoc: cloudConflict.hasProfileDoc,
-        knownCourseIds: new Set(cloudConflict.knownCourseIds),
-      });
-      remoteMetaRef.current = {
-        hasProfileDoc: result.hasProfileDoc,
-        knownCourseIds: result.knownCourseIds,
-      };
-      lastSyncedFingerprintRef.current = computeSyncFingerprint(stateRef.current);
-      setCloudLastSyncedAt(result.syncedAtIso);
-      setCloudConflict(null);
-      setCloudReady(true);
-      setCloudStatus(isOnline ? 'synced' : 'offline');
-      setFeedback('Bu cihazdaki verileriniz Firebase bulut veritabanına kaydedildi.');
-    } catch (err) {
-      setCloudError(formatFirestoreErrorTurkish(err, 'Bulut kaydı'));
-      setCloudStatus('error');
-    } finally {
-      setConflictBusy(false);
-    }
-  };
-
-  const handleManualSyncNow = () => {
+  const handleManualSyncNow = useCallback(async () => {
     if (!googleUser) return;
     clearPendingDebounce();
     if (!cloudReady) {
-      void bootstrapCloudForUser(googleUser.uid, true);
-    } else {
-      void flushDirtyNow();
+      await loadFromFirebase(googleUser.uid, true);
+      return;
     }
-  };
+    await flushDirtyNow(true);
+  }, [googleUser, cloudReady, clearPendingDebounce, loadFromFirebase, flushDirtyNow]);
 
-  const handleReloadFromCloud = () => {
+  const handleReloadFromCloud = useCallback(() => {
     if (!googleUser) return;
-    void bootstrapCloudForUser(googleUser.uid, true);
-  };
+    clearPendingDebounce();
+    void loadFromFirebase(googleUser.uid, true);
+  }, [googleUser, clearPendingDebounce, loadFromFirebase]);
 
-  const handleResetCorruptedLocal = () => {
-    const fresh = createSeedState();
-    setLocalCorrupted(false);
-    setLocalStorageError(null);
-    setState(fresh);
-    setFeedback('Yeni temiz yerel veri oluşturuldu.');
-  };
-
-  const handleToggleComplete = (videoId: string) => {
-    const today = getTodayIso();
-    updateActiveCourse((course) => ({
-      ...course,
-      videos: course.videos.map((v) => {
-        if (v.id !== videoId) return v;
-        const nextCompleted = !v.completed;
+  const handleToggleComplete = useCallback(
+    (videoId: string) => {
+      if (!activeCourseId) return;
+      const today = getTodayIso();
+      setState((prev) => {
+        let deltaCompleted = 0;
+        const nextCourses = prev.courses.map((course) => {
+          if (course.id !== activeCourseId) return course;
+          return {
+            ...course,
+            videos: course.videos.map((v) => {
+              if (v.id !== videoId) return v;
+              const nextCompleted = !v.completed;
+              deltaCompleted = nextCompleted ? 1 : -1;
+              return {
+                ...v,
+                completed: nextCompleted,
+                completedAt: nextCompleted ? today : undefined,
+                watchedSeconds: nextCompleted ? v.durationSeconds : 0,
+              };
+            }),
+          };
+        });
+        if (deltaCompleted === 0) return prev;
+        const existingLog = prev.dailyLog[today] ?? { minutes: 0, completedVideos: 0 };
         return {
-          ...v,
-          completed: nextCompleted,
-          completedAt: nextCompleted ? today : undefined,
-          watchedSeconds: nextCompleted ? v.durationSeconds : 0,
+          ...prev,
+          courses: nextCourses,
+          dailyLog: {
+            ...prev.dailyLog,
+            [today]: {
+              ...existingLog,
+              completedVideos: Math.max(0, existingLog.completedVideos + deltaCompleted),
+            },
+          },
         };
-      }),
-    }));
-  };
+      });
+    },
+    [activeCourseId]
+  );
 
-  const handleToggleBookmark = (videoId: string) => {
-    updateActiveCourse((course) => ({
-      ...course,
-      videos: course.videos.map((v) =>
-        v.id === videoId ? { ...v, bookmarked: !v.bookmarked } : v
-      ),
-    }));
-  };
+  const handleToggleBookmark = useCallback(
+    (videoId: string) => {
+      updateActiveCourse((course) => ({
+        ...course,
+        videos: course.videos.map((v) =>
+          v.id === videoId ? { ...v, bookmarked: !v.bookmarked } : v
+        ),
+      }));
+    },
+    [updateActiveCourse]
+  );
 
   const handleUpdateWatchedSeconds = useCallback(
     (videoId: string, watchedSeconds: number, actualDurationSeconds?: number) => {
@@ -601,13 +556,18 @@ export default function App() {
               ? Math.round(actualDurationSeconds)
               : v.durationSeconds;
           const clamped = Math.max(0, Math.min(duration, Math.round(watchedSeconds)));
-          const isFinished = duration > 0 && clamped >= Math.max(duration - 3, Math.floor(duration * 0.98));
+          const isFinished =
+            duration > 0 && clamped >= Math.max(duration - 3, Math.floor(duration * 0.98));
           return {
             ...v,
             durationSeconds: duration,
             watchedSeconds: isFinished ? duration : clamped,
             completed: isFinished ? true : v.completed && clamped >= duration,
-            completedAt: isFinished ? v.completedAt || today : clamped < duration ? undefined : v.completedAt,
+            completedAt: isFinished
+              ? v.completedAt || today
+              : clamped < duration
+                ? undefined
+                : v.completedAt,
           };
         }),
       }));
@@ -615,72 +575,95 @@ export default function App() {
     [updateActiveCourse]
   );
 
-  const handleUpdateNotes = (videoId: string, notes: string) => {
-    updateActiveCourse((course) => ({
-      ...course,
-      videos: course.videos.map((v) => (v.id === videoId ? { ...v, notes } : v)),
-    }));
-  };
-
-  const handleDeleteVideo = (videoId: string) => {
-    updateActiveCourse((course) => {
-      const nextOverrides = { ...course.manualDayOverrides };
-      delete nextOverrides[videoId];
-      return {
+  const handleUpdateNotes = useCallback(
+    (videoId: string, notes: string) => {
+      updateActiveCourse((course) => ({
         ...course,
-        videos: course.videos.filter((v) => v.id !== videoId),
-        manualDayOverrides: nextOverrides,
-      };
-    });
-    if (activeVideoId === videoId) {
-      setActiveVideoId(null);
-    }
-  };
+        videos: course.videos.map((v) => (v.id === videoId ? { ...v, notes } : v)),
+      }));
+    },
+    [updateActiveCourse]
+  );
 
-  const handleAddVideo = (title: string, durationSeconds: number) => {
-    updateActiveCourse((course) => ({
-      ...course,
-      videos: [
-        ...course.videos,
-        {
-          id: `v-${Date.now()}`,
-          title,
-          durationSeconds,
-          watchedSeconds: 0,
-          completed: false,
-          notes: '',
+  const handleRequestDeleteVideo = useCallback(
+    (videoId: string) => {
+      const target = activeCourse?.videos.find((v) => v.id === videoId);
+      if (!target) return;
+      setPendingConfirm({ kind: 'delete-video', videoId, title: target.title });
+    },
+    [activeCourse]
+  );
+
+  const handleConfirmDeleteVideo = useCallback(
+    (videoId: string) => {
+      updateActiveCourse((course) => {
+        const nextOverrides = { ...course.manualDayOverrides };
+        delete nextOverrides[videoId];
+        return {
+          ...course,
+          videos: course.videos.filter((v) => v.id !== videoId),
+          manualDayOverrides: nextOverrides,
+        };
+      });
+      setActiveVideoId((prev) => (prev === videoId ? null : prev));
+      setFeedback('Video listeden silindi.');
+    },
+    [updateActiveCourse]
+  );
+
+  const handleAddVideo = useCallback(
+    (title: string, durationSeconds: number) => {
+      updateActiveCourse((course) => ({
+        ...course,
+        videos: [
+          ...course.videos,
+          {
+            id: `v-${Date.now()}`,
+            title,
+            durationSeconds,
+            watchedSeconds: 0,
+            completed: false,
+            notes: '',
+          },
+        ],
+      }));
+      setFeedback('Video listeye eklendi ve çizelge güncellendi.');
+    },
+    [updateActiveCourse]
+  );
+
+  const handleUpdatePlan = useCallback(
+    (patch: Partial<StudyPlanSettings>) => {
+      updateActiveCourse((course) => ({
+        ...course,
+        plan: { ...course.plan, ...patch },
+      }));
+    },
+    [updateActiveCourse]
+  );
+
+  const handleMoveVideoToDate = useCallback(
+    (videoId: string, newDateIso: string) => {
+      updateActiveCourse((course) => ({
+        ...course,
+        manualDayOverrides: {
+          ...course.manualDayOverrides,
+          [videoId]: newDateIso,
         },
-      ],
-    }));
-    setFeedback('Video listeye eklendi ve çizelge güncellendi.');
-  };
+      }));
+    },
+    [updateActiveCourse]
+  );
 
-  const handleUpdatePlan = (patch: Partial<StudyPlanSettings>) => {
-    updateActiveCourse((course) => ({
-      ...course,
-      plan: { ...course.plan, ...patch },
-    }));
-  };
-
-  const handleMoveVideoToDate = (videoId: string, newDateIso: string) => {
-    updateActiveCourse((course) => ({
-      ...course,
-      manualDayOverrides: {
-        ...course.manualDayOverrides,
-        [videoId]: newDateIso,
-      },
-    }));
-  };
-
-  const handleClearManualOverrides = () => {
+  const handleClearManualOverrides = useCallback(() => {
     updateActiveCourse((course) => ({
       ...course,
       manualDayOverrides: {},
     }));
     setFeedback('Çizelge otomatik olarak yeniden sıralandı.');
-  };
+  }, [updateActiveCourse]);
 
-  const handlePullOverdueToToday = () => {
+  const handlePullOverdueToToday = useCallback(() => {
     if (!metrics || metrics.overdueVideos.length === 0) return;
     const today = getTodayIso();
     updateActiveCourse((course) => {
@@ -691,16 +674,14 @@ export default function App() {
       return { ...course, manualDayOverrides: nextOverrides };
     });
     setFeedback('Gecikmiş videolar bugünün programına aktarıldı.');
-  };
+  }, [metrics, updateActiveCourse]);
 
-  const handleOpenInStudio = (videoId: string) => {
+  const handleOpenInStudio = useCallback((videoId: string) => {
     setActiveVideoId(videoId);
     setActiveView('studio');
-  };
+  }, []);
 
-  const handleCreateCourse = (course: CoursePlaylist) => {
-    setLocalCorrupted(false);
-    setLocalStorageError(null);
+  const handleCreateCourse = useCallback((course: CoursePlaylist) => {
     setState((prev) => ({
       ...prev,
       courses: [course, ...prev.courses],
@@ -709,25 +690,137 @@ export default function App() {
     setActiveVideoId(course.videos[0]?.id ?? null);
     setActiveView('schedule');
     setFeedback(`"${course.title}" için çalışma çizelgesi oluşturuldu.`);
-  };
+  }, []);
 
-  const handleDeleteCourse = (courseId: string) => {
+  const handleRequestDeleteCourse = useCallback(
+    (courseId: string) => {
+      const target = activeCourses.find((c) => c.id === courseId);
+      if (!target) return;
+      setPendingConfirm({ kind: 'trash-course', course: target });
+    },
+    [activeCourses]
+  );
+
+  const handleConfirmTrashCourse = useCallback(
+    (courseId: string) => {
+      const deletedAt = new Date().toISOString();
+      setState((prev) => {
+        const updated = prev.courses.map((c) => (c.id === courseId ? { ...c, deletedAt } : c));
+        const remainingActive = updated.filter((c) => !c.deletedAt);
+        return {
+          ...prev,
+          courses: updated,
+          activeCourseId:
+            prev.activeCourseId === courseId ? remainingActive[0]?.id ?? null : prev.activeCourseId,
+        };
+      });
+      if (activeCourse?.id === courseId) {
+        setActiveVideoId(null);
+      }
+      setFeedback('Oynatma listesi çöp kutusuna taşındı.');
+    },
+    [activeCourse?.id]
+  );
+
+  const handleRestoreCourse = useCallback((courseId: string) => {
     setState((prev) => {
-      const remaining = prev.courses.filter((c) => c.id !== courseId);
+      const updated: CoursePlaylist[] = prev.courses.map((c) => {
+        if (c.id !== courseId) return c;
+        const { deletedAt: _removed, ...rest } = c;
+        return rest;
+      });
+      const hasCurrentActive = updated.some((c) => !c.deletedAt && c.id === prev.activeCourseId);
       return {
         ...prev,
-        courses: remaining,
-        activeCourseId:
-          prev.activeCourseId === courseId ? remaining[0]?.id ?? null : prev.activeCourseId,
+        courses: updated,
+        activeCourseId: hasCurrentActive ? prev.activeCourseId : courseId,
       };
     });
-  };
+    setFeedback('Oynatma listesi çöp kutusundan geri yüklendi.');
+  }, []);
 
-  const handleAddCategory = (rawName: string): string | null => {
+  const handleConfirmPermanentDeleteCourse = useCallback((courseId: string) => {
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.filter((c) => c.id !== courseId),
+    }));
+    setFeedback('Oynatma listesi kalıcı olarak silindi.');
+  }, []);
+
+  const handleConfirmEmptyTrash = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.filter((c) => !c.deletedAt),
+    }));
+    setTrashModalOpen(false);
+    setFeedback('Çöp kutusu boşaltıldı.');
+  }, []);
+
+  const handleExecutePendingConfirm = useCallback(() => {
+    if (!pendingConfirm) return;
+    const action = pendingConfirm;
+    setPendingConfirm(null);
+    switch (action.kind) {
+      case 'trash-course':
+        handleConfirmTrashCourse(action.course.id);
+        break;
+      case 'permanent-delete-course':
+        handleConfirmPermanentDeleteCourse(action.course.id);
+        break;
+      case 'empty-trash':
+        handleConfirmEmptyTrash();
+        break;
+      case 'delete-video':
+        handleConfirmDeleteVideo(action.videoId);
+        break;
+    }
+  }, [
+    pendingConfirm,
+    handleConfirmTrashCourse,
+    handleConfirmPermanentDeleteCourse,
+    handleConfirmEmptyTrash,
+    handleConfirmDeleteVideo,
+  ]);
+
+  const confirmDialogConfig = useMemo(() => {
+    if (!pendingConfirm) return null;
+    switch (pendingConfirm.kind) {
+      case 'trash-course':
+        return {
+          title: 'Oynatma listesi çöp kutusuna taşınsın mı?',
+          description: `"${pendingConfirm.course.title}" (${pendingConfirm.course.videos.length} video) çöp kutusuna taşınacak. İstediğiniz zaman çöp kutusundan geri yükleyebilirsiniz.`,
+          confirmLabel: 'Çöp Kutusuna Taşı',
+          tone: 'warning' as const,
+        };
+      case 'permanent-delete-course':
+        return {
+          title: 'Oynatma listesi kalıcı olarak silinsin mi?',
+          description: `"${pendingConfirm.course.title}" ve içindeki ${pendingConfirm.course.videos.length} video kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+          confirmLabel: 'Kalıcı Olarak Sil',
+          tone: 'danger' as const,
+        };
+      case 'empty-trash':
+        return {
+          title: 'Çöp kutusu boşaltılsın mı?',
+          description: `Çöp kutusundaki ${pendingConfirm.count} oynatma listesi kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+          confirmLabel: 'Tümünü Kalıcı Sil',
+          tone: 'danger' as const,
+        };
+      case 'delete-video':
+        return {
+          title: 'Video listeden silinsin mi?',
+          description: `"${pendingConfirm.title}" videosu ve bu videoya ait notlar listeden kaldırılacak. Çalışma çizelgesi kalan videolara göre güncellenir.`,
+          confirmLabel: 'Videoyu Sil',
+          tone: 'danger' as const,
+        };
+    }
+  }, [pendingConfirm]);
+
+  const handleAddCategory = useCallback((rawName: string): string | null => {
     const cleaned = rawName.trim().slice(0, 40);
     if (!cleaned) return null;
     const key = cleaned.toLocaleLowerCase('tr-TR');
-    const exists = state.categories.some((c) => c.toLocaleLowerCase('tr-TR') === key);
+    const exists = stateRef.current.categories.some((c) => c.toLocaleLowerCase('tr-TR') === key);
     if (exists) return null;
     setState((prev) => ({
       ...prev,
@@ -735,9 +828,9 @@ export default function App() {
     }));
     setFeedback(`"${cleaned}" kategorisi eklendi.`);
     return cleaned;
-  };
+  }, []);
 
-  const handleDeleteCategory = (name: string) => {
+  const handleDeleteCategory = useCallback((name: string) => {
     setState((prev) => {
       if (prev.categories.length <= 1) return prev;
       return {
@@ -746,9 +839,9 @@ export default function App() {
       };
     });
     setFeedback(`"${name}" kategorisi silindi.`);
-  };
+  }, []);
 
-  const handleLogStudyMinutes = (minutes: number) => {
+  const handleLogStudyMinutes = useCallback((minutes: number) => {
     const today = getTodayIso();
     setState((prev) => {
       const existing = prev.dailyLog[today] ?? { minutes: 0, completedVideos: 0 };
@@ -760,54 +853,86 @@ export default function App() {
         },
       };
     });
-  };
+  }, []);
 
-  const handleImportBackup = async (file: File) => {
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      const validated = validateImportedState(parsed);
-      if (!validated) {
-        setFeedback('Geçersiz yedek dosyası formatı.');
-        return;
-      }
-      setLocalCorrupted(false);
-      setLocalStorageError(null);
-      setState(validated);
-      setFeedback('Yedek başarıyla yüklendi.');
-    } catch {
-      setFeedback('Yedek dosyası okunamadı.');
-    }
-  };
+  const handleSelectCourse = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, activeCourseId: id }));
+    setActiveVideoId(null);
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
+  }, []);
+
+  const handleCloseMobile = useCallback(() => setMobileMenuOpen(false), []);
+  const handleOpenTrash = useCallback(() => setTrashModalOpen(true), []);
+  const handleOpenAddModal = useCallback(() => setAddModalOpen(true), []);
+  const handleNavigateSchedule = useCallback(() => setActiveView('schedule'), []);
+  const handleNavigateVideos = useCallback(() => setActiveView('videos'), []);
+
+  // Auth restoring state — prevents flicker before Firebase restores persistent session
+  if (!authInitialized) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 px-4">
+        <Loader2 className="h-6 w-6 animate-spin text-teal-600 dark:text-teal-400" aria-hidden="true" />
+        <p className="text-sm font-medium">DersRotası hazırlanıyor...</p>
+      </div>
+    );
+  }
+
+  // Firebase-only Sign-In Gate (no localStorage guest mode)
+  if (!googleUser) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 px-4">
+        <section className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-8 shadow-sm text-center space-y-6">
+          <div className="space-y-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+              DersRotası
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+              Kişisel video ders takip ve çalışma çizelgesi uygulamanız. Tüm listeleriniz, notlarınız ve ilerlemeniz yalnızca Firebase veritabanında saklanır.
+            </p>
+          </div>
+
+          <GoogleSignInButton
+            loading={googleAuthLoading}
+            label="Google ile Giriş Yap"
+            onClick={() => {
+              void handleGoogleSignIn();
+            }}
+            className="w-full"
+          />
+
+          {feedback && (
+            <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-300">
+              {feedback}
+            </p>
+          )}
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       <Sidebar
-        courses={state.courses}
+        courses={activeCourses}
+        trashedCount={trashedCourses.length}
         activeCourseId={activeCourse?.id ?? null}
         activeView={activeView}
         theme={state.theme}
         mobileOpen={mobileMenuOpen}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        onCloseMobile={handleCloseMobile}
         onSelectView={setActiveView}
-        onSelectCourse={(id) => {
-          setState((prev) => ({ ...prev, activeCourseId: id }));
-          setActiveVideoId(null);
-        }}
-        onDeleteCourse={handleDeleteCourse}
-        onOpenAddModal={() => setAddModalOpen(true)}
-        onToggleTheme={() =>
-          setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }))
-        }
-        onExportBackup={() => {
-          exportStudyStateJson(state);
-          setFeedback('Yerel çalışma verileriniz JSON olarak indirildi.');
-        }}
-        onImportBackup={handleImportBackup}
+        onSelectCourse={handleSelectCourse}
+        onDeleteCourse={handleRequestDeleteCourse}
+        onOpenTrash={handleOpenTrash}
+        onOpenAddModal={handleOpenAddModal}
+        onToggleTheme={handleToggleTheme}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Clean SaaS Top Bar: Breadcrumb on Left, User Profile Menu on Right */}
+        {/* Top Bar */}
         <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -840,13 +965,11 @@ export default function App() {
 
           <UserProfileMenu
             googleUser={googleUser}
-            authLoading={googleAuthLoading}
             stats={profileStats}
             cloudStatus={cloudStatus}
             cloudLastSyncedAt={cloudLastSyncedAt}
             cloudError={cloudError}
             isOnline={isOnline}
-            onGoogleSignIn={handleGoogleSignIn}
             onGoogleSignOut={handleGoogleSignOut}
             onSyncNow={handleManualSyncNow}
             onReloadFromCloud={handleReloadFromCloud}
@@ -855,7 +978,7 @@ export default function App() {
 
         {/* Main Workspace Viewport */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16">
-          {/* Visible Turkish Alerts: Offline, Cloud Errors, or Corrupted Local Data */}
+          {/* Visible Turkish Alerts: Offline or Cloud Errors */}
           {!isOnline && (
             <div
               role="status"
@@ -863,7 +986,7 @@ export default function App() {
             >
               <CloudOff className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                Çevrimdışı moddasınız. Değişiklikleriniz önbellekte saklanır ve internet bağlantısı döndüğünde Firebase bulut veritabanıyla otomatik eşitlenir.
+                Çevrimdışı moddasınız. Değişiklikleriniz Firebase çevrimdışı önbelleğinde tutulur ve bağlantı döndüğünde otomatik eşitlenir.
               </span>
             </div>
           )}
@@ -878,16 +1001,14 @@ export default function App() {
                 <span className="leading-relaxed">{cloudError}</span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {googleUser && (
-                  <button
-                    type="button"
-                    onClick={handleManualSyncNow}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors whitespace-nowrap"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Tekrar Dene</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleReloadFromCloud}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors whitespace-nowrap"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Tekrar Dene</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setCloudError(null)}
@@ -900,28 +1021,12 @@ export default function App() {
             </div>
           )}
 
-          {localStorageError && (
-            <div
-              role="alert"
-              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
-            >
-              <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                <span className="leading-relaxed">{localStorageError}</span>
-              </div>
-              {localCorrupted && (
-                <button
-                  type="button"
-                  onClick={handleResetCorruptedLocal}
-                  className="rounded-lg border border-amber-400 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/60 transition-colors whitespace-nowrap shrink-0"
-                >
-                  Temiz Veri ile Başla
-                </button>
-              )}
+          {!cloudReady && cloudStatus === 'loading' ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-24 text-slate-500 dark:text-slate-400">
+              <Loader2 className="h-6 w-6 animate-spin text-teal-600 dark:text-teal-400" aria-hidden="true" />
+              <p className="text-sm font-medium">Firebase verileriniz yükleniyor...</p>
             </div>
-          )}
-
-          {!activeCourse || !metrics ? (
+          ) : !activeCourse || !metrics ? (
             <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
               <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
                 İlk Çalışma Programınızı Oluşturun
@@ -929,17 +1034,28 @@ export default function App() {
               <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
                 Bir YouTube oynatma listesi bağlantısı yapıştırın; DersRotası sizin için günlük çalışma çizelgesini ve tahmini bitiş tarihini hemen oluştursun.
               </p>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 transition-colors"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Oynatma Listesi Ekle</span>
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleOpenAddModal}
+                  className="inline-flex items-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 transition-colors"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Oynatma Listesi Ekle</span>
+                </button>
+                {trashedCourses.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleOpenTrash}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    <span>Çöp Kutusunu Aç ({trashedCourses.length})</span>
+                  </button>
+                )}
+              </div>
             </section>
           ) : (
-            <>
+            <Suspense fallback={<ViewFallback />}>
               {activeView === 'overview' && (
                 <OverviewView
                   course={activeCourse}
@@ -948,8 +1064,8 @@ export default function App() {
                   onToggleComplete={handleToggleComplete}
                   onOpenInStudio={handleOpenInStudio}
                   onPullOverdueToToday={handlePullOverdueToToday}
-                  onNavigateSchedule={() => setActiveView('schedule')}
-                  onNavigateVideos={() => setActiveView('videos')}
+                  onNavigateSchedule={handleNavigateSchedule}
+                  onNavigateVideos={handleNavigateVideos}
                 />
               )}
 
@@ -971,7 +1087,7 @@ export default function App() {
                   schedule={schedule}
                   onToggleComplete={handleToggleComplete}
                   onToggleBookmark={handleToggleBookmark}
-                  onDeleteVideo={handleDeleteVideo}
+                  onDeleteVideo={handleRequestDeleteVideo}
                   onAddVideo={handleAddVideo}
                   onOpenInStudio={handleOpenInStudio}
                 />
@@ -989,33 +1105,56 @@ export default function App() {
                   onLogStudyMinutes={handleLogStudyMinutes}
                 />
               )}
-            </>
+            </Suspense>
           )}
         </main>
       </div>
 
-      <AddPlaylistModal
-        open={addModalOpen}
-        categories={state.categories}
-        googleUser={googleUser}
-        youtubeAccessToken={youtubeAccessToken}
-        youtubeAuthLoading={youtubeAuthLoading}
-        onAddCategory={handleAddCategory}
-        onDeleteCategory={handleDeleteCategory}
-        onYouTubeSignIn={handleYouTubeSignIn}
-        onYouTubeTokenExpired={handleYouTubeTokenExpired}
-        onClose={() => setAddModalOpen(false)}
-        onCreateCourse={handleCreateCourse}
-      />
+      {addModalOpen && (
+        <Suspense fallback={null}>
+          <AddPlaylistModal
+            open={addModalOpen}
+            categories={state.categories}
+            googleUser={googleUser}
+            youtubeAccessToken={youtubeAccessToken}
+            youtubeAuthLoading={youtubeAuthLoading}
+            onAddCategory={handleAddCategory}
+            onDeleteCategory={handleDeleteCategory}
+            onYouTubeSignIn={handleYouTubeSignIn}
+            onYouTubeTokenExpired={handleYouTubeTokenExpired}
+            onClose={() => setAddModalOpen(false)}
+            onCreateCourse={handleCreateCourse}
+          />
+        </Suspense>
+      )}
 
-      <CloudSyncConflictModal
-        open={Boolean(cloudConflict)}
-        busy={conflictBusy}
-        cloudState={cloudConflict?.cloudState ?? null}
-        cloudUpdatedAtIso={cloudConflict?.cloudUpdatedAtIso ?? null}
-        localState={state}
-        onUseCloud={handleResolveUseCloud}
-        onUseLocal={handleResolveUseLocal}
+      {trashModalOpen && (
+        <Suspense fallback={null}>
+          <TrashModal
+            open={trashModalOpen}
+            trashedCourses={trashedCourses}
+            onClose={() => {
+              if (!pendingConfirm) setTrashModalOpen(false);
+            }}
+            onRestoreCourse={handleRestoreCourse}
+            onRequestPermanentDelete={(course) =>
+              setPendingConfirm({ kind: 'permanent-delete-course', course })
+            }
+            onRequestEmptyTrash={() =>
+              setPendingConfirm({ kind: 'empty-trash', count: trashedCourses.length })
+            }
+          />
+        </Suspense>
+      )}
+
+      <ConfirmActionModal
+        open={Boolean(confirmDialogConfig)}
+        title={confirmDialogConfig?.title ?? ''}
+        description={confirmDialogConfig?.description ?? ''}
+        confirmLabel={confirmDialogConfig?.confirmLabel ?? 'Onayla'}
+        tone={confirmDialogConfig?.tone ?? 'danger'}
+        onConfirm={handleExecutePendingConfirm}
+        onCancel={() => setPendingConfirm(null)}
       />
 
       {/* Live status toast */}

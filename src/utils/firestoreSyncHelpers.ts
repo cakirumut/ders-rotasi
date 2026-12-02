@@ -104,10 +104,15 @@ export function buildUserProfileDocData(
     .slice(0, 50)
     .map((c, idx) => sanitizeCourseId(c.id, `course-${idx}`));
 
+  const activeIds = state.courses
+    .filter((c) => !c.deletedAt)
+    .slice(0, 50)
+    .map((c, idx) => sanitizeCourseId(c.id, `course-${idx}`));
+
   const activeCourseId =
-    state.activeCourseId && courseOrder.includes(state.activeCourseId)
+    state.activeCourseId && activeIds.includes(state.activeCourseId)
       ? state.activeCourseId
-      : courseOrder[0] ?? null;
+      : activeIds[0] ?? null;
 
   const mutableFields: Record<string, unknown> = {
     activeCourseId,
@@ -195,6 +200,12 @@ export function buildCourseDocData(
   if (course.sourceUrl && /^https?:\/\//i.test(course.sourceUrl.trim())) {
     mutableFields.sourceUrl = course.sourceUrl.trim().slice(0, 500);
   }
+  if (course.deletedAt && !Number.isNaN(Date.parse(course.deletedAt))) {
+    mutableFields.deletedAt = course.deletedAt.slice(0, 40);
+  } else if (!isCreate) {
+    // Explicitly clear deletedAt in Firestore when restoring a trashed playlist
+    mutableFields.deletedAt = null;
+  }
 
   const data = isCreate
     ? {
@@ -227,11 +238,15 @@ export function buildCourseDocData(
 
 function stableProfileFingerprint(state: StudyAppState): string {
   const courseOrder = state.courses.slice(0, 50).map((c, i) => sanitizeCourseId(c.id, `course-${i}`));
+  const activeIds = state.courses
+    .filter((c) => !c.deletedAt)
+    .slice(0, 50)
+    .map((c, i) => sanitizeCourseId(c.id, `course-${i}`));
   return JSON.stringify({
     activeCourseId:
-      state.activeCourseId && courseOrder.includes(state.activeCourseId)
+      state.activeCourseId && activeIds.includes(state.activeCourseId)
         ? state.activeCourseId
-        : courseOrder[0] ?? null,
+        : activeIds[0] ?? null,
     categories: normalizeCategories(state.categories),
     dailyLog: normalizeDailyLog(state.dailyLog),
     theme: state.theme === 'dark' ? 'dark' : 'light',
@@ -247,6 +262,7 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
     sourceUrl: course.sourceUrl?.trim() || null,
     category: course.category,
     createdAt: course.createdAt,
+    deletedAt: course.deletedAt ?? null,
     videos: course.videos.map((v) => ({
       id: v.id,
       youtubeId: v.youtubeId ?? null,
@@ -357,7 +373,7 @@ export function parseCloudSnapshot(
     if (profileData.uid !== uid || profileData.version !== 1 || !Array.isArray(profileData.categories)) {
       return {
         status: 'corrupted',
-        reason: 'Buluttaki kullanıcı profil belgesi beklenen biçimde değil. Mevcut yerel verileriniz korundu.',
+        reason: 'Buluttaki kullanıcı profil belgesi beklenen biçimde değil. Güvenlik için üzerine yazılmadı.',
       };
     }
   }
@@ -397,11 +413,12 @@ export function parseCloudSnapshot(
     return b.createdAt.localeCompare(a.createdAt);
   });
 
+  const activeCourses = parsedCourses.filter((c) => !c.deletedAt);
   const activeCourseId =
     typeof profileData?.activeCourseId === 'string' &&
-    parsedCourses.some((c) => c.id === profileData.activeCourseId)
+    activeCourses.some((c) => c.id === profileData.activeCourseId)
       ? profileData.activeCourseId
-      : parsedCourses[0]?.id ?? null;
+      : activeCourses[0]?.id ?? null;
 
   const dailyLog: Record<string, { minutes: number; completedVideos: number }> = {};
   if (profileData?.dailyLog && typeof profileData.dailyLog === 'object' && !Array.isArray(profileData.dailyLog)) {

@@ -1,15 +1,6 @@
 import { DEFAULT_CATEGORIES, type CoursePlaylist, type StudyAppState, type VideoItem } from '../types/study';
-import { createSeedState } from '../data/seedData';
 import { isValidYouTubeVideoId } from './playlistParser';
 import { getTodayIso } from './scheduler';
-
-const STORAGE_KEY = 'dersrotasi_state_v1';
-
-export interface LocalLoadResult {
-  state: StudyAppState;
-  status: 'ok' | 'seed' | 'corrupted';
-  errorMessage?: string;
-}
 
 export function sanitizeCourseId(raw: unknown, fallbackPrefix = 'course'): string {
   if (typeof raw === 'string') {
@@ -94,6 +85,11 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
     safeSourceUrl = c.sourceUrl.trim().slice(0, 500);
   }
 
+  const deletedAt =
+    typeof c.deletedAt === 'string' && !Number.isNaN(Date.parse(c.deletedAt))
+      ? c.deletedAt.slice(0, 40)
+      : undefined;
+
   return {
     id: sanitizeCourseId(c.id, `course-${Date.now()}-${idx}`),
     title,
@@ -127,74 +123,7 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
           : 0,
     },
     manualDayOverrides,
-  };
-}
-
-export function validateImportedState(parsed: unknown): StudyAppState | null {
-  if (!parsed || typeof parsed !== 'object') return null;
-  const obj = parsed as Record<string, unknown>;
-  if (!Array.isArray(obj.courses)) return null;
-
-  const courses = obj.courses
-    .map((item, i) => sanitizeCourse(item, i))
-    .filter((item): item is CoursePlaylist => item !== null)
-    .slice(0, 50);
-
-  const activeCourseId =
-    typeof obj.activeCourseId === 'string' && courses.some((c) => c.id === obj.activeCourseId)
-      ? obj.activeCourseId
-      : courses[0]?.id ?? null;
-
-  const dailyLog: Record<string, { minutes: number; completedVideos: number }> = {};
-  if (obj.dailyLog && typeof obj.dailyLog === 'object' && !Array.isArray(obj.dailyLog)) {
-    const validEntries = Object.entries(obj.dailyLog as Record<string, unknown>)
-      .filter(([dateKey, entry]) => /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && entry && typeof entry === 'object')
-      .sort(([a], [b]) => b.localeCompare(a))
-      .slice(0, 400);
-
-    for (const [dateKey, entry] of validEntries) {
-      const e = entry as Record<string, unknown>;
-      dailyLog[dateKey] = {
-        minutes: typeof e.minutes === 'number' && Number.isFinite(e.minutes) ? Math.max(0, Math.round(e.minutes)) : 0,
-        completedVideos:
-          typeof e.completedVideos === 'number' && Number.isFinite(e.completedVideos)
-            ? Math.max(0, Math.round(e.completedVideos))
-            : 0,
-      };
-    }
-  }
-
-  let categories: string[] = [];
-  if (Array.isArray(obj.categories)) {
-    const seen = new Set<string>();
-    for (const rawCat of obj.categories) {
-      if (typeof rawCat !== 'string') continue;
-      const cleaned = rawCat.trim().slice(0, 40);
-      if (!cleaned) continue;
-      const key = cleaned.toLocaleLowerCase('tr-TR');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      categories.push(cleaned);
-      if (categories.length >= 30) break;
-    }
-  }
-  if (categories.length === 0) {
-    categories = [...DEFAULT_CATEGORIES];
-  }
-
-  const updatedAt =
-    typeof obj.updatedAt === 'string' && !Number.isNaN(Date.parse(obj.updatedAt))
-      ? obj.updatedAt
-      : undefined;
-
-  return {
-    version: 1,
-    courses,
-    activeCourseId,
-    categories,
-    dailyLog,
-    theme: obj.theme === 'dark' ? 'dark' : 'light',
-    updatedAt,
+    ...(deletedAt ? { deletedAt } : {}),
   };
 }
 
@@ -207,62 +136,4 @@ export function createEmptySafeState(): StudyAppState {
     dailyLog: {},
     theme: 'light',
   };
-}
-
-/**
- * Loads localStorage state without silently overwriting corrupted data with sample seed courses.
- */
-export function loadStudyStateWithStatus(): LocalLoadResult {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return { state: createSeedState(), status: 'seed' };
-    }
-    const parsed = JSON.parse(raw);
-    const validated = validateImportedState(parsed);
-    if (!validated) {
-      return {
-        state: createEmptySafeState(),
-        status: 'corrupted',
-        errorMessage:
-          'Bu cihazdaki yerel çalışma verisi bozuk görünüyor. Veri kaybını önlemek için üzerine örnek veri yazılmadı; bulut hesabınızdan yükleyebilir veya yedek dosyanızı içe aktarabilirsiniz.',
-      };
-    }
-    return { state: validated, status: 'ok' };
-  } catch {
-    return {
-      state: createEmptySafeState(),
-      status: 'corrupted',
-      errorMessage:
-        'Bu cihazdaki yerel çalışma verisi okunamadı (bozuk JSON). Üzerine örnek veri yazılmadı; bulut hesabınızdan geri yükleyebilir veya JSON yedeğinizi içe aktarabilirsiniz.',
-    };
-  }
-}
-
-export function loadStudyState(): StudyAppState {
-  return loadStudyStateWithStatus().state;
-}
-
-export function saveStudyState(state: StudyAppState): { ok: boolean; error?: string } {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    return { ok: true };
-  } catch {
-    return {
-      ok: false,
-      error: 'Tarayıcı yerel depolama alanı dolu olduğu için bu cihaza kayıt yapılamadı.',
-    };
-  }
-}
-
-export function exportStudyStateJson(state: StudyAppState): void {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `dersrotasi-yedek-${getTodayIso()}.json`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
 }

@@ -2,7 +2,9 @@ import {
   collection,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   query,
   serverTimestamp,
   where,
@@ -10,7 +12,11 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { StudyAppState } from '../types/study';
-import { OperationType, handleFirestoreError } from './firestoreErrors';
+import {
+  OperationType,
+  extractFirebaseErrorCode,
+  handleFirestoreError,
+} from './firestoreErrors';
 import {
   buildCourseDocData,
   buildUserProfileDocData,
@@ -24,92 +30,68 @@ export interface RemoteCloudMeta {
   knownCourseIds: Set<string>;
 }
 
-/**
- * Loads users/{uid} and users/{uid}/courses (filtered by ownerUid == uid to satisfy secure list rules).
- * Works seamlessly both online and from Firestore's IndexedDB offline cache.
- */
-export async function loadUserCloudSnapshot(uid: string): Promise<ParsedCloudSnapshot> {
-  const userPath = `users/${uid}`;
-  const coursesPath = `users/${uid}/courses`;
-
-  let profileData: Record<string, unknown> | null = null;
-  try {
-    const profileSnap = await getDoc(doc(db, 'users', uid));
-    profileData = profileSnap.exists() ? (profileSnap.data() as Record<string, unknown>) : null;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
-  }
-
-  let courseDocs: Array<{ id: string; data: Record<string, unknown> }> = [];
-  try {
-    const coursesQuery = query(
-      collection(db, 'users', uid, 'courses'),
-      where('ownerUid', '==', uid)
-    );
-    const coursesSnap = await getDocs(coursesQuery);
-    courseDocs = coursesSnap.docs.map((d) => ({
-      id: d.id,
-      data: d.data() as Record<string, unknown>,
-    }));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, coursesPath);
-  }
-
-  return parseCloudSnapshot(uid, profileData, courseDocs);
+function isOfflineReadFailure(error: unknown): boolean {
+  const code = extractFirebaseErrorCode(error);
+  const msg = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    code === 'unavailable' ||
+    msg.includes('offline') ||
+    msg.includes('failed to get document because the client is offline')
+  );
 }
 
 /**
- * Uploads the entire local StudyAppState to Firestore in a single atomic batch.
- * Used either on first sign-in when cloud is empty, or when the user explicitly chooses
- * "Bu Cihazdaki Veriyi Buluta Yaz" in the conflict prompt.
+ * Loads users/{uid} and users/{uid}/courses in parallel (filtered by ownerUid == uid to satisfy secure list rules).
+ * When `source === 'server'`, bypasses stale IndexedDB cache via getDocFromServer/getDocsFromServer
+ * and falls back to Firestore offline cache only when offline.
  */
-export async function pushFullStateToCloud(
+export async function loadUserCloudSnapshot(
   uid: string,
-  state: StudyAppState,
-  remoteMeta: RemoteCloudMeta
-): Promise<{ syncedAtIso: string; hasProfileDoc: boolean; knownCourseIds: Set<string> }> {
+  source: 'default' | 'server' = 'server'
+): Promise<ParsedCloudSnapshot> {
+  const userPath = `users/${uid}`;
+  const coursesPath = `users/${uid}/courses`;
   const userRef = doc(db, 'users', uid);
-  const batch = writeBatch(db);
-  const ts = serverTimestamp();
+  const coursesQuery = query(
+    collection(db, 'users', uid, 'courses'),
+    where('ownerUid', '==', uid)
+  );
 
-  const profilePayload = buildUserProfileDocData(uid, state, ts, !remoteMeta.hasProfileDoc);
-  if (remoteMeta.hasProfileDoc) {
-    batch.update(userRef, profilePayload);
-  } else {
-    batch.set(userRef, profilePayload);
-  }
-
-  const nextCourseIds = new Set<string>();
-  for (const course of state.courses.slice(0, 50)) {
-    const isCreate = !remoteMeta.knownCourseIds.has(course.id);
-    const { courseId, data } = buildCourseDocData(uid, course, ts, isCreate);
-    const courseRef = doc(db, 'users', uid, 'courses', courseId);
-    if (isCreate) {
-      batch.set(courseRef, data);
-    } else {
-      batch.update(courseRef, data);
+  const fetchProfile = async (): Promise<Record<string, unknown> | null> => {
+    try {
+      const profileSnap =
+        source === 'server'
+          ? await getDocFromServer(userRef).catch((err) => {
+              if (isOfflineReadFailure(err)) return getDoc(userRef);
+              throw err;
+            })
+          : await getDoc(userRef);
+      return profileSnap.exists() ? (profileSnap.data() as Record<string, unknown>) : null;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, userPath);
     }
-    nextCourseIds.add(courseId);
-  }
-
-  // Delete cloud courses that no longer exist in the chosen local state
-  for (const oldId of remoteMeta.knownCourseIds) {
-    if (!nextCourseIds.has(oldId)) {
-      batch.delete(doc(db, 'users', uid, 'courses', oldId));
-    }
-  }
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${uid}`);
-  }
-
-  return {
-    syncedAtIso: new Date().toISOString(),
-    hasProfileDoc: true,
-    knownCourseIds: nextCourseIds,
   };
+
+  const fetchCourses = async (): Promise<Array<{ id: string; data: Record<string, unknown> }>> => {
+    try {
+      const coursesSnap =
+        source === 'server'
+          ? await getDocsFromServer(coursesQuery).catch((err) => {
+              if (isOfflineReadFailure(err)) return getDocs(coursesQuery);
+              throw err;
+            })
+          : await getDocs(coursesQuery);
+      return coursesSnap.docs.map((d) => ({
+        id: d.id,
+        data: d.data() as Record<string, unknown>,
+      }));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, coursesPath);
+    }
+  };
+
+  const [profileData, courseDocs] = await Promise.all([fetchProfile(), fetchCourses()]);
+  return parseCloudSnapshot(uid, profileData, courseDocs);
 }
 
 /**

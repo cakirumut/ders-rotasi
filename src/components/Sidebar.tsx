@@ -1,7 +1,6 @@
-import React, { useRef } from 'react';
+import React, { memo } from 'react';
 import {
   CalendarDays,
-  Download,
   Headphones,
   LayoutDashboard,
   ListVideo,
@@ -9,13 +8,13 @@ import {
   Plus,
   Sun,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import type { ActiveView, CoursePlaylist } from '../types/study';
 
 interface SidebarProps {
   courses: CoursePlaylist[];
+  trashedCount: number;
   activeCourseId: string | null;
   activeView: ActiveView;
   theme: 'light' | 'dark';
@@ -24,10 +23,9 @@ interface SidebarProps {
   onSelectView: (view: ActiveView) => void;
   onSelectCourse: (courseId: string) => void;
   onDeleteCourse: (courseId: string) => void;
+  onOpenTrash: () => void;
   onOpenAddModal: () => void;
   onToggleTheme: () => void;
-  onExportBackup: () => void;
-  onImportBackup: (file: File) => void;
 }
 
 const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -38,17 +36,18 @@ const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ cl
 ];
 
 function getCoursePercent(course: CoursePlaylist): number {
-  const total = course.videos.reduce((s, v) => s + v.durationSeconds, 0);
-  if (total === 0) return 0;
-  const done = course.videos.reduce(
-    (s, v) => s + (v.completed ? v.durationSeconds : Math.min(v.durationSeconds, v.watchedSeconds || 0)),
-    0
-  );
-  return Math.min(100, Math.round((done / total) * 100));
+  let total = 0;
+  let done = 0;
+  for (const v of course.videos) {
+    total += v.durationSeconds;
+    done += v.completed ? v.durationSeconds : Math.min(v.durationSeconds, v.watchedSeconds || 0);
+  }
+  return total === 0 ? 0 : Math.min(100, Math.round((done / total) * 100));
 }
 
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   courses,
+  trashedCount,
   activeCourseId,
   activeView,
   theme,
@@ -57,21 +56,10 @@ export function Sidebar({
   onSelectView,
   onSelectCourse,
   onDeleteCourse,
+  onOpenTrash,
   onOpenAddModal,
   onToggleTheme,
-  onExportBackup,
-  onImportBackup,
 }: SidebarProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      onImportBackup(file);
-      e.target.value = '';
-    }
-  };
-
   const sidebarContent = (
     <div className="flex h-full flex-col bg-white dark:bg-[#111827] border-r border-slate-200 dark:border-slate-800">
       {/* Brand header */}
@@ -166,7 +154,8 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => onDeleteCourse(course.id)}
-                    aria-label={`"${course.title}" listesini sil`}
+                    aria-label={`"${course.title}" listesini çöp kutusuna taşı`}
+                    title="Çöp kutusuna taşı"
                     className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-70 hover:bg-red-50 hover:text-red-600 hover:opacity-100 dark:hover:bg-red-950/50 dark:hover:text-red-400 transition-colors"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -176,36 +165,32 @@ export function Sidebar({
             })}
           </ul>
         )}
+
+        {/* Playlist Trash Can Trigger */}
+        <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80">
+          <button
+            type="button"
+            onClick={() => {
+              onOpenTrash();
+              onCloseMobile();
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800/70 dark:hover:text-slate-100 transition-colors"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Çöp Kutusu</span>
+            </span>
+            {trashedCount > 0 && (
+              <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                {trashedCount}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
 
-      {/* Bottom local backup & theme utilities */}
-      <div className="border-t border-slate-200 dark:border-slate-800 p-3 space-y-2 shrink-0">
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={onExportBackup}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Yedekle</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-          >
-            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>İçe Aktar</span>
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            onChange={handleFileChange}
-            className="sr-only"
-            aria-label="JSON yedek dosyası yükle"
-          />
-        </div>
+      {/* Bottom theme utility */}
+      <div className="border-t border-slate-200 dark:border-slate-800 p-3 shrink-0">
         <button
           type="button"
           onClick={onToggleTheme}
@@ -242,4 +227,4 @@ export function Sidebar({
       )}
     </>
   );
-}
+});
