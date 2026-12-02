@@ -1,15 +1,11 @@
-import { getApps, initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
-  getAuth,
   onAuthStateChanged,
   signInWithPopup,
   type User,
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
-
+import { auth } from '../firebase';
 import {
-  DRIVE_SCOPE,
   GoogleTokenStore,
   SCOPES,
   YOUTUBE_SCOPE,
@@ -17,18 +13,22 @@ import {
   type GoogleService,
 } from './googleAuthTokens';
 
-export { DRIVE_SCOPE, SCOPES, YOUTUBE_SCOPE, type GoogleService };
+export { SCOPES, YOUTUBE_SCOPE, type GoogleService };
 
 export interface GoogleAccountProfile {
   uid: string;
   displayName: string;
   email: string;
   photoURL: string | null;
+  emailVerified: boolean;
 }
 
 export interface GoogleAuthTokens {
-  driveAccessToken: string | null;
   youtubeAccessToken: string | null;
+}
+
+export interface GoogleProfileSignInResult extends GoogleAuthTokens {
+  profile: GoogleAccountProfile;
 }
 
 export interface GoogleServiceSignInResult extends GoogleAuthTokens {
@@ -36,27 +36,8 @@ export interface GoogleServiceSignInResult extends GoogleAuthTokens {
   accessToken: string;
 }
 
-const app = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
-const auth = getAuth(app);
-
 // Access tokens are cached strictly in JS memory — never stored in localStorage/sessionStorage.
 const tokenStore = new GoogleTokenStore();
-
-function createServiceProvider(service: GoogleService, loginHintEmail?: string): GoogleAuthProvider {
-  const provider = new GoogleAuthProvider();
-  // Request strictly ONE service scope per popup so YouTube and Drive never collide (Google Error 400).
-  provider.addScope(getScopeForService(service));
-  if (loginHintEmail && loginHintEmail.trim()) {
-    provider.setCustomParameters({
-      login_hint: loginHintEmail.trim(),
-    });
-  } else {
-    provider.setCustomParameters({
-      prompt: 'select_account',
-    });
-  }
-  return provider;
-}
 
 function toProfile(user: User): GoogleAccountProfile {
   return {
@@ -64,14 +45,14 @@ function toProfile(user: User): GoogleAccountProfile {
     displayName: user.displayName || user.email || 'Google Hesabı',
     email: user.email || '',
     photoURL: user.photoURL || null,
+    emailVerified: Boolean(user.emailVerified),
   };
 }
 
 /**
  * Listens to Firebase Auth persistent session.
- * Across page reloads, the signed-in Google profile (name/email/avatar) is automatically
- * restored, while the short-lived Drive and YouTube OAuth access tokens remain strictly
- * in memory (null until refreshed via a user click).
+ * Restores the signed-in Google profile (name/email/avatar/uid) across reloads
+ * so Firestore cloud sync activates automatically.
  */
 export function initGoogleAuth(
   onProfileChanged: (profile: GoogleAccountProfile, tokens: GoogleAuthTokens) => void,
@@ -81,7 +62,6 @@ export function initGoogleAuth(
     if (user) {
       const snapshot = tokenStore.syncSessionUser(user.uid);
       onProfileChanged(toProfile(user), {
-        driveAccessToken: snapshot.driveAccessToken,
         youtubeAccessToken: snapshot.youtubeAccessToken,
       });
     } else {
@@ -91,43 +71,56 @@ export function initGoogleAuth(
   });
 }
 
-async function signInForService(
-  service: GoogleService,
+/**
+ * Standard Google profile sign-in (name, email, avatar ONLY — zero Drive/YouTube scopes).
+ * Used for Firebase Auth and Firestore cloud database persistence.
+ */
+export async function signInWithGoogle(
   loginHintEmail?: string
-): Promise<GoogleServiceSignInResult> {
-  const provider = createServiceProvider(service, loginHintEmail);
-  const result = await signInWithPopup(auth, provider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  if (!credential?.accessToken) {
-    throw new Error('Google erişim anahtarı alınamadı. Lütfen tekrar deneyin.');
+): Promise<GoogleProfileSignInResult> {
+  const provider = new GoogleAuthProvider();
+  if (loginHintEmail && loginHintEmail.trim()) {
+    provider.setCustomParameters({ login_hint: loginHintEmail.trim() });
+  } else {
+    provider.setCustomParameters({ prompt: 'select_account' });
   }
-  const snapshot = tokenStore.setToken(service, result.user.uid, credential.accessToken);
+  const result = await signInWithPopup(auth, provider);
+  const snapshot = tokenStore.syncSessionUser(result.user.uid);
   return {
     profile: toProfile(result.user),
-    accessToken: credential.accessToken,
-    driveAccessToken: snapshot.driveAccessToken,
     youtubeAccessToken: snapshot.youtubeAccessToken,
   };
 }
 
-export function signInForDrive(loginHintEmail?: string): Promise<GoogleServiceSignInResult> {
-  return signInForService('drive', loginHintEmail);
-}
-
-export function signInForYouTube(loginHintEmail?: string): Promise<GoogleServiceSignInResult> {
-  return signInForService('youtube', loginHintEmail);
-}
-
-export function getDriveAccessToken(): string | null {
-  return tokenStore.getToken('drive');
+/**
+ * Optional YouTube-only scope request used exclusively inside AddPlaylistModal
+ * when the user imports private/unlisted YouTube playlists.
+ */
+export async function signInForYouTube(
+  loginHintEmail?: string
+): Promise<GoogleServiceSignInResult> {
+  const provider = new GoogleAuthProvider();
+  provider.addScope(getScopeForService('youtube'));
+  if (loginHintEmail && loginHintEmail.trim()) {
+    provider.setCustomParameters({ login_hint: loginHintEmail.trim() });
+  } else {
+    provider.setCustomParameters({ prompt: 'select_account' });
+  }
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (!credential?.accessToken) {
+    throw new Error('YouTube erişim anahtarı alınamadı. Lütfen tekrar deneyin.');
+  }
+  const snapshot = tokenStore.setToken('youtube', result.user.uid, credential.accessToken);
+  return {
+    profile: toProfile(result.user),
+    accessToken: credential.accessToken,
+    youtubeAccessToken: snapshot.youtubeAccessToken,
+  };
 }
 
 export function getYouTubeAccessToken(): string | null {
   return tokenStore.getToken('youtube');
-}
-
-export function clearDriveAccessToken(): void {
-  tokenStore.clearToken('drive');
 }
 
 export function clearYouTubeAccessToken(): void {

@@ -5,7 +5,23 @@ import { getTodayIso } from './scheduler';
 
 const STORAGE_KEY = 'dersrotasi_state_v1';
 
-function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
+export interface LocalLoadResult {
+  state: StudyAppState;
+  status: 'ok' | 'seed' | 'corrupted';
+  errorMessage?: string;
+}
+
+export function sanitizeCourseId(raw: unknown, fallbackPrefix = 'course'): string {
+  if (typeof raw === 'string') {
+    const cleaned = raw.trim().replace(/[^a-zA-Z0-9_\-]/g, '-').replace(/-+/g, '-').slice(0, 80);
+    if (cleaned.length >= 1 && /^[a-zA-Z0-9_\-]+$/.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return `${fallbackPrefix}-${Date.now()}`;
+}
+
+export function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const v = raw as Record<string, unknown>;
   const title = typeof v.title === 'string' ? v.title.trim().slice(0, 240) : '';
@@ -30,7 +46,7 @@ function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
   const youtubeId = isValidYouTubeVideoId(v.youtubeId) ? v.youtubeId : undefined;
 
   return {
-    id: typeof v.id === 'string' && v.id.trim() ? v.id.slice(0, 80) : `vid-${Date.now()}-${idx}`,
+    id: sanitizeCourseId(v.id, `vid-${Date.now()}-${idx}`),
     youtubeId,
     title,
     durationSeconds,
@@ -39,12 +55,12 @@ function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
     completedAt,
     notes: typeof v.notes === 'string' ? v.notes.slice(0, 4000) : '',
     bookmarked: Boolean(v.bookmarked),
-    channel: typeof v.channel === 'string' ? v.channel.slice(0, 120) : undefined,
+    channel: typeof v.channel === 'string' && v.channel.trim() ? v.channel.trim().slice(0, 120) : undefined,
     thumbnailUrl: youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg` : undefined,
   };
 }
 
-function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null {
+export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Record<string, unknown>;
   const title = typeof c.title === 'string' ? c.title.trim().slice(0, 160) : '';
@@ -58,14 +74,17 @@ function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null {
 
   const rawPlan = (c.plan && typeof c.plan === 'object' ? c.plan : {}) as Record<string, unknown>;
   const studyDays = Array.isArray(rawPlan.studyDays)
-    ? rawPlan.studyDays.filter((d): d is number => typeof d === 'number' && d >= 0 && d <= 6)
+    ? rawPlan.studyDays.filter((d): d is number => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6)
     : [1, 2, 3, 4, 5];
 
   const manualDayOverrides: Record<string, string> = {};
-  if (c.manualDayOverrides && typeof c.manualDayOverrides === 'object') {
+  if (c.manualDayOverrides && typeof c.manualDayOverrides === 'object' && !Array.isArray(c.manualDayOverrides)) {
+    let count = 0;
     for (const [k, v] of Object.entries(c.manualDayOverrides as Record<string, unknown>)) {
-      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+      if (count >= 250) break;
+      if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && k.trim().length > 0 && k.length <= 80) {
         manualDayOverrides[k] = v;
+        count += 1;
       }
     }
   }
@@ -76,11 +95,11 @@ function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null {
   }
 
   return {
-    id: typeof c.id === 'string' && c.id.trim() ? c.id.slice(0, 80) : `course-${Date.now()}-${idx}`,
+    id: sanitizeCourseId(c.id, `course-${Date.now()}-${idx}`),
     title,
-    channel: typeof c.channel === 'string' ? c.channel.slice(0, 120) : undefined,
+    channel: typeof c.channel === 'string' && c.channel.trim() ? c.channel.trim().slice(0, 120) : undefined,
     sourceUrl: safeSourceUrl,
-    category: typeof c.category === 'string' && c.category.trim() ? c.category.slice(0, 40) : 'Genel',
+    category: typeof c.category === 'string' && c.category.trim() ? c.category.trim().slice(0, 40) : 'Genel',
     createdAt:
       typeof c.createdAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(c.createdAt)
         ? c.createdAt
@@ -127,18 +146,21 @@ export function validateImportedState(parsed: unknown): StudyAppState | null {
       : courses[0]?.id ?? null;
 
   const dailyLog: Record<string, { minutes: number; completedVideos: number }> = {};
-  if (obj.dailyLog && typeof obj.dailyLog === 'object') {
-    for (const [dateKey, entry] of Object.entries(obj.dailyLog as Record<string, unknown>)) {
-      if (/^\d{4}-\d{2}-\d{2}$/.test(dateKey) && entry && typeof entry === 'object') {
-        const e = entry as Record<string, unknown>;
-        dailyLog[dateKey] = {
-          minutes: typeof e.minutes === 'number' && Number.isFinite(e.minutes) ? Math.max(0, Math.round(e.minutes)) : 0,
-          completedVideos:
-            typeof e.completedVideos === 'number' && Number.isFinite(e.completedVideos)
-              ? Math.max(0, Math.round(e.completedVideos))
-              : 0,
-        };
-      }
+  if (obj.dailyLog && typeof obj.dailyLog === 'object' && !Array.isArray(obj.dailyLog)) {
+    const validEntries = Object.entries(obj.dailyLog as Record<string, unknown>)
+      .filter(([dateKey, entry]) => /^\d{4}-\d{2}-\d{2}$/.test(dateKey) && entry && typeof entry === 'object')
+      .sort(([a], [b]) => b.localeCompare(a))
+      .slice(0, 400);
+
+    for (const [dateKey, entry] of validEntries) {
+      const e = entry as Record<string, unknown>;
+      dailyLog[dateKey] = {
+        minutes: typeof e.minutes === 'number' && Number.isFinite(e.minutes) ? Math.max(0, Math.round(e.minutes)) : 0,
+        completedVideos:
+          typeof e.completedVideos === 'number' && Number.isFinite(e.completedVideos)
+            ? Math.max(0, Math.round(e.completedVideos))
+            : 0,
+      };
     }
   }
 
@@ -176,25 +198,60 @@ export function validateImportedState(parsed: unknown): StudyAppState | null {
   };
 }
 
-export function loadStudyState(): StudyAppState {
+export function createEmptySafeState(): StudyAppState {
+  return {
+    version: 1,
+    courses: [],
+    activeCourseId: null,
+    categories: [...DEFAULT_CATEGORIES],
+    dailyLog: {},
+    theme: 'light',
+  };
+}
+
+/**
+ * Loads localStorage state without silently overwriting corrupted data with sample seed courses.
+ */
+export function loadStudyStateWithStatus(): LocalLoadResult {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return createSeedState();
+      return { state: createSeedState(), status: 'seed' };
     }
     const parsed = JSON.parse(raw);
     const validated = validateImportedState(parsed);
-    return validated ?? createSeedState();
+    if (!validated) {
+      return {
+        state: createEmptySafeState(),
+        status: 'corrupted',
+        errorMessage:
+          'Bu cihazdaki yerel çalışma verisi bozuk görünüyor. Veri kaybını önlemek için üzerine örnek veri yazılmadı; bulut hesabınızdan yükleyebilir veya yedek dosyanızı içe aktarabilirsiniz.',
+      };
+    }
+    return { state: validated, status: 'ok' };
   } catch {
-    return createSeedState();
+    return {
+      state: createEmptySafeState(),
+      status: 'corrupted',
+      errorMessage:
+        'Bu cihazdaki yerel çalışma verisi okunamadı (bozuk JSON). Üzerine örnek veri yazılmadı; bulut hesabınızdan geri yükleyebilir veya JSON yedeğinizi içe aktarabilirsiniz.',
+    };
   }
 }
 
-export function saveStudyState(state: StudyAppState): void {
+export function loadStudyState(): StudyAppState {
+  return loadStudyStateWithStatus().state;
+}
+
+export function saveStudyState(state: StudyAppState): { ok: boolean; error?: string } {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return { ok: true };
   } catch {
-    // Ignore quota errors gracefully
+    return {
+      ok: false,
+      error: 'Tarayıcı yerel depolama alanı dolu olduğu için bu cihaza kayıt yapılamadı.',
+    };
   }
 }
 

@@ -1,0 +1,301 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened global primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isVerifiedOwner(uid) {
+      return isSignedIn()
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+
+    // Validation Blueprint: UserStudyProfile (users/{uid})
+    function isValidUserProfile(data, uid) {
+      return data.uid is string
+        && data.uid == uid
+        && isValidId(data.uid)
+        && data.version is int
+        && data.version == 1
+        && (
+          data.activeCourseId == null
+          || (
+            data.activeCourseId is string
+            && data.activeCourseId.size() >= 1
+            && data.activeCourseId.size() <= 80
+            && data.activeCourseId.matches('^[a-zA-Z0-9_\\-]+$')
+          )
+        )
+        && data.categories is list
+        && data.categories.size() >= 1
+        && data.categories.size() <= 30
+        && data.categories[0] is string
+        && data.categories[0].size() >= 1
+        && data.categories[0].size() <= 40
+        && data.dailyLog is map
+        && data.dailyLog.size() <= 400
+        && data.theme is string
+        && data.theme.size() <= 10
+        && data.theme in ['light', 'dark']
+        && data.courseOrder is list
+        && data.courseOrder.size() <= 50
+        && (
+          data.courseOrder.size() == 0
+          || (
+            data.courseOrder[0] is string
+            && data.courseOrder[0].size() >= 1
+            && data.courseOrder[0].size() <= 80
+            && data.courseOrder[0].matches('^[a-zA-Z0-9_\\-]+$')
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: StudyPlanSettings inside UserCourse
+    function isValidPlan(plan) {
+      return plan is map
+        && plan.keys().hasAll([
+          'dailyMinutes',
+          'studyDays',
+          'playbackSpeed',
+          'startDate',
+          'bufferMinutesPerVideo'
+        ])
+        && plan.keys().hasOnly([
+          'dailyMinutes',
+          'studyDays',
+          'playbackSpeed',
+          'startDate',
+          'bufferMinutesPerVideo',
+          'splitLongVideos'
+        ])
+        && plan.dailyMinutes is int
+        && plan.dailyMinutes >= 15
+        && plan.dailyMinutes <= 600
+        && plan.studyDays is list
+        && plan.studyDays.size() >= 1
+        && plan.studyDays.size() <= 7
+        && plan.studyDays[0] is int
+        && plan.studyDays[0] >= 0
+        && plan.studyDays[0] <= 6
+        && (plan.playbackSpeed is int || plan.playbackSpeed is float)
+        && plan.playbackSpeed >= 0.5
+        && plan.playbackSpeed <= 3
+        && plan.startDate is string
+        && plan.startDate.size() == 10
+        && plan.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && plan.bufferMinutesPerVideo is int
+        && plan.bufferMinutesPerVideo >= 0
+        && plan.bufferMinutesPerVideo <= 30
+        && (!('splitLongVideos' in plan) || plan.splitLongVideos is bool);
+    }
+
+    // Validation Blueprint: UserCourse (users/{uid}/courses/{courseId})
+    function isValidCourse(data, uid, courseId) {
+      return data.id is string
+        && data.id == courseId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && isValidId(data.id)
+        && data.ownerUid is string
+        && data.ownerUid == uid
+        && isValidId(data.ownerUid)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && (!('channel' in data) || (data.channel is string && data.channel.size() <= 120))
+        && (
+          !('sourceUrl' in data)
+          || (
+            data.sourceUrl is string
+            && data.sourceUrl.size() <= 500
+            && data.sourceUrl.matches('^https?://.*')
+          )
+        )
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 40
+        && data.createdAt is string
+        && data.createdAt.size() == 10
+        && data.createdAt.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.videos is list
+        && data.videos.size() <= 250
+        && (
+          data.videos.size() == 0
+          || (
+            data.videos[0] is map
+            && data.videos[0].id is string
+            && data.videos[0].id.size() >= 1
+            && data.videos[0].id.size() <= 80
+            && data.videos[0].title is string
+            && data.videos[0].title.size() >= 1
+            && data.videos[0].title.size() <= 240
+            && data.videos[0].durationSeconds is int
+            && data.videos[0].durationSeconds >= 1
+            && data.videos[0].durationSeconds <= 86400
+            && data.videos[0].watchedSeconds is int
+            && data.videos[0].watchedSeconds >= 0
+            && data.videos[0].watchedSeconds <= 86400
+            && data.videos[0].completed is bool
+            && data.videos[0].notes is string
+            && data.videos[0].notes.size() <= 4000
+          )
+        )
+        && isValidPlan(data.plan)
+        && data.manualDayOverrides is map
+        && data.manualDayOverrides.size() <= 250
+        && data.serverCreatedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && incoming().keys().hasAll([
+          'uid',
+          'version',
+          'activeCourseId',
+          'categories',
+          'dailyLog',
+          'theme',
+          'courseOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'uid',
+          'version',
+          'activeCourseId',
+          'categories',
+          'dailyLog',
+          'theme',
+          'courseOrder',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidUserProfile(incoming(), uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(uid)
+        && isValidId(uid)
+        && isValidUserProfile(incoming(), uid)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update study settings, categories, dailyLog, theme, or courseOrder
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'activeCourseId',
+            'categories',
+            'dailyLog',
+            'theme',
+            'courseOrder',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedOwner(uid) && isValidId(uid);
+
+      match /courses/{courseId} {
+        allow get: if isSignedIn()
+          && isValidId(uid)
+          && isValidId(courseId)
+          && request.auth.uid == uid;
+
+        // Secure List Query: enforces ownerUid on resource.data without get()/exists()
+        allow list: if isSignedIn()
+          && isValidId(uid)
+          && request.auth.uid == uid
+          && existing().ownerUid == request.auth.uid;
+
+        // Master Gate & Atomicity: parent users/{uid} must exist after the write
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(courseId)
+          && incoming().keys().hasAll([
+            'id',
+            'ownerUid',
+            'title',
+            'category',
+            'createdAt',
+            'videos',
+            'plan',
+            'manualDayOverrides',
+            'serverCreatedAt',
+            'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id',
+            'ownerUid',
+            'title',
+            'channel',
+            'sourceUrl',
+            'category',
+            'createdAt',
+            'videos',
+            'plan',
+            'manualDayOverrides',
+            'serverCreatedAt',
+            'updatedAt'
+          ])
+          && isValidCourse(incoming(), uid, courseId)
+          && incoming().serverCreatedAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(courseId)
+          && isValidCourse(incoming(), uid, courseId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().serverCreatedAt == existing().serverCreatedAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Sync course progress, plan, metadata, or manual day overrides
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'channel',
+              'sourceUrl',
+              'category',
+              'videos',
+              'plan',
+              'manualDayOverrides',
+              'updatedAt'
+            ])
+          )
+          && existsAfter(/databases/$(database)/documents/users/$(uid));
+
+        allow delete: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(courseId);
+      }
+    }
+  }
+}

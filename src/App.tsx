@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Menu, Plus } from 'lucide-react';
+import { AlertTriangle, CloudOff, Menu, Plus, RefreshCw, X } from 'lucide-react';
 import type { ActiveView, CoursePlaylist, StudyAppState, StudyPlanSettings } from './types/study';
+import { testFirestoreConnection } from './firebase';
+import { createSeedState } from './data/seedData';
 import {
   exportStudyStateJson,
-  loadStudyState,
+  loadStudyStateWithStatus,
   saveStudyState,
   validateImportedState,
 } from './utils/storage';
@@ -13,30 +15,35 @@ import {
   getTodayIso,
 } from './utils/scheduler';
 import {
-  clearDriveAccessToken,
   clearYouTubeAccessToken,
   initGoogleAuth,
-  signInForDrive,
   signInForYouTube,
+  signInWithGoogle,
   signOutGoogle,
   type GoogleAccountProfile,
 } from './utils/googleAuth';
+import { formatFirestoreErrorTurkish } from './utils/firestoreErrors';
 import {
-  DRIVE_FOLDER_NAME,
-  DriveAuthError,
-  compareSyncTimestamps,
-  inspectDriveBackup,
-  saveStateToDrive,
-  type DriveBackupSummary,
-} from './utils/googleDriveSync';
+  FIRESTORE_DEBOUNCE_MS,
+  areStatesContentEqual,
+  computeDirtyChanges,
+  computeSyncFingerprint,
+  type SyncFingerprint,
+} from './utils/firestoreSyncHelpers';
+import {
+  flushDirtyStateToCloud,
+  loadUserCloudSnapshot,
+  pushFullStateToCloud,
+  type RemoteCloudMeta,
+} from './utils/firestoreSync';
 import { Sidebar } from './components/Sidebar';
 import { OverviewView } from './components/OverviewView';
 import { ScheduleView } from './components/ScheduleView';
 import { VideoListView } from './components/VideoListView';
 import { StudioView } from './components/StudioView';
 import { AddPlaylistModal } from './components/AddPlaylistModal';
-import { UserProfileMenu } from './components/UserProfileMenu';
-import { DriveSyncConfirmModal } from './components/DriveSyncConfirmModal';
+import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
+import { CloudSyncConflictModal } from './components/CloudSyncConflictModal';
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   overview: 'Genel Bakış',
@@ -45,145 +52,307 @@ const VIEW_LABELS: Record<ActiveView, string> = {
   studio: 'Odak Stüdyosu',
 };
 
+interface PendingCloudConflict {
+  cloudState: StudyAppState;
+  cloudUpdatedAtIso: string | null;
+  hasProfileDoc: boolean;
+  knownCourseIds: string[];
+}
+
 export default function App() {
-  const [state, setState] = useState<StudyAppState>(() => loadStudyState());
+  const initialLocalLoad = useMemo(() => loadStudyStateWithStatus(), []);
+
+  const [state, setState] = useState<StudyAppState>(() => initialLocalLoad.state);
+  const [localCorrupted, setLocalCorrupted] = useState<boolean>(
+    () => initialLocalLoad.status === 'corrupted'
+  );
+  const [localStorageError, setLocalStorageError] = useState<string | null>(
+    () => initialLocalLoad.errorMessage ?? null
+  );
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
-  // Google account & separate in-memory OAuth access tokens (never stored in localStorage)
+  // Google account profile & optional in-memory YouTube import token
   const [googleUser, setGoogleUser] = useState<GoogleAccountProfile | null>(null);
-  const [driveAccessToken, setDriveAccessToken] = useState<string | null>(null);
   const [youtubeAccessToken, setYouTubeAccessToken] = useState<string | null>(null);
-  const [driveAuthLoading, setDriveAuthLoading] = useState(false);
+  const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [youtubeAuthLoading, setYouTubeAuthLoading] = useState(false);
 
-  // Google Drive folder sync state
-  const [driveBackup, setDriveBackup] = useState<DriveBackupSummary | null>(null);
-  const [driveChecking, setDriveChecking] = useState(false);
-  const [driveSyncing, setDriveSyncing] = useState(false);
-  const [driveAutoSync, setDriveAutoSync] = useState(false);
-  const [driveError, setDriveError] = useState<string | null>(null);
-  const [driveConfirmMode, setDriveConfirmMode] = useState<'save' | 'restore' | null>(null);
+  // Firestore cloud sync state
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>('idle');
+  const [cloudReady, setCloudReady] = useState<boolean>(false);
+  const [cloudLastSyncedAt, setCloudLastSyncedAt] = useState<string | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudConflict, setCloudConflict] = useState<PendingCloudConflict | null>(null);
+  const [conflictBusy, setConflictBusy] = useState<boolean>(false);
 
-  const lastSyncedSnapshotRef = useRef<string>('');
-  const driveBackupRef = useRef<DriveBackupSummary | null>(null);
-  driveBackupRef.current = driveBackup;
   const stateRef = useRef<StudyAppState>(state);
   stateRef.current = state;
+  const localCorruptedRef = useRef<boolean>(localCorrupted);
+  localCorruptedRef.current = localCorrupted;
+  const lastSyncedFingerprintRef = useRef<SyncFingerprint | null>(null);
+  const remoteMetaRef = useRef<RemoteCloudMeta>({
+    hasProfileDoc: false,
+    knownCourseIds: new Set<string>(),
+  });
+  const activeSyncUidRef = useRef<string | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
 
-  const serializeForSyncDiff = (s: StudyAppState): string =>
-    JSON.stringify({
-      courses: s.courses,
-      activeCourseId: s.activeCourseId,
-      categories: s.categories,
-      dailyLog: s.dailyLog,
-      theme: s.theme,
-    });
+  // Validate Firestore connectivity once on startup
+  useEffect(() => {
+    void testFirestoreConnection();
+  }, []);
+
+  // Track online/offline network transitions for automatic resync
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => {
+      setIsOnline(false);
+      setCloudStatus((prev) => (prev === 'conflict' || prev === 'error' ? prev : 'offline'));
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const clearPendingDebounce = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }, []);
+
+  // Inspect Firestore for the signed-in user without silently overwriting or deleting any data
+  const bootstrapCloudForUser = useCallback(
+    async (uid: string, forceCheck = false) => {
+      if (!forceCheck && activeSyncUidRef.current === uid && cloudReady) {
+        return;
+      }
+      activeSyncUidRef.current = uid;
+      clearPendingDebounce();
+      setCloudStatus('loading');
+      setCloudError(null);
+
+      try {
+        const snapshot = await loadUserCloudSnapshot(uid);
+        // Ignore stale async completion if user signed out or switched accounts
+        if (activeSyncUidRef.current !== uid) return;
+
+        if (snapshot.status === 'corrupted') {
+          setCloudReady(false);
+          setCloudStatus('error');
+          setCloudError(snapshot.reason);
+          return;
+        }
+
+        if (snapshot.status === 'empty') {
+          if (localCorruptedRef.current) {
+            setCloudReady(false);
+            setCloudStatus('error');
+            setCloudError(
+              'Bulutta kayıtlı veri bulunamadı ve bu cihazdaki yerel veri bozuk olduğu için otomatik aktarım durduruldu.'
+            );
+            return;
+          }
+
+          // First sign-in with empty cloud: upload current localStorage data to Firestore
+          setCloudStatus('syncing');
+          const uploadResult = await pushFullStateToCloud(uid, stateRef.current, {
+            hasProfileDoc: false,
+            knownCourseIds: new Set<string>(),
+          });
+          if (activeSyncUidRef.current !== uid) return;
+
+          remoteMetaRef.current = {
+            hasProfileDoc: uploadResult.hasProfileDoc,
+            knownCourseIds: uploadResult.knownCourseIds,
+          };
+          lastSyncedFingerprintRef.current = computeSyncFingerprint(stateRef.current);
+          setCloudLastSyncedAt(uploadResult.syncedAtIso);
+          setCloudReady(true);
+          setCloudStatus('synced');
+          setFeedback('Yerel verileriniz Firebase bulut veritabanına aktarıldı.');
+          return;
+        }
+
+        // Cloud has valid data
+        remoteMetaRef.current = {
+          hasProfileDoc: snapshot.hasProfileDoc,
+          knownCourseIds: new Set(snapshot.knownCourseIds),
+        };
+
+        // If local data was corrupted, safely recover from valid cloud data
+        if (localCorruptedRef.current) {
+          setLocalCorrupted(false);
+          setLocalStorageError(null);
+          setState(snapshot.state);
+          lastSyncedFingerprintRef.current = computeSyncFingerprint(snapshot.state);
+          setCloudLastSyncedAt(snapshot.updatedAtIso);
+          setCloudReady(true);
+          setCloudStatus('synced');
+          setFeedback('Firebase bulut hesabınızdaki sağlam veriler yüklendi.');
+          return;
+        }
+
+        if (areStatesContentEqual(stateRef.current, snapshot.state)) {
+          lastSyncedFingerprintRef.current = computeSyncFingerprint(snapshot.state);
+          setCloudLastSyncedAt(snapshot.updatedAtIso);
+          setCloudReady(true);
+          setCloudStatus('synced');
+          return;
+        }
+
+        // Cloud and local differ: ask the user explicitly before overwriting either side
+        setCloudReady(false);
+        setCloudStatus('conflict');
+        setCloudConflict({
+          cloudState: snapshot.state,
+          cloudUpdatedAtIso: snapshot.updatedAtIso,
+          hasProfileDoc: snapshot.hasProfileDoc,
+          knownCourseIds: snapshot.knownCourseIds,
+        });
+      } catch (err) {
+        if (activeSyncUidRef.current !== uid) return;
+        setCloudReady(false);
+        setCloudStatus('error');
+        setCloudError(formatFirestoreErrorTurkish(err, 'Bulut verileri yükleme'));
+      }
+    },
+    [clearPendingDebounce, cloudReady]
+  );
 
   // Initialize Firebase Google Auth listener
   useEffect(() => {
     const unsubscribe = initGoogleAuth(
       (profile, tokens) => {
         setGoogleUser(profile);
-        setDriveAccessToken(tokens.driveAccessToken);
         setYouTubeAccessToken(tokens.youtubeAccessToken);
-        if (!tokens.driveAccessToken) {
-          setDriveAutoSync(false);
-        }
       },
       () => {
+        activeSyncUidRef.current = null;
+        clearPendingDebounce();
         setGoogleUser(null);
-        setDriveAccessToken(null);
         setYouTubeAccessToken(null);
-        setDriveBackup(null);
-        setDriveAutoSync(false);
-        setDriveError(null);
+        setCloudReady(false);
+        setCloudStatus('idle');
+        setCloudLastSyncedAt(null);
+        setCloudError(null);
+        setCloudConflict(null);
+        lastSyncedFingerprintRef.current = null;
+        remoteMetaRef.current = { hasProfileDoc: false, knownCourseIds: new Set<string>() };
       }
     );
     return unsubscribe;
-  }, []);
+  }, [clearPendingDebounce]);
 
-  // Read-only check of the user's Google Drive DersRotası folder when a Drive access token is obtained
-  const refreshDriveStatus = useCallback(async (token: string, notifyIfNewer = false) => {
-    setDriveChecking(true);
-    setDriveError(null);
-    try {
-      const summary = await inspectDriveBackup(token);
-      setDriveBackup(summary);
-      if (notifyIfNewer && summary.remoteState) {
-        const cmp = compareSyncTimestamps(stateRef.current.updatedAt, summary.modifiedTime);
-        if (cmp === 'remote-newer' || cmp === 'unknown') {
-          setFeedback(
-            `Google Drive'da "${DRIVE_FOLDER_NAME}" yedeğiniz bulundu. Profil menüsünden yükleyebilirsiniz.`
-          );
-        }
-      }
-    } catch (err) {
-      if (err instanceof DriveAuthError && err.status === 401) {
-        clearDriveAccessToken();
-        setDriveAccessToken(null);
-        setDriveAutoSync(false);
-      }
-      setDriveError(
-        err instanceof Error ? err.message : 'Google Drive klasörü kontrol edilemedi.'
-      );
-    } finally {
-      setDriveChecking(false);
+  // Trigger initial Firestore check whenever a Google user signs in
+  useEffect(() => {
+    if (!googleUser?.uid) return;
+    if (activeSyncUidRef.current === googleUser.uid) return;
+    void bootstrapCloudForUser(googleUser.uid, true);
+  }, [googleUser?.uid, bootstrapCloudForUser]);
+
+  // Persist to localStorage (secondary local cache) — never overwrite corrupted localStorage until resolved
+  useEffect(() => {
+    if (localCorrupted) return;
+    const result = saveStudyState({ ...state, updatedAt: new Date().toISOString() });
+    if (!result.ok && result.error) {
+      setLocalStorageError(result.error);
     }
-  }, []);
+  }, [state, localCorrupted]);
 
+  // Flush only dirty profile / changed courses / deleted courses to Firestore
+  const flushDirtyNow = useCallback(async () => {
+    if (!googleUser || !cloudReady || cloudConflict || localCorrupted) return;
+    const uid = googleUser.uid;
+    const diff = computeDirtyChanges(lastSyncedFingerprintRef.current, stateRef.current);
+    const hasChanges =
+      diff.profileDirty || diff.dirtyCourseIds.length > 0 || diff.deletedCourseIds.length > 0;
+    if (!hasChanges) {
+      setCloudStatus(isOnline ? 'synced' : 'offline');
+      return;
+    }
+
+    setCloudStatus('syncing');
+    setCloudError(null);
+    try {
+      const result = await flushDirtyStateToCloud(
+        uid,
+        stateRef.current,
+        diff,
+        remoteMetaRef.current
+      );
+      if (activeSyncUidRef.current !== uid) return;
+
+      remoteMetaRef.current = {
+        hasProfileDoc: result.hasProfileDoc,
+        knownCourseIds: result.knownCourseIds,
+      };
+      lastSyncedFingerprintRef.current = computeSyncFingerprint(stateRef.current);
+      setCloudLastSyncedAt(result.syncedAtIso);
+      setCloudStatus(navigator.onLine ? 'synced' : 'offline');
+    } catch (err) {
+      if (activeSyncUidRef.current !== uid) return;
+      setCloudStatus('error');
+      setCloudError(formatFirestoreErrorTurkish(err, 'Bulut kaydı'));
+    }
+  }, [googleUser, cloudReady, cloudConflict, localCorrupted, isOnline]);
+
+  // 3-second debounced dirty-only Firestore writes to protect daily write quota
   useEffect(() => {
-    if (!driveAccessToken) return;
-    void refreshDriveStatus(driveAccessToken, true);
-  }, [driveAccessToken, refreshDriveStatus]);
+    if (!googleUser || !cloudReady || cloudConflict || localCorrupted) return;
 
-  // Persist study progress & playlists to localStorage on every state update
+    const diff = computeDirtyChanges(lastSyncedFingerprintRef.current, state);
+    const hasChanges =
+      diff.profileDirty || diff.dirtyCourseIds.length > 0 || diff.deletedCourseIds.length > 0;
+    if (!hasChanges) return;
+
+    clearPendingDebounce();
+    setCloudStatus(isOnline ? 'pending' : 'offline');
+
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      void flushDirtyNow();
+    }, FIRESTORE_DEBOUNCE_MS);
+
+    return clearPendingDebounce;
+  }, [
+    state,
+    googleUser,
+    cloudReady,
+    cloudConflict,
+    localCorrupted,
+    isOnline,
+    clearPendingDebounce,
+    flushDirtyNow,
+  ]);
+
+  // Automatically resync when connectivity returns
   useEffect(() => {
-    saveStudyState({ ...state, updatedAt: new Date().toISOString() });
-  }, [state]);
-
-  // Debounced auto-sync to Google Drive ONLY after the user explicitly enables it in the confirmation modal
-  useEffect(() => {
-    if (!driveAutoSync || !driveAccessToken) return;
-    const snapshot = serializeForSyncDiff(state);
-    if (snapshot === lastSyncedSnapshotRef.current) return;
-
-    const timer = window.setTimeout(async () => {
-      setDriveSyncing(true);
-      setDriveError(null);
-      try {
-        const existing = driveBackupRef.current;
-        const result = await saveStateToDrive(driveAccessToken, stateRef.current, {
-          folderId: existing?.folderId,
-          fileId: existing?.fileId,
-        });
-        lastSyncedSnapshotRef.current = serializeForSyncDiff(stateRef.current);
-        setDriveBackup({
-          folderId: result.folderId,
-          folderUrl: result.folderUrl,
-          fileId: result.fileId,
-          modifiedTime: result.modifiedTime,
-          remoteState: stateRef.current,
-        });
-      } catch (err) {
-        if (err instanceof DriveAuthError && err.status === 401) {
-          clearDriveAccessToken();
-          setDriveAccessToken(null);
-          setDriveAutoSync(false);
-        }
-        setDriveError(
-          err instanceof Error ? err.message : 'Google Drive otomatik kaydı tamamlanamadı.'
-        );
-      } finally {
-        setDriveSyncing(false);
-      }
-    }, 2500);
-
-    return () => window.clearTimeout(timer);
-  }, [state, driveAutoSync, driveAccessToken]);
+    if (!isOnline || !googleUser) return;
+    if (cloudReady && !cloudConflict) {
+      void flushDirtyNow();
+    } else if (cloudStatus === 'error' || cloudStatus === 'offline') {
+      void bootstrapCloudForUser(googleUser.uid, true);
+    }
+  }, [
+    isOnline,
+    googleUser,
+    cloudReady,
+    cloudConflict,
+    cloudStatus,
+    flushDirtyNow,
+    bootstrapCloudForUser,
+  ]);
 
   // Sync Tailwind v4 `.dark` class on <html>
   useEffect(() => {
@@ -264,25 +433,17 @@ export default function App() {
     return fallback;
   };
 
-  const handleDriveSignIn = async (loginHintEmail?: string): Promise<string | null> => {
-    setDriveAuthLoading(true);
+  const handleGoogleSignIn = async (): Promise<void> => {
+    setGoogleAuthLoading(true);
     try {
-      const result = await signInForDrive(loginHintEmail);
+      const result = await signInWithGoogle();
       setGoogleUser(result.profile);
-      setDriveAccessToken(result.driveAccessToken);
       setYouTubeAccessToken(result.youtubeAccessToken);
-      setDriveError(null);
-      setFeedback(
-        loginHintEmail
-          ? `Google Drive erişimi açıldı (${result.profile.displayName}).`
-          : `Google Drive bağlandı (${result.profile.displayName}).`
-      );
-      return result.accessToken;
+      setFeedback(`Hoş geldiniz, ${result.profile.displayName}.`);
     } catch (err) {
-      setFeedback(formatPopupAuthError(err, 'Google Drive bağlantısı kurulamadı. Lütfen tekrar deneyin.'));
-      return null;
+      setFeedback(formatPopupAuthError(err, 'Google ile giriş yapılamadı. Lütfen tekrar deneyin.'));
     } finally {
-      setDriveAuthLoading(false);
+      setGoogleAuthLoading(false);
     }
   };
 
@@ -291,13 +452,7 @@ export default function App() {
     try {
       const result = await signInForYouTube(loginHintEmail);
       setGoogleUser(result.profile);
-      setDriveAccessToken(result.driveAccessToken);
       setYouTubeAccessToken(result.youtubeAccessToken);
-      if (!result.driveAccessToken) {
-        setDriveBackup(null);
-        setDriveAutoSync(false);
-        setDriveError(null);
-      }
       setFeedback(
         loginHintEmail
           ? `YouTube erişimi açıldı (${result.profile.displayName}).`
@@ -313,15 +468,19 @@ export default function App() {
   };
 
   const handleGoogleSignOut = async () => {
+    clearPendingDebounce();
     await signOutGoogle();
+    activeSyncUidRef.current = null;
     setGoogleUser(null);
-    setDriveAccessToken(null);
     setYouTubeAccessToken(null);
-    setDriveBackup(null);
-    setDriveAutoSync(false);
-    setDriveError(null);
-    setDriveConfirmMode(null);
-    setFeedback('Google hesabı bağlantısı kesildi.');
+    setCloudReady(false);
+    setCloudStatus('idle');
+    setCloudLastSyncedAt(null);
+    setCloudError(null);
+    setCloudConflict(null);
+    lastSyncedFingerprintRef.current = null;
+    remoteMetaRef.current = { hasProfileDoc: false, knownCourseIds: new Set<string>() };
+    setFeedback('Google oturumu kapatıldı. Verileriniz bu cihazda saklanmaya devam eder.');
   };
 
   const handleYouTubeTokenExpired = () => {
@@ -329,62 +488,79 @@ export default function App() {
     setYouTubeAccessToken(null);
   };
 
-  const handleConfirmDriveSave = async (enableAutoSync: boolean) => {
-    if (!driveAccessToken) {
-      setDriveConfirmMode(null);
-      setFeedback('Kaydetmek için önce profil menüsünden Drive erişimini açın.');
-      return;
-    }
-    setDriveSyncing(true);
-    setDriveError(null);
+  const handleResolveUseCloud = () => {
+    if (!cloudConflict) return;
+    setConflictBusy(true);
     try {
-      const existing = driveBackupRef.current;
-      const result = await saveStateToDrive(driveAccessToken, stateRef.current, {
-        folderId: existing?.folderId,
-        fileId: existing?.fileId,
-      });
-      lastSyncedSnapshotRef.current = serializeForSyncDiff(stateRef.current);
-      setDriveBackup({
-        folderId: result.folderId,
-        folderUrl: result.folderUrl,
-        fileId: result.fileId,
-        modifiedTime: result.modifiedTime,
-        remoteState: stateRef.current,
-      });
-      setDriveAutoSync(enableAutoSync);
-      setDriveConfirmMode(null);
-      setFeedback(
-        enableAutoSync
-          ? `Verileriniz "${DRIVE_FOLDER_NAME}" Drive klasörüne kaydedildi ve otomatik kayıt açıldı.`
-          : `Verileriniz "${DRIVE_FOLDER_NAME}" Drive klasörüne kaydedildi.`
-      );
-    } catch (err) {
-      if (err instanceof DriveAuthError && err.status === 401) {
-        clearDriveAccessToken();
-        setDriveAccessToken(null);
-        setDriveAutoSync(false);
-      }
-      const message =
-        err instanceof Error ? err.message : 'Google Drive kaydı tamamlanamadı.';
-      setDriveError(message);
-      setDriveConfirmMode(null);
-      setFeedback(message);
+      const chosen = cloudConflict.cloudState;
+      remoteMetaRef.current = {
+        hasProfileDoc: cloudConflict.hasProfileDoc,
+        knownCourseIds: new Set(cloudConflict.knownCourseIds),
+      };
+      lastSyncedFingerprintRef.current = computeSyncFingerprint(chosen);
+      setLocalCorrupted(false);
+      setLocalStorageError(null);
+      setState(chosen);
+      setActiveVideoId(null);
+      setCloudLastSyncedAt(cloudConflict.cloudUpdatedAtIso);
+      setCloudConflict(null);
+      setCloudReady(true);
+      setCloudStatus(isOnline ? 'synced' : 'offline');
+      setCloudError(null);
+      setFeedback('Firebase buluttaki verileriniz bu cihaza yüklendi.');
     } finally {
-      setDriveSyncing(false);
+      setConflictBusy(false);
     }
   };
 
-  const handleConfirmDriveRestore = () => {
-    const remote = driveBackup?.remoteState;
-    if (!remote) {
-      setDriveConfirmMode(null);
-      return;
+  const handleResolveUseLocal = async () => {
+    if (!cloudConflict || !googleUser) return;
+    setConflictBusy(true);
+    setCloudError(null);
+    try {
+      const result = await pushFullStateToCloud(googleUser.uid, stateRef.current, {
+        hasProfileDoc: cloudConflict.hasProfileDoc,
+        knownCourseIds: new Set(cloudConflict.knownCourseIds),
+      });
+      remoteMetaRef.current = {
+        hasProfileDoc: result.hasProfileDoc,
+        knownCourseIds: result.knownCourseIds,
+      };
+      lastSyncedFingerprintRef.current = computeSyncFingerprint(stateRef.current);
+      setCloudLastSyncedAt(result.syncedAtIso);
+      setCloudConflict(null);
+      setCloudReady(true);
+      setCloudStatus(isOnline ? 'synced' : 'offline');
+      setFeedback('Bu cihazdaki verileriniz Firebase bulut veritabanına kaydedildi.');
+    } catch (err) {
+      setCloudError(formatFirestoreErrorTurkish(err, 'Bulut kaydı'));
+      setCloudStatus('error');
+    } finally {
+      setConflictBusy(false);
     }
-    lastSyncedSnapshotRef.current = serializeForSyncDiff(remote);
-    setState(remote);
-    setActiveVideoId(null);
-    setDriveConfirmMode(null);
-    setFeedback(`"${DRIVE_FOLDER_NAME}" Drive klasöründeki verileriniz yüklendi.`);
+  };
+
+  const handleManualSyncNow = () => {
+    if (!googleUser) return;
+    clearPendingDebounce();
+    if (!cloudReady) {
+      void bootstrapCloudForUser(googleUser.uid, true);
+    } else {
+      void flushDirtyNow();
+    }
+  };
+
+  const handleReloadFromCloud = () => {
+    if (!googleUser) return;
+    void bootstrapCloudForUser(googleUser.uid, true);
+  };
+
+  const handleResetCorruptedLocal = () => {
+    const fresh = createSeedState();
+    setLocalCorrupted(false);
+    setLocalStorageError(null);
+    setState(fresh);
+    setFeedback('Yeni temiz yerel veri oluşturuldu.');
   };
 
   const handleToggleComplete = (videoId: string) => {
@@ -523,6 +699,8 @@ export default function App() {
   };
 
   const handleCreateCourse = (course: CoursePlaylist) => {
+    setLocalCorrupted(false);
+    setLocalStorageError(null);
     setState((prev) => ({
       ...prev,
       courses: [course, ...prev.courses],
@@ -593,6 +771,8 @@ export default function App() {
         setFeedback('Geçersiz yedek dosyası formatı.');
         return;
       }
+      setLocalCorrupted(false);
+      setLocalStorageError(null);
       setState(validated);
       setFeedback('Yedek başarıyla yüklendi.');
     } catch {
@@ -660,32 +840,87 @@ export default function App() {
 
           <UserProfileMenu
             googleUser={googleUser}
-            driveAccessToken={driveAccessToken}
-            driveAuthLoading={driveAuthLoading}
+            authLoading={googleAuthLoading}
             stats={profileStats}
-            driveBackup={driveBackup}
-            driveChecking={driveChecking}
-            driveSyncing={driveSyncing}
-            driveAutoSync={driveAutoSync}
-            driveError={driveError}
-            onDriveSignIn={handleDriveSignIn}
+            cloudStatus={cloudStatus}
+            cloudLastSyncedAt={cloudLastSyncedAt}
+            cloudError={cloudError}
+            isOnline={isOnline}
+            onGoogleSignIn={handleGoogleSignIn}
             onGoogleSignOut={handleGoogleSignOut}
-            onRequestDriveSave={() => setDriveConfirmMode('save')}
-            onRequestDriveRestore={() => setDriveConfirmMode('restore')}
-            onRefreshDriveStatus={() => {
-              if (driveAccessToken) {
-                void refreshDriveStatus(driveAccessToken, false);
-              }
-            }}
-            onDisableDriveAutoSync={() => {
-              setDriveAutoSync(false);
-              setFeedback('Otomatik Drive senkronizasyonu durduruldu.');
-            }}
+            onSyncNow={handleManualSyncNow}
+            onReloadFromCloud={handleReloadFromCloud}
           />
         </header>
 
         {/* Main Workspace Viewport */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16">
+          {/* Visible Turkish Alerts: Offline, Cloud Errors, or Corrupted Local Data */}
+          {!isOnline && (
+            <div
+              role="status"
+              className="mb-5 flex items-center gap-2.5 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <CloudOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>
+                Çevrimdışı moddasınız. Değişiklikleriniz önbellekte saklanır ve internet bağlantısı döndüğünde Firebase bulut veritabanıyla otomatik eşitlenir.
+              </span>
+            </div>
+          )}
+
+          {cloudError && (
+            <div
+              role="alert"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs text-red-800 dark:text-red-200"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="leading-relaxed">{cloudError}</span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {googleUser && (
+                  <button
+                    type="button"
+                    onClick={handleManualSyncNow}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors whitespace-nowrap"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Tekrar Dene</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCloudError(null)}
+                  aria-label="Uyarıyı kapat"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-red-600 hover:bg-red-100 dark:text-red-300 dark:hover:bg-red-900/40"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {localStorageError && (
+            <div
+              role="alert"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span className="leading-relaxed">{localStorageError}</span>
+              </div>
+              {localCorrupted && (
+                <button
+                  type="button"
+                  onClick={handleResetCorruptedLocal}
+                  className="rounded-lg border border-amber-400 dark:border-amber-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-950/60 transition-colors whitespace-nowrap shrink-0"
+                >
+                  Temiz Veri ile Başla
+                </button>
+              )}
+            </div>
+          )}
+
           {!activeCourse || !metrics ? (
             <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
               <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
@@ -773,22 +1008,14 @@ export default function App() {
         onCreateCourse={handleCreateCourse}
       />
 
-      <DriveSyncConfirmModal
-        mode={driveConfirmMode}
-        busy={driveSyncing}
-        hasExistingRemoteFile={Boolean(driveBackup?.fileId)}
-        remoteModifiedTime={driveBackup?.modifiedTime ?? null}
-        localCourseCount={state.courses.length}
-        localVideoCount={profileStats.totalVideos}
-        localCategoryCount={state.categories.length}
-        remoteCourseCount={driveBackup?.remoteState?.courses.length ?? 0}
-        remoteVideoCount={
-          driveBackup?.remoteState?.courses.reduce((s, c) => s + c.videos.length, 0) ?? 0
-        }
-        initialAutoSync={driveAutoSync}
-        onCancel={() => setDriveConfirmMode(null)}
-        onConfirmSave={handleConfirmDriveSave}
-        onConfirmRestore={handleConfirmDriveRestore}
+      <CloudSyncConflictModal
+        open={Boolean(cloudConflict)}
+        busy={conflictBusy}
+        cloudState={cloudConflict?.cloudState ?? null}
+        cloudUpdatedAtIso={cloudConflict?.cloudUpdatedAtIso ?? null}
+        localState={state}
+        onUseCloud={handleResolveUseCloud}
+        onUseLocal={handleResolveUseLocal}
       />
 
       {/* Live status toast */}

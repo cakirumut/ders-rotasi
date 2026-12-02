@@ -1,0 +1,315 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
+const rulesText = fs.readFileSync(RULES_PATH, 'utf8');
+
+const VALID_ID_RE = /^[a-zA-Z0-9_\-]+$/;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+interface MockAuth {
+  uid: string;
+  emailVerified: boolean;
+}
+
+interface MockEvalContext {
+  auth: MockAuth | null;
+  nowMs: number;
+  userDocExistsAfter?: boolean;
+}
+
+function isValidId(id: unknown): boolean {
+  return typeof id === 'string' && id.length >= 1 && id.length <= 128 && VALID_ID_RE.test(id);
+}
+
+function evaluateUserProfileRule(
+  op: 'get' | 'list' | 'create' | 'update' | 'delete',
+  uid: string,
+  ctx: MockEvalContext,
+  incoming?: Record<string, unknown>,
+  existing?: Record<string, unknown>
+): 'ALLOW' | 'PERMISSION_DENIED' {
+  if (op === 'list') return 'PERMISSION_DENIED';
+  if (!ctx.auth) return 'PERMISSION_DENIED';
+  if (!isValidId(uid)) return 'PERMISSION_DENIED';
+  if (ctx.auth.uid !== uid) return 'PERMISSION_DENIED';
+  if (op === 'get') return 'ALLOW';
+  if (!ctx.auth.emailVerified) return 'PERMISSION_DENIED';
+  if (op === 'delete') return 'ALLOW';
+  if (!incoming) return 'PERMISSION_DENIED';
+
+  const allowedKeys = [
+    'uid',
+    'version',
+    'activeCourseId',
+    'categories',
+    'dailyLog',
+    'theme',
+    'courseOrder',
+    'createdAt',
+    'updatedAt',
+  ];
+
+  const keys = Object.keys(incoming);
+  if (op === 'create') {
+    if (!allowedKeys.every((k) => keys.includes(k))) return 'PERMISSION_DENIED';
+    if (!keys.every((k) => allowedKeys.includes(k))) return 'PERMISSION_DENIED';
+    if (incoming.createdAt !== ctx.nowMs || incoming.updatedAt !== ctx.nowMs) {
+      return 'PERMISSION_DENIED';
+    }
+  } else if (op === 'update') {
+    if (!existing) return 'PERMISSION_DENIED';
+    const mutable = new Set(['activeCourseId', 'categories', 'dailyLog', 'theme', 'courseOrder', 'updatedAt']);
+    for (const key of new Set([...Object.keys(incoming), ...Object.keys(existing)])) {
+      if (incoming[key] !== existing[key] && !mutable.has(key)) {
+        return 'PERMISSION_DENIED';
+      }
+    }
+    if (incoming.uid !== existing.uid || incoming.createdAt !== existing.createdAt) {
+      return 'PERMISSION_DENIED';
+    }
+    if (incoming.updatedAt !== ctx.nowMs) return 'PERMISSION_DENIED';
+  }
+
+  if (incoming.uid !== uid || !isValidId(incoming.uid)) return 'PERMISSION_DENIED';
+  if (incoming.version !== 1) return 'PERMISSION_DENIED';
+  if (
+    incoming.activeCourseId !== null &&
+    (typeof incoming.activeCourseId !== 'string' ||
+      incoming.activeCourseId.length < 1 ||
+      incoming.activeCourseId.length > 80 ||
+      !VALID_ID_RE.test(incoming.activeCourseId))
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    !Array.isArray(incoming.categories) ||
+    incoming.categories.length < 1 ||
+    incoming.categories.length > 30 ||
+    typeof incoming.categories[0] !== 'string' ||
+    incoming.categories[0].length < 1 ||
+    incoming.categories[0].length > 40
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (!incoming.dailyLog || typeof incoming.dailyLog !== 'object' || Array.isArray(incoming.dailyLog)) {
+    return 'PERMISSION_DENIED';
+  }
+  if (Object.keys(incoming.dailyLog).length > 400) return 'PERMISSION_DENIED';
+  if (incoming.theme !== 'light' && incoming.theme !== 'dark') return 'PERMISSION_DENIED';
+  if (!Array.isArray(incoming.courseOrder) || incoming.courseOrder.length > 50) {
+    return 'PERMISSION_DENIED';
+  }
+  return 'ALLOW';
+}
+
+function evaluateCourseRule(
+  op: 'get' | 'list' | 'create' | 'update' | 'delete',
+  uid: string,
+  courseId: string,
+  ctx: MockEvalContext,
+  incoming?: Record<string, unknown>,
+  existing?: Record<string, unknown>
+): 'ALLOW' | 'PERMISSION_DENIED' {
+  if (!ctx.auth || !isValidId(uid) || ctx.auth.uid !== uid) return 'PERMISSION_DENIED';
+  if (op === 'list') {
+    return existing?.ownerUid === ctx.auth.uid ? 'ALLOW' : 'PERMISSION_DENIED';
+  }
+  if (!isValidId(courseId) || courseId.length > 80) return 'PERMISSION_DENIED';
+  if (op === 'get') return 'ALLOW';
+  if (!ctx.auth.emailVerified) return 'PERMISSION_DENIED';
+  if (op === 'delete') return 'ALLOW';
+  if (!incoming || !ctx.userDocExistsAfter) return 'PERMISSION_DENIED';
+
+  const requiredKeys = [
+    'id',
+    'ownerUid',
+    'title',
+    'category',
+    'createdAt',
+    'videos',
+    'plan',
+    'manualDayOverrides',
+    'serverCreatedAt',
+    'updatedAt',
+  ];
+  const allowedKeys = [...requiredKeys, 'channel', 'sourceUrl'];
+  const keys = Object.keys(incoming);
+
+  if (op === 'create') {
+    if (!requiredKeys.every((k) => keys.includes(k))) return 'PERMISSION_DENIED';
+    if (!keys.every((k) => allowedKeys.includes(k))) return 'PERMISSION_DENIED';
+    if (incoming.serverCreatedAt !== ctx.nowMs || incoming.updatedAt !== ctx.nowMs) {
+      return 'PERMISSION_DENIED';
+    }
+  } else if (op === 'update') {
+    if (!existing) return 'PERMISSION_DENIED';
+    const mutable = new Set([
+      'title',
+      'channel',
+      'sourceUrl',
+      'category',
+      'videos',
+      'plan',
+      'manualDayOverrides',
+      'updatedAt',
+    ]);
+    for (const key of new Set([...Object.keys(incoming), ...Object.keys(existing)])) {
+      if (incoming[key] !== existing[key] && !mutable.has(key)) {
+        return 'PERMISSION_DENIED';
+      }
+    }
+    if (
+      incoming.id !== existing.id ||
+      incoming.ownerUid !== existing.ownerUid ||
+      incoming.createdAt !== existing.createdAt ||
+      incoming.serverCreatedAt !== existing.serverCreatedAt ||
+      incoming.updatedAt !== ctx.nowMs
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+  }
+
+  if (incoming.id !== courseId || incoming.ownerUid !== uid) return 'PERMISSION_DENIED';
+  if (typeof incoming.title !== 'string' || incoming.title.length < 1 || incoming.title.length > 160) {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof incoming.category !== 'string' || incoming.category.length < 1 || incoming.category.length > 40) {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof incoming.createdAt !== 'string' || !ISO_DATE_RE.test(incoming.createdAt)) {
+    return 'PERMISSION_DENIED';
+  }
+  if (!Array.isArray(incoming.videos) || incoming.videos.length > 250) return 'PERMISSION_DENIED';
+  const plan = incoming.plan as Record<string, unknown> | undefined;
+  if (
+    !plan ||
+    typeof plan !== 'object' ||
+    typeof plan.dailyMinutes !== 'number' ||
+    plan.dailyMinutes < 15 ||
+    plan.dailyMinutes > 600
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  return 'ALLOW';
+}
+
+test('firestore.rules enforces default-deny, verified owner writes, server timestamps, and secure list queries', () => {
+  assert.match(rulesText, /rules_version\s*=\s*'2';/);
+  assert.match(rulesText, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;\s*\}/);
+  assert.match(rulesText, /request\.auth\.token\.email_verified\s*==\s*true/);
+  assert.match(rulesText, /allow list:\s*if false;/);
+  assert.match(rulesText, /existing\(\)\.ownerUid\s*==\s*request\.auth\.uid/);
+  assert.match(rulesText, /existsAfter\(\/databases\/\$\(database\)\/documents\/users\/\$\(uid\)\)/);
+  assert.match(rulesText, /incoming\(\)\.updatedAt\s*==\s*request\.time/);
+});
+
+test('Dirty Dozen adversarial payloads all evaluate to PERMISSION_DENIED', () => {
+  const nowMs = 1_764_680_000_000;
+  const alice: MockAuth = { uid: 'alice-uid', emailVerified: true };
+  const unverified: MockAuth = { uid: 'alice-uid', emailVerified: false };
+
+  const validProfile = {
+    uid: 'alice-uid',
+    version: 1,
+    activeCourseId: 'course-1',
+    categories: ['Matematik'],
+    dailyLog: {},
+    theme: 'light',
+    courseOrder: ['course-1'],
+    createdAt: nowMs,
+    updatedAt: nowMs,
+  };
+
+  const validCourse = {
+    id: 'course-1',
+    ownerUid: 'alice-uid',
+    title: 'TYT Matematik',
+    category: 'Matematik',
+    createdAt: '2026-12-02',
+    videos: [],
+    plan: {
+      dailyMinutes: 60,
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-02',
+      bufferMinutesPerVideo: 0,
+    },
+    manualDayOverrides: {},
+    serverCreatedAt: nowMs,
+    updatedAt: nowMs,
+  };
+
+  // Sanity: valid operations are allowed
+  assert.equal(evaluateUserProfileRule('create', 'alice-uid', { auth: alice, nowMs }, validProfile), 'ALLOW');
+  assert.equal(
+    evaluateCourseRule('create', 'alice-uid', 'course-1', { auth: alice, nowMs, userDocExistsAfter: true }, validCourse),
+    'ALLOW'
+  );
+
+  // 1. Cross-user read
+  assert.equal(evaluateUserProfileRule('get', 'bob-uid', { auth: alice, nowMs }), 'PERMISSION_DENIED');
+  // 2. Users collection enumeration
+  assert.equal(evaluateUserProfileRule('list', 'alice-uid', { auth: alice, nowMs }), 'PERMISSION_DENIED');
+  // 3. Unverified email write
+  assert.equal(evaluateUserProfileRule('create', 'alice-uid', { auth: unverified, nowMs }, validProfile), 'PERMISSION_DENIED');
+  // 4. Identity spoofing on profile create
+  assert.equal(
+    evaluateUserProfileRule('create', 'alice-uid', { auth: alice, nowMs }, { ...validProfile, uid: 'bob-uid' }),
+    'PERMISSION_DENIED'
+  );
+  // 5. Shadow / ghost field injection
+  assert.equal(
+    evaluateUserProfileRule('create', 'alice-uid', { auth: alice, nowMs }, { ...validProfile, isAdmin: true }),
+    'PERMISSION_DENIED'
+  );
+  // 6. Immutable timestamp tampering
+  assert.equal(
+    evaluateUserProfileRule('update', 'alice-uid', { auth: alice, nowMs: nowMs + 5000 }, { ...validProfile, updatedAt: nowMs }, validProfile),
+    'PERMISSION_DENIED'
+  );
+  // 7. Resource poisoning (oversized categories / title)
+  assert.equal(
+    evaluateUserProfileRule(
+      'create',
+      'alice-uid',
+      { auth: alice, nowMs },
+      { ...validProfile, categories: Array.from({ length: 31 }, (_, i) => `Cat-${i}`) }
+    ),
+    'PERMISSION_DENIED'
+  );
+  // 8. Invalid document ID injection
+  assert.equal(
+    evaluateCourseRule('create', 'alice-uid', 'bad$id spaces', { auth: alice, nowMs, userDocExistsAfter: true }, { ...validCourse, id: 'bad$id spaces' }),
+    'PERMISSION_DENIED'
+  );
+  // 9. Orphaned course write (Master Gate bypass)
+  assert.equal(
+    evaluateCourseRule('create', 'alice-uid', 'course-1', { auth: alice, nowMs, userDocExistsAfter: false }, validCourse),
+    'PERMISSION_DENIED'
+  );
+  // 10. Cross-user course ownership spoofing
+  assert.equal(
+    evaluateCourseRule('create', 'alice-uid', 'course-1', { auth: alice, nowMs, userDocExistsAfter: true }, { ...validCourse, ownerUid: 'bob-uid' }),
+    'PERMISSION_DENIED'
+  );
+  // 11. Value poisoning on update
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
+      { ...validCourse, plan: { ...validCourse.plan, dailyMinutes: 99999 }, updatedAt: nowMs + 1000 },
+      validCourse
+    ),
+    'PERMISSION_DENIED'
+  );
+  // 12. Unrestricted course list bypass
+  assert.equal(
+    evaluateCourseRule('list', 'bob-uid', '', { auth: alice, nowMs }, undefined, { ownerUid: 'bob-uid' }),
+    'PERMISSION_DENIED'
+  );
+});

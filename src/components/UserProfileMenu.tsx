@@ -1,21 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
-  CloudDownload,
-  CloudUpload,
-  ExternalLink,
-  FolderSync,
+  Cloud,
+  CloudOff,
   Loader2,
   LogOut,
   RefreshCw,
   User,
 } from 'lucide-react';
 import type { GoogleAccountProfile } from '../utils/googleAuth';
-import {
-  DRIVE_FOLDER_NAME,
-  formatSyncTimeTurkish,
-  type DriveBackupSummary,
-} from '../utils/googleDriveSync';
+import { formatCloudTimeTurkish } from '../utils/firestoreSyncHelpers';
 import { formatDurationTurkish } from '../utils/playlistParser';
 import { GoogleSignInButton } from './GoogleSignInButton';
 
@@ -26,40 +20,42 @@ interface UserProfileStats {
   totalWatchedSeconds: number;
 }
 
+export type CloudSyncStatus =
+  | 'idle'
+  | 'loading'
+  | 'syncing'
+  | 'synced'
+  | 'pending'
+  | 'offline'
+  | 'conflict'
+  | 'error';
+
 interface UserProfileMenuProps {
   googleUser: GoogleAccountProfile | null;
-  driveAccessToken: string | null;
-  driveAuthLoading: boolean;
+  authLoading: boolean;
   stats: UserProfileStats;
-  driveBackup: DriveBackupSummary | null;
-  driveChecking: boolean;
-  driveSyncing: boolean;
-  driveAutoSync: boolean;
-  driveError: string | null;
-  onDriveSignIn: (loginHintEmail?: string) => Promise<string | null>;
+  cloudStatus: CloudSyncStatus;
+  cloudLastSyncedAt: string | null;
+  cloudError: string | null;
+  isOnline: boolean;
+  onGoogleSignIn: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
-  onRequestDriveSave: () => void;
-  onRequestDriveRestore: () => void;
-  onRefreshDriveStatus: () => void;
-  onDisableDriveAutoSync: () => void;
+  onSyncNow: () => void;
+  onReloadFromCloud: () => void;
 }
 
 export function UserProfileMenu({
   googleUser,
-  driveAccessToken,
-  driveAuthLoading,
+  authLoading,
   stats,
-  driveBackup,
-  driveChecking,
-  driveSyncing,
-  driveAutoSync,
-  driveError,
-  onDriveSignIn,
+  cloudStatus,
+  cloudLastSyncedAt,
+  cloudError,
+  isOnline,
+  onGoogleSignIn,
   onGoogleSignOut,
-  onRequestDriveSave,
-  onRequestDriveRestore,
-  onRefreshDriveStatus,
-  onDisableDriveAutoSync,
+  onSyncNow,
+  onReloadFromCloud,
 }: UserProfileMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -89,6 +85,28 @@ export function UserProfileMenu({
   const initial = googleUser
     ? (googleUser.displayName || googleUser.email || 'G').slice(0, 1).toUpperCase()
     : '';
+
+  const renderStatusText = () => {
+    if (!isOnline) {
+      return 'Çevrimdışı · Bağlanınca otomatik eşitlenecek';
+    }
+    switch (cloudStatus) {
+      case 'loading':
+        return 'Bulut verileri kontrol ediliyor...';
+      case 'syncing':
+        return 'Değişiklikler Firebase buluta yazılıyor...';
+      case 'pending':
+        return 'Değişiklikler kaydedilmek üzere bekliyor...';
+      case 'conflict':
+        return 'Bulut / cihaz veri seçimi bekleniyor';
+      case 'error':
+        return 'Bulut eşitleme hatası';
+      case 'synced':
+        return `Son eşitleme: ${formatCloudTimeTurkish(cloudLastSyncedAt)}`;
+      default:
+        return 'Firebase bulut kaydı hazır';
+    }
+  };
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -161,19 +179,11 @@ export function UserProfileMenu({
                   {googleUser ? googleUser.displayName : 'Yerel Çalışma Profili'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                  {googleUser ? googleUser.email : 'Verileriniz bu tarayıcıda saklanır'}
+                  {googleUser ? googleUser.email : 'Verileriniz şu an bu tarayıcıda saklanır'}
                 </p>
                 {googleUser && (
-                  <p
-                    className={`mt-1 text-[11px] font-medium ${
-                      driveAccessToken
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {driveAccessToken
-                      ? 'Google Drive senkronizasyonu aktif'
-                      : 'Oturum hatırlandı · Drive erişimi tek tıkla açılabilir'}
+                  <p className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    Firebase bulut veritabanı bağlı
                   </p>
                 )}
               </div>
@@ -204,160 +214,92 @@ export function UserProfileMenu({
             </div>
           </div>
 
-          {/* Google Drive Folder Sync Section */}
-          {googleUser && driveAccessToken && (
+          {/* Firebase Cloud Sync Section */}
+          {googleUser && (
             <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  <FolderSync className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
-                  <span>Google Drive ({DRIVE_FOLDER_NAME})</span>
+                  {isOnline ? (
+                    <Cloud className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                  ) : (
+                    <CloudOff className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  )}
+                  <span>Firebase Bulut Kaydı</span>
                 </div>
                 <button
                   type="button"
-                  disabled={driveChecking || driveSyncing}
-                  onClick={onRefreshDriveStatus}
-                  aria-label="Google Drive durumunu yenile"
-                  title="Durumu kontrol et"
+                  disabled={cloudStatus === 'loading' || cloudStatus === 'syncing'}
+                  onClick={onReloadFromCloud}
+                  aria-label="Bulut durumunu kontrol et"
+                  title="Bulut verisini kontrol et"
                   className="inline-flex h-6 w-6 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 disabled:opacity-50 transition-colors"
                 >
                   <RefreshCw
-                    className={`h-3.5 w-3.5 ${driveChecking ? 'animate-spin' : ''}`}
+                    className={`h-3.5 w-3.5 ${cloudStatus === 'loading' ? 'animate-spin' : ''}`}
                     aria-hidden="true"
                   />
                 </button>
               </div>
 
               <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-                {driveChecking ? (
-                  <p className="flex items-center gap-1.5">
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                    <span>Drive klasörü kontrol ediliyor...</span>
-                  </p>
-                ) : driveSyncing ? (
-                  <p className="flex items-center gap-1.5 text-teal-700 dark:text-teal-400">
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                    <span>Drive&apos;a kaydediliyor...</span>
-                  </p>
-                ) : driveBackup?.fileId ? (
-                  <p className="font-mono tabular-nums">
-                    Son eşitleme: {formatSyncTimeTurkish(driveBackup.modifiedTime)}
-                    {driveBackup.remoteState
-                      ? ` · ${driveBackup.remoteState.courses.length} liste`
-                      : ''}
-                  </p>
-                ) : (
-                  <p>Henüz Drive yedeği oluşturulmadı.</p>
-                )}
+                <p className="flex items-center gap-1.5 font-mono tabular-nums">
+                  {(cloudStatus === 'loading' || cloudStatus === 'syncing') && (
+                    <Loader2 className="h-3 w-3 animate-spin text-teal-600 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{renderStatusText()}</span>
+                </p>
 
-                {driveAutoSync && (
-                  <div className="flex items-center justify-between text-emerald-700 dark:text-emerald-400">
-                    <span>Bu oturumda otomatik kayıt açık</span>
-                    <button
-                      type="button"
-                      onClick={onDisableDriveAutoSync}
-                      className="text-[11px] underline hover:text-emerald-800 dark:hover:text-emerald-300"
-                    >
-                      Durdur
-                    </button>
-                  </div>
-                )}
-
-                {driveError && (
+                {cloudError && (
                   <p role="alert" className="text-red-600 dark:text-red-400 leading-snug">
-                    {driveError}
+                    {cloudError}
                   </p>
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={driveChecking || driveSyncing}
-                  onClick={() => {
-                    setOpen(false);
-                    onRequestDriveSave();
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 dark:bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 disabled:opacity-50 transition-colors whitespace-nowrap"
-                >
-                  <CloudUpload className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Drive&apos;a Kaydet</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={driveChecking || driveSyncing || !driveBackup?.remoteState}
-                  onClick={() => {
-                    setOpen(false);
-                    onRequestDriveRestore();
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap"
-                >
-                  <CloudDownload className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Drive&apos;dan Yükle</span>
-                </button>
-              </div>
-
-              {driveBackup?.folderUrl && (
-                <a
-                  href={driveBackup.folderUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline"
-                >
-                  <span>{DRIVE_FOLDER_NAME} klasörünü Drive&apos;da aç</span>
-                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                </a>
-              )}
+              <button
+                type="button"
+                disabled={cloudStatus === 'loading' || cloudStatus === 'syncing' || cloudStatus === 'conflict'}
+                onClick={onSyncNow}
+                className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 dark:bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Şimdi Buluta Eşitle</span>
+              </button>
             </div>
           )}
 
-          {/* Google Drive Account Actions */}
+          {/* Account Actions */}
           <div className="p-3.5 space-y-2.5">
             {!googleUser ? (
               <>
                 <GoogleSignInButton
                   compact
-                  loading={driveAuthLoading}
-                  label="Google Drive ile Bağlan"
+                  loading={authLoading}
+                  label="Google ile Giriş Yap"
                   onClick={() => {
-                    void onDriveSignIn();
+                    void onGoogleSignIn();
                   }}
                   className="w-full"
                 />
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                  Çalışma verilerinizi Google Drive klasörünüzle kalıcı olarak senkronize etmek için bağlanın.
+                  Yalnızca Google profil bilgilerinizle giriş yapın. Çalışma verileriniz Firebase veritabanında otomatik ve çevrimdışı destekli olarak saklanır.
                 </p>
               </>
             ) : (
-              <>
-                {!driveAccessToken && (
-                  <button
-                    type="button"
-                    disabled={driveAuthLoading}
-                    onClick={() => {
-                      void onDriveSignIn(googleUser.email || undefined);
-                    }}
-                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 disabled:opacity-60 transition-colors whitespace-nowrap"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${driveAuthLoading ? 'animate-spin' : ''}`}
-                      aria-hidden="true"
-                    />
-                    <span>Drive Erişimini Aç</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    void onGoogleSignOut();
-                  }}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:hover:border-red-900/70 dark:hover:bg-red-950/30 dark:hover:text-red-400 transition-colors whitespace-nowrap"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Google Oturumunu Kapat</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  void onGoogleSignOut();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:hover:border-red-900/70 dark:hover:bg-red-950/30 dark:hover:text-red-400 transition-colors whitespace-nowrap"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Oturumu Kapat</span>
+              </button>
             )}
           </div>
         </div>
