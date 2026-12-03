@@ -4,9 +4,9 @@ import {
   BarChart3,
   CalendarDays,
   CloudOff,
-  Headphones,
   Loader2,
   Menu,
+  MonitorPlay,
   Moon,
   Plus,
   RefreshCw,
@@ -65,7 +65,7 @@ const VIEW_LABELS: Record<ActiveView, string> = {
   home: 'Anasayfa',
   schedule: 'Çalışma Çizelgesi',
   videos: 'Video Listesi',
-  studio: 'Odak Stüdyosu',
+  studio: 'Çalışma Ortamı',
 };
 
 type PendingConfirmAction =
@@ -625,29 +625,6 @@ export default function App() {
     setFeedback('Örnek ders programları yüklendi.');
   }, []);
 
-  const handleUpdateCourseCategory = useCallback((courseId: string, rawCategory: string) => {
-    const cleaned = rawCategory.trim().slice(0, 40);
-    if (!cleaned) return;
-    let resolvedLabel = cleaned;
-    setState((prev) => {
-      const key = cleaned.toLocaleLowerCase('tr-TR');
-      const existingMatch = prev.categories.find((c) => c.toLocaleLowerCase('tr-TR') === key);
-      resolvedLabel = existingMatch ?? cleaned;
-      const nextCategories =
-        existingMatch || prev.categories.length >= 30
-          ? prev.categories
-          : [...prev.categories, resolvedLabel];
-      return {
-        ...prev,
-        categories: nextCategories,
-        courses: prev.courses.map((c) =>
-          c.id === courseId ? { ...c, category: resolvedLabel } : c
-        ),
-      };
-    });
-    setFeedback(`Kategori "${resolvedLabel}" olarak güncellendi.`);
-  }, []);
-
   const handleRenameCourse = useCallback((courseId: string, newTitle: string) => {
     const cleaned = newTitle.trim().slice(0, 120);
     if (!cleaned) return;
@@ -954,11 +931,11 @@ export default function App() {
                 </li>
                 <li className="py-4 flex items-start gap-3.5">
                   <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#CFD661]/35 dark:bg-[#53A2C7]/15 text-[#324E90] dark:text-[#CFD661] mt-0.5">
-                    <Headphones className="h-4 w-4" aria-hidden="true" />
+                    <MonitorPlay className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="space-y-0.5">
                     <h2 className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
-                      Odak Stüdyosu ve Zaman Damgalı Notlar
+                      Çalışma Ortamı ve Zaman Damgalı Notlar
                     </h2>
                     <p className="text-xs text-[#4C5E87] dark:text-[#96A9CA] leading-relaxed">
                       Dikkatin dağılmadan video izle, anlık notlar al; tüm verilerin Firebase veritabanında her cihazdan erişilebilir kalsın.
@@ -1147,8 +1124,6 @@ export default function App() {
                 onOpenTrash={handleOpenTrash}
                 onDeleteCourse={handleRequestDeleteCourse}
                 onRenameCourse={handleRenameCourse}
-                onUpdateCourseCategory={handleUpdateCourseCategory}
-                onDeleteCategory={handleDeleteCategory}
                 onLoadSampleCourses={handleLoadSampleCourses}
                 trashedCount={trashedCourses.length}
               />
@@ -1218,6 +1193,7 @@ export default function App() {
                   onUpdateWatchedSeconds={handleUpdateWatchedSeconds}
                   onUpdateNotes={handleUpdateNotes}
                   onLogStudyMinutes={handleLogStudyMinutes}
+                  onUpdatePlaybackSpeed={(speed) => handleUpdatePlan({ playbackSpeed: speed })}
                 />
               )}
             </Suspense>

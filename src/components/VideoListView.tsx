@@ -353,7 +353,7 @@ export function VideoListView({
                           <button
                             type="button"
                             onClick={() => onOpenInStudio(video.id)}
-                            aria-label={`"${video.title}" videosunu stüdyoda çalış`}
+                            aria-label={`"${video.title}" videosunu çalışma ortamında çalış`}
                             className="inline-flex h-8 items-center gap-1 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] transition-colors"
                           >
                             <Play className="h-3 w-3" aria-hidden="true" />

@@ -12,14 +12,33 @@ export interface VideoItem {
   thumbnailUrl?: string;
 }
 
+export type StudyGoalMode = 'days' | 'date' | 'minutes';
+
 export interface StudyPlanSettings {
   dailyMinutes: number;
+  goalMode?: StudyGoalMode;
+  /** Target active study days when goalMode === 'days' */
+  targetDays?: number;
+  /** Target completion date YYYY-MM-DD when goalMode === 'date' */
+  targetEndDate?: string;
   /** 0 = Pazar, 1 = Pazartesi, ... 6 = Cumartesi */
   studyDays: number[];
   playbackSpeed: number;
   startDate: string; // YYYY-MM-DD
   /** Extra note-taking/review minutes added per video */
   bufferMinutesPerVideo: number;
+}
+
+export interface SchedulePaceSummary {
+  goalMode: StudyGoalMode;
+  avgMinutesPerDay: number;
+  minMinutesPerDay: number;
+  maxMinutesPerDay: number;
+  minVideosPerDay: number;
+  maxVideosPerDay: number;
+  plannedStudyDays: number;
+  estimatedFinishDate: string | null;
+  paceLabel: string;
 }
 
 export interface CoursePlaylist {

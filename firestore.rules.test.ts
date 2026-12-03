@@ -193,6 +193,41 @@ function evaluateCourseRule(
   ) {
     return 'PERMISSION_DENIED';
   }
+  const allowedPlanKeys = new Set([
+    'dailyMinutes',
+    'goalMode',
+    'targetDays',
+    'targetEndDate',
+    'studyDays',
+    'playbackSpeed',
+    'startDate',
+    'bufferMinutesPerVideo',
+    'splitLongVideos',
+  ]);
+  if (!Object.keys(plan).every((k) => allowedPlanKeys.has(k))) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'goalMode' in plan &&
+    (typeof plan.goalMode !== 'string' || !['days', 'date', 'minutes'].includes(plan.goalMode))
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'targetDays' in plan &&
+    (typeof plan.targetDays !== 'number' ||
+      !Number.isInteger(plan.targetDays) ||
+      plan.targetDays < 1 ||
+      plan.targetDays > 365)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'targetEndDate' in plan &&
+    (typeof plan.targetEndDate !== 'string' || !ISO_DATE_RE.test(plan.targetEndDate))
+  ) {
+    return 'PERMISSION_DENIED';
+  }
   return 'ALLOW';
 }
 
@@ -312,4 +347,54 @@ test('Dirty Dozen adversarial payloads all evaluate to PERMISSION_DENIED', () =>
     evaluateCourseRule('list', 'bob-uid', '', { auth: alice, nowMs }, undefined, { ownerUid: 'bob-uid' }),
     'PERMISSION_DENIED'
   );
+
+  // 13. Valid finish-goal plans (days & date) are allowed, invalid values are denied
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
+      {
+        ...validCourse,
+        plan: { ...validCourse.plan, goalMode: 'days', targetDays: 14 },
+        updatedAt: nowMs + 1000,
+      },
+      validCourse
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
+      {
+        ...validCourse,
+        plan: { ...validCourse.plan, goalMode: 'date', targetEndDate: '2026-12-20' },
+        updatedAt: nowMs + 1000,
+      },
+      validCourse
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
+      {
+        ...validCourse,
+        plan: { ...validCourse.plan, goalMode: 'hack', targetDays: 999 },
+        updatedAt: nowMs + 1000,
+      },
+      validCourse
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.match(rulesText, /'goalMode'/);
+  assert.match(rulesText, /'targetDays'/);
+  assert.match(rulesText, /'targetEndDate'/);
 });

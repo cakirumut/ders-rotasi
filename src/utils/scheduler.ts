@@ -1,6 +1,7 @@
 import type {
   CourseMetrics,
   CoursePlaylist,
+  SchedulePaceSummary,
   ScheduledDay,
   StudyPlanSettings,
   VideoItem,
@@ -21,6 +22,10 @@ export const TURKISH_MONTH_SHORT = [
   'Kas',
   'Ara',
 ] as const;
+
+export const MIN_TARGET_DAYS = 1;
+export const MAX_TARGET_DAYS = 180;
+export const DEFAULT_TARGET_DAYS = 14;
 
 export function toIsoDate(date: Date): string {
   const y = date.getFullYear();
@@ -86,11 +91,146 @@ export function nextValidStudyDate(fromIso: string, studyDays: number[]): string
 }
 
 /**
+ * Counts how many active study days exist from `startIso` through `endIso` (inclusive).
+ */
+export function countStudyDaysBetween(
+  startIso: string,
+  endIso: string,
+  studyDays: number[]
+): number {
+  if (endIso < startIso) return 1;
+  const allowed = studyDays.length > 0 ? new Set(studyDays) : new Set([0, 1, 2, 3, 4, 5, 6]);
+  let count = 0;
+  let cursor = startIso;
+  let safety = 0;
+  while (cursor <= endIso && safety < 1460) {
+    safety++;
+    if (allowed.has(parseIsoDate(cursor).getDay())) {
+      count++;
+    }
+    cursor = addDaysIso(cursor, 1);
+  }
+  return Math.max(1, count);
+}
+
+/**
+ * Returns `count` consecutive active study dates starting on or after `startIso`.
+ */
+export function getStudyDatesSequence(
+  startIso: string,
+  studyDays: number[],
+  count: number
+): string[] {
+  const dates: string[] = [];
+  if (count <= 0) return dates;
+  let cursor = nextValidStudyDate(startIso, studyDays);
+  for (let i = 0; i < count; i++) {
+    dates.push(cursor);
+    cursor = nextValidStudyDate(addDaysIso(cursor, 1), studyDays);
+  }
+  return dates;
+}
+
+/**
+ * Partitions an ordered array of video durations (seconds) into at most `targetDays`
+ * sequential non-empty groups minimizing daily workload variance: sum((load_k - mean)^2).
+ * Never reorders videos.
+ */
+export function partitionVideosBalanced(durationsSeconds: number[], targetDays: number): number[][] {
+  const n = durationsSeconds.length;
+  if (n === 0) return [];
+  const kEff = Math.max(1, Math.min(n, Math.round(targetDays)));
+
+  if (kEff === 1) {
+    return [durationsSeconds.map((_, idx) => idx)];
+  }
+  if (kEff === n) {
+    return durationsSeconds.map((_, idx) => [idx]);
+  }
+
+  const prefix = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    prefix[i + 1] = prefix[i] + Math.max(1, durationsSeconds[i]);
+  }
+  const total = prefix[n];
+  const mean = total / kEff;
+
+  // For standard playlists (<= 250 videos), exact DP finds the globally optimal sequential balance.
+  if (n <= 300) {
+    const stride = n + 1;
+    let prevDp = new Float64Array(stride);
+    let currDp = new Float64Array(stride);
+    const split = new Int16Array((kEff + 1) * stride);
+
+    prevDp.fill(Infinity);
+    for (let i = 1; i <= n - (kEff - 1); i++) {
+      const diff = prefix[i] - mean;
+      prevDp[i] = diff * diff;
+      split[stride + i] = 0;
+    }
+
+    for (let k = 2; k <= kEff; k++) {
+      currDp.fill(Infinity);
+      const maxI = n - (kEff - k);
+      for (let i = k; i <= maxI; i++) {
+        let bestCost = Infinity;
+        let bestSplit = k - 1;
+        for (let j = k - 1; j < i; j++) {
+          const prevCost = prevDp[j];
+          if (prevCost >= bestCost) continue;
+          const seg = prefix[i] - prefix[j];
+          const diff = seg - mean;
+          const cost = prevCost + diff * diff;
+          if (cost < bestCost) {
+            bestCost = cost;
+            bestSplit = j;
+          }
+        }
+        currDp[i] = bestCost;
+        split[k * stride + i] = bestSplit;
+      }
+      const tmp = prevDp;
+      prevDp = currDp;
+      currDp = tmp;
+    }
+
+    const groups: number[][] = new Array(kEff);
+    let end = n;
+    for (let k = kEff; k >= 1; k--) {
+      const start = k === 1 ? 0 : split[k * stride + end];
+      const bucket: number[] = [];
+      for (let idx = start; idx < end; idx++) {
+        bucket.push(idx);
+      }
+      groups[k - 1] = bucket;
+      end = start;
+    }
+    return groups;
+  }
+
+  // Fallback greedy partitioning for synthetic inputs > 300 videos
+  const groups: number[][] = [];
+  let start = 0;
+  for (let k = 0; k < kEff; k++) {
+    const remainingGroups = kEff - k;
+    const targetEnd = Math.round(((k + 1) * n) / kEff);
+    const end = Math.min(n - remainingGroups + 1, Math.max(start + 1, targetEnd));
+    const bucket: number[] = [];
+    for (let idx = start; idx < end; idx++) bucket.push(idx);
+    groups.push(bucket);
+    start = end;
+  }
+  return groups;
+}
+
+/**
  * Generates an ordered day-by-day study schedule for a course playlist.
  * - Completed videos with `completedAt` are placed on their completion date (or override date).
- * - Remaining videos are packed sequentially into active study days respecting `dailyMinutes`.
  * - Manual overrides (`manualDayOverrides[videoId]`) pin a video to a specific date.
- * - If a single video exceeds the daily budget, it occupies its own day cleanly without infinite looping.
+ * - When `goalMode` is `'days'` or `'date'`, remaining videos are partitioned sequentially across
+ *   the target study days with balanced daily duration.
+ * - When `goalMode` is `'minutes'` (or omitted on legacy plans), remaining videos are packed
+ *   greedily respecting `dailyMinutes`.
  */
 export function generateStudySchedule(
   course: CoursePlaylist,
@@ -99,7 +239,6 @@ export function generateStudySchedule(
   const { videos, plan, manualDayOverrides } = course;
   if (videos.length === 0) return [];
 
-  const dailyBudgetSeconds = Math.max(10, plan.dailyMinutes || 60) * 60;
   const buckets = new Map<string, VideoItem[]>();
 
   const pushToDay = (dateIso: string, video: VideoItem) => {
@@ -111,7 +250,7 @@ export function generateStudySchedule(
     }
   };
 
-  // Track effective time already assigned to each day via overrides
+  // Track effective time already assigned to each day via overrides or completions
   const dayLoadSeconds = new Map<string, number>();
 
   // 1. Assign videos with explicit manual overrides or completedAt dates first
@@ -135,35 +274,63 @@ export function generateStudySchedule(
     autoQueue.push(video);
   }
 
-  // 2. Pack remaining videos starting from max(plan.startDate, todayIso) for incomplete items
-  // or plan.startDate if all items are scheduled from start.
+  // 2. Schedule remaining autoQueue videos according to goalMode
   const baseStart =
     plan.startDate && /^\d{4}-\d{2}-\d{2}$/.test(plan.startDate) ? plan.startDate : todayIso;
-  let cursorDate = nextValidStudyDate(baseStart, plan.studyDays);
+  const goalMode = plan.goalMode ?? 'minutes';
 
-  for (const video of autoQueue) {
-    // If video is uncompleted and cursor is in the past before today, still respect plan.startDate
-    // so users can see behind-schedule items, OR advance normally by daily budget.
-    const effSec = getEffectiveVideoSeconds(video.durationSeconds, plan);
+  if (autoQueue.length > 0 && (goalMode === 'days' || goalMode === 'date')) {
+    const effectiveStart = nextValidStudyDate(
+      baseStart > todayIso ? baseStart : todayIso,
+      plan.studyDays
+    );
+    const targetDayCount =
+      goalMode === 'days'
+        ? Math.max(1, Math.min(365, Math.round(plan.targetDays || DEFAULT_TARGET_DAYS)))
+        : countStudyDaysBetween(
+            effectiveStart,
+            plan.targetEndDate && /^\d{4}-\d{2}-\d{2}$/.test(plan.targetEndDate)
+              ? plan.targetEndDate
+              : addDaysIso(effectiveStart, DEFAULT_TARGET_DAYS - 1),
+            plan.studyDays
+          );
 
-    let safety = 0;
-    while (safety < 730) {
-      safety++;
-      const currentLoad = dayLoadSeconds.get(cursorDate) || 0;
-      const existingCount = buckets.get(cursorDate)?.length || 0;
+    const effDurations = autoQueue.map((v) => getEffectiveVideoSeconds(v.durationSeconds, plan));
+    const partitions = partitionVideosBalanced(effDurations, targetDayCount);
+    const studyDates = getStudyDatesSequence(effectiveStart, plan.studyDays, partitions.length);
 
-      // Place on cursorDate if day is empty OR fits within budget (with 15% soft overflow grace for tidy completion)
-      if (existingCount === 0 || currentLoad + effSec <= dailyBudgetSeconds * 1.15) {
-        pushToDay(cursorDate, video);
-        dayLoadSeconds.set(cursorDate, currentLoad + effSec);
-        // If this single video already filled/exceeded the budget, advance cursor for next video
-        if (currentLoad + effSec >= dailyBudgetSeconds) {
-          cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
-        }
-        break;
+    for (let dayIdx = 0; dayIdx < partitions.length; dayIdx++) {
+      const dateIso = studyDates[dayIdx];
+      for (const videoIdx of partitions[dayIdx]) {
+        pushToDay(dateIso, autoQueue[videoIdx]);
       }
+    }
+  } else {
+    const dailyBudgetSeconds = Math.max(10, plan.dailyMinutes || 60) * 60;
+    let cursorDate = nextValidStudyDate(baseStart, plan.studyDays);
 
-      cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+    for (const video of autoQueue) {
+      const effSec = getEffectiveVideoSeconds(video.durationSeconds, plan);
+
+      let safety = 0;
+      while (safety < 730) {
+        safety++;
+        const currentLoad = dayLoadSeconds.get(cursorDate) || 0;
+        const existingCount = buckets.get(cursorDate)?.length || 0;
+
+        // Place on cursorDate if day is empty OR fits within budget (with 15% soft overflow grace for tidy completion)
+        if (existingCount === 0 || currentLoad + effSec <= dailyBudgetSeconds * 1.15) {
+          pushToDay(cursorDate, video);
+          dayLoadSeconds.set(cursorDate, currentLoad + effSec);
+          // If this single video already filled/exceeded the budget, advance cursor for next video
+          if (currentLoad + effSec >= dailyBudgetSeconds) {
+            cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+          }
+          break;
+        }
+
+        cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+      }
     }
   }
 
@@ -192,6 +359,86 @@ export function generateStudySchedule(
       isCompletedDay: dayVideos.length > 0 && completedCount === dayVideos.length,
     };
   });
+}
+
+/**
+ * Summarizes the live daily pace of a generated schedule, e.g.:
+ * "Ort. 54 dk/gün · Günde 2–3 video"
+ */
+export function computeSchedulePaceSummary(
+  course: CoursePlaylist,
+  schedule: ScheduledDay[]
+): SchedulePaceSummary {
+  const goalMode = course.plan.goalMode ?? 'minutes';
+  const remainingDays = schedule.filter((d) => d.videos.some((v) => !v.completed));
+
+  if (remainingDays.length === 0) {
+    return {
+      goalMode,
+      avgMinutesPerDay: 0,
+      minMinutesPerDay: 0,
+      maxMinutesPerDay: 0,
+      minVideosPerDay: 0,
+      maxVideosPerDay: 0,
+      plannedStudyDays: 0,
+      estimatedFinishDate: schedule[schedule.length - 1]?.date ?? null,
+      paceLabel: 'Tüm videolar tamamlandı',
+    };
+  }
+
+  const dayCounts: number[] = [];
+  const dayMinutes: number[] = [];
+  let totalRemainingEffSec = 0;
+
+  for (const day of remainingDays) {
+    const remVideos = day.videos.filter((v) => !v.completed);
+    const effSec = remVideos.reduce(
+      (sum, v) => sum + getEffectiveVideoSeconds(v.durationSeconds, course.plan),
+      0
+    );
+    totalRemainingEffSec += effSec;
+    dayCounts.push(remVideos.length);
+    dayMinutes.push(Math.max(1, Math.round(effSec / 60)));
+  }
+
+  const avgMinutesPerDay = Math.max(1, Math.round(totalRemainingEffSec / 60 / remainingDays.length));
+  const minMinutesPerDay = Math.min(...dayMinutes);
+  const maxMinutesPerDay = Math.max(...dayMinutes);
+  const minVideosPerDay = Math.min(...dayCounts);
+  const maxVideosPerDay = Math.max(...dayCounts);
+
+  const videoRangeText =
+    minVideosPerDay === maxVideosPerDay
+      ? `${minVideosPerDay} video`
+      : `${minVideosPerDay}–${maxVideosPerDay} video`;
+
+  return {
+    goalMode,
+    avgMinutesPerDay,
+    minMinutesPerDay,
+    maxMinutesPerDay,
+    minVideosPerDay,
+    maxVideosPerDay,
+    plannedStudyDays: remainingDays.length,
+    estimatedFinishDate: remainingDays[remainingDays.length - 1].date,
+    paceLabel: `Ort. ${avgMinutesPerDay} dk/gün · Günde ${videoRangeText}`,
+  };
+}
+
+/**
+ * Recommends a practical active study days count (~55 min/day) for a playlist.
+ */
+export function computeSuggestedTargetDays(
+  videos: Array<Pick<VideoItem, 'durationSeconds' | 'completed'>>,
+  plan: Pick<StudyPlanSettings, 'playbackSpeed' | 'bufferMinutesPerVideo'>
+): number {
+  const remaining = videos.filter((v) => !v.completed);
+  if (remaining.length === 0) return DEFAULT_TARGET_DAYS;
+
+  const totalMinutes =
+    remaining.reduce((sum, v) => sum + getEffectiveVideoSeconds(v.durationSeconds, plan), 0) / 60;
+  const roughDays = Math.round(totalMinutes / 55);
+  return Math.max(1, Math.min(remaining.length, Math.min(30, Math.max(3, roughDays))));
 }
 
 /**

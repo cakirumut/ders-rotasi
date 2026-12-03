@@ -8,16 +8,21 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react';
-import type { CoursePlaylist, ScheduledDay, StudyPlanSettings } from '../types/study';
+import type { CoursePlaylist, ScheduledDay, StudyGoalMode, StudyPlanSettings } from '../types/study';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
 import {
   DAILY_MINUTES_STEP,
+  DEFAULT_TARGET_DAYS,
   MAX_DAILY_MINUTES,
   MIN_DAILY_MINUTES,
   TURKISH_DAY_SHORT,
   addDaysIso,
+  computeSchedulePaceSummary,
+  computeSuggestedTargetDays,
   formatTurkishDate,
+  generateStudySchedule,
   getEffectiveVideoSeconds,
+  getTodayIso,
 } from '../utils/scheduler';
 
 interface ScheduleViewProps {
@@ -72,11 +77,76 @@ export function ScheduleView({
     };
   }, [course.videos, course.plan, schedule]);
 
+  const paceSummary = useMemo(
+    () => computeSchedulePaceSummary(course, schedule),
+    [course, schedule]
+  );
+
   const hasOverrides = Object.keys(course.manualDayOverrides || {}).length > 0;
+  const currentGoalMode: StudyGoalMode = course.plan.goalMode ?? 'minutes';
+  const remainingVideoCount = useMemo(
+    () => course.videos.filter((v) => !v.completed).length,
+    [course.videos]
+  );
+  const currentTargetDays = Math.max(
+    1,
+    Math.min(
+      365,
+      course.plan.targetDays ?? computeSuggestedTargetDays(course.videos, course.plan)
+    )
+  );
+  const todayIso = getTodayIso();
+  const minTargetEndDate =
+    course.plan.startDate > todayIso ? course.plan.startDate : todayIso;
+  const currentTargetEndDate =
+    course.plan.targetEndDate && course.plan.targetEndDate >= minTargetEndDate
+      ? course.plan.targetEndDate
+      : summary.finishDate && summary.finishDate >= minTargetEndDate
+        ? summary.finishDate
+        : addDaysIso(minTargetEndDate, DEFAULT_TARGET_DAYS - 1);
+
   const clampedCurrentDaily = Math.min(
     MAX_DAILY_MINUTES,
     Math.max(MIN_DAILY_MINUTES, course.plan.dailyMinutes)
   );
+
+  const updatePlanWithSyncedPace = (patch: Partial<StudyPlanSettings>) => {
+    const nextPlan: StudyPlanSettings = { ...course.plan, ...patch };
+    if (nextPlan.goalMode === 'days' || nextPlan.goalMode === 'date') {
+      const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan });
+      const nextPace = computeSchedulePaceSummary({ ...course, plan: nextPlan }, nextSchedule);
+      if (nextPace.avgMinutesPerDay > 0) {
+        patch = {
+          ...patch,
+          dailyMinutes: Math.max(15, Math.min(600, nextPace.avgMinutesPerDay)),
+        };
+      }
+    }
+    onUpdatePlan(patch);
+  };
+
+  const handleSelectGoalMode = (nextMode: StudyGoalMode) => {
+    if (nextMode === currentGoalMode) return;
+    if (nextMode === 'days') {
+      updatePlanWithSyncedPace({
+        goalMode: 'days',
+        targetDays: currentTargetDays,
+      });
+    } else if (nextMode === 'date') {
+      updatePlanWithSyncedPace({
+        goalMode: 'date',
+        targetEndDate: currentTargetEndDate,
+      });
+    } else {
+      onUpdatePlan({
+        goalMode: 'minutes',
+        dailyMinutes: Math.max(
+          MIN_DAILY_MINUTES,
+          Math.min(MAX_DAILY_MINUTES, paceSummary.avgMinutesPerDay || clampedCurrentDaily)
+        ),
+      });
+    }
+  };
 
   const toggleStudyDay = (dayIndex: number) => {
     const exists = course.plan.studyDays.includes(dayIndex);
@@ -86,7 +156,7 @@ export function ScheduleView({
     const next = exists
       ? course.plan.studyDays.filter((d) => d !== dayIndex)
       : [...course.plan.studyDays, dayIndex].sort();
-    onUpdatePlan({ studyDays: next });
+    updatePlanWithSyncedPace({ studyDays: next });
   };
 
   return (
@@ -97,7 +167,7 @@ export function ScheduleView({
             Çalışma Çizelgesi
           </h1>
           <p className="text-sm text-[#5A6B91] dark:text-[#96A9CA] mt-1">
-            Günlük çalışma sürenizi, aktif günleri veya izleme hızını değiştirin; çizelge anında yeniden hesaplanır.
+            Bitirme hedefinizi, çalışma günlerinizi veya izleme hızınızı seçin; videolar sırası bozulmadan günlere dengeli dağıtılır.
           </p>
         </div>
 
@@ -150,42 +220,207 @@ export function ScheduleView({
         aria-label="Program ayarları"
         className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-5 space-y-5"
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
-          {/* Daily Minutes Budget */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="daily-minutes-slider"
-                className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-              >
-                Günlük Çalışma Süresi
-              </label>
-              <span
-                data-testid="daily-minutes-value"
-                className="font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]"
-              >
-                {clampedCurrentDaily} dk/gün
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-5">
+          {/* Smart Finish Goal / Daily Budget */}
+          <div className="xl:col-span-5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
+                Bitirme Hedefi
               </span>
+              <div
+                role="group"
+                aria-label="Bitirme hedefi türü"
+                className="inline-flex items-center gap-0.5 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-0.5"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectGoalMode('days')}
+                  aria-pressed={currentGoalMode === 'days'}
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    currentGoalMode === 'days'
+                      ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                  }`}
+                >
+                  Gün Sayısı
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectGoalMode('date')}
+                  aria-pressed={currentGoalMode === 'date'}
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    currentGoalMode === 'date'
+                      ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                  }`}
+                >
+                  Hedef Tarih
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectGoalMode('minutes')}
+                  aria-pressed={currentGoalMode === 'minutes'}
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    currentGoalMode === 'minutes'
+                      ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                  }`}
+                >
+                  Günlük Süre
+                </button>
+              </div>
             </div>
-            <input
-              id="daily-minutes-slider"
-              type="range"
-              min={MIN_DAILY_MINUTES}
-              max={MAX_DAILY_MINUTES}
-              step={DAILY_MINUTES_STEP}
-              value={clampedCurrentDaily}
-              onChange={(e) => onUpdatePlan({ dailyMinutes: Number(e.target.value) })}
-              className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
-            />
-            <div className="flex justify-between text-[11px] font-mono tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
-              <span>{MIN_DAILY_MINUTES} dk</span>
-              <span>240 dk</span>
-              <span>{MAX_DAILY_MINUTES} dk</span>
-            </div>
+
+            {currentGoalMode === 'days' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="target-days-slider"
+                    className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]"
+                  >
+                    Kalanı şu günde bitir
+                  </label>
+                  <span
+                    data-testid="target-days-value"
+                    className="font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]"
+                  >
+                    {currentTargetDays} gün
+                  </span>
+                </div>
+                <input
+                  id="target-days-slider"
+                  type="range"
+                  min={1}
+                  max={Math.max(30, Math.min(90, remainingVideoCount || 60))}
+                  step={1}
+                  value={currentTargetDays}
+                  onChange={(e) =>
+                    updatePlanWithSyncedPace({
+                      goalMode: 'days',
+                      targetDays: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[7, 14, 21, 30].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
+                        updatePlanWithSyncedPace({ goalMode: 'days', targetDays: preset })
+                      }
+                      className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                        currentTargetDays === preset
+                          ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                          : 'border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#EFF2C8] dark:hover:bg-[#223361]'
+                      }`}
+                    >
+                      {preset}g
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {currentGoalMode === 'date' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="target-end-date-input"
+                    className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]"
+                  >
+                    Bitirme tarihi
+                  </label>
+                  <input
+                    id="target-end-date-input"
+                    type="date"
+                    min={minTargetEndDate}
+                    value={currentTargetEndDate}
+                    onChange={(e) => {
+                      if (e.target.value) {
+                        updatePlanWithSyncedPace({
+                          goalMode: 'date',
+                          targetEndDate: e.target.value,
+                        });
+                      }
+                    }}
+                    className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1 text-xs font-mono tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: '+1 hafta', days: 7 },
+                    { label: '+2 hafta', days: 14 },
+                    { label: '+1 ay', days: 30 },
+                  ].map((opt) => {
+                    const nextDate = addDaysIso(minTargetEndDate, opt.days);
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() =>
+                          updatePlanWithSyncedPace({
+                            goalMode: 'date',
+                            targetEndDate: nextDate,
+                          })
+                        }
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                          currentTargetEndDate === nextDate
+                            ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                            : 'border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#EFF2C8] dark:hover:bg-[#223361]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {currentGoalMode === 'minutes' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label
+                    htmlFor="daily-minutes-slider"
+                    className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]"
+                  >
+                    Günlük Çalışma Süresi
+                  </label>
+                  <span
+                    data-testid="daily-minutes-value"
+                    className="font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]"
+                  >
+                    {clampedCurrentDaily} dk/gün
+                  </span>
+                </div>
+                <input
+                  id="daily-minutes-slider"
+                  type="range"
+                  min={MIN_DAILY_MINUTES}
+                  max={MAX_DAILY_MINUTES}
+                  step={DAILY_MINUTES_STEP}
+                  value={clampedCurrentDaily}
+                  onChange={(e) =>
+                    onUpdatePlan({
+                      goalMode: 'minutes',
+                      dailyMinutes: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
+                />
+                <div className="flex justify-between text-[11px] font-mono tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+                  <span>{MIN_DAILY_MINUTES} dk</span>
+                  <span>240 dk</span>
+                  <span>{MAX_DAILY_MINUTES} dk</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Playback Speed */}
-          <div className="space-y-2">
+          <div className="xl:col-span-2 space-y-2">
             <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
               İzleme Hızı
             </span>
@@ -194,7 +429,7 @@ export function ScheduleView({
                 <button
                   key={spd}
                   type="button"
-                  onClick={() => onUpdatePlan({ playbackSpeed: spd })}
+                  onClick={() => updatePlanWithSyncedPace({ playbackSpeed: spd })}
                   aria-pressed={course.plan.playbackSpeed === spd}
                   className={`flex-1 rounded-md py-1.5 font-mono text-xs font-medium tabular-nums transition-colors ${
                     course.plan.playbackSpeed === spd
@@ -209,7 +444,7 @@ export function ScheduleView({
           </div>
 
           {/* Study Days */}
-          <div className="space-y-2">
+          <div className="xl:col-span-3 space-y-2">
             <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
               Çalışma Günleri
             </span>
@@ -235,8 +470,8 @@ export function ScheduleView({
             </div>
           </div>
 
-          {/* Note Buffer + Start Date */}
-          <div className="space-y-2">
+          {/* Start Date */}
+          <div className="xl:col-span-2 space-y-2">
             <label
               htmlFor="plan-start-date"
               className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
@@ -248,14 +483,14 @@ export function ScheduleView({
               type="date"
               value={course.plan.startDate}
               onChange={(e) => {
-                if (e.target.value) onUpdatePlan({ startDate: e.target.value });
+                if (e.target.value) updatePlanWithSyncedPace({ startDate: e.target.value });
               }}
               className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 text-xs font-mono tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Bottom row: Live Finish Date & Study Duration Summary */}
+        {/* Bottom row: Live Finish Date & Smart Pace Summary */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-[#E2E6B8] dark:border-[#243766]">
           <div className="flex items-center gap-2.5">
             <Calendar className="h-4 w-4 text-[#324E90] dark:text-[#53A2C7] shrink-0" aria-hidden="true" />
@@ -279,12 +514,12 @@ export function ScheduleView({
           <div className="flex items-center gap-2.5">
             <Clock className="h-4 w-4 text-[#324E90] dark:text-[#53A2C7] shrink-0" aria-hidden="true" />
             <div className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]">
-              <span>Çalışma Süresi: </span>
+              <span>Günlük Tempo: </span>
               <span
                 data-testid="schedule-study-duration"
                 className="font-mono font-semibold tabular-nums text-[#162342] dark:text-[#FBFDD8]"
               >
-                Günde {clampedCurrentDaily} dk
+                {paceSummary.paceLabel}
               </span>
               <span className="text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums">
                 {' '}
@@ -309,7 +544,8 @@ export function ScheduleView({
         <div className="space-y-4">
           {schedule.map((day, dayIndex) => {
             const plannedMins = Math.round(day.effectiveTotalSeconds / 60);
-            const loadPct = Math.min(100, Math.round((plannedMins / Math.max(1, course.plan.dailyMinutes)) * 100));
+            const targetRefMins = Math.max(1, paceSummary.avgMinutesPerDay || course.plan.dailyMinutes);
+            const loadPct = Math.min(100, Math.round((plannedMins / targetRefMins) * 100));
             const statusText = day.isCompletedDay
               ? 'Tamamlandı'
               : day.isToday
@@ -446,7 +682,7 @@ export function ScheduleView({
                           <button
                             type="button"
                             onClick={() => onOpenInStudio(video.id)}
-                            aria-label={`"${video.title}" videosunu stüdyoda aç`}
+                            aria-label={`"${video.title}" videosunu çalışma ortamında aç`}
                             className="inline-flex items-center gap-1 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2.5 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap"
                           >
                             <Play className="h-3 w-3" aria-hidden="true" />

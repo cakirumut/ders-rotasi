@@ -513,4 +513,53 @@ test('continuous edits resetting 3s debounce still flush within 15s max-wait gua
   assert.deepEqual(flushedWatchedSeconds, [140, 200]);
 });
 
+test('goalMode, targetDays, and targetEndDate round-trip cleanly through buildCourseDocData and parseCloudSnapshot', () => {
+  const seed = createSeedState('2026-12-02');
+  const updatedSeed: StudyAppState = {
+    ...seed,
+    courses: seed.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            plan: {
+              ...c.plan,
+              goalMode: 'days',
+              targetDays: 14,
+            },
+          }
+        : {
+            ...c,
+            plan: {
+              ...c.plan,
+              goalMode: 'date',
+              targetEndDate: '2026-12-20',
+            },
+          }
+    ),
+  };
+
+  // Changing goalMode triggers dirty course sync without marking profile dirty
+  const diff = computeDirtyChanges(computeSyncFingerprint(seed), updatedSeed);
+  assert.equal(diff.profileDirty, false);
+  assert.deepEqual(diff.dirtyCourseIds, ['course-tyt-mat', 'course-react-ts']);
+
+  const profileDoc = buildUserProfileDocData('uid-1', updatedSeed, '2026-12-02T12:00:00.000Z', true);
+  const courseDocs = updatedSeed.courses.map((c) => {
+    const built = buildCourseDocData('uid-1', c, '2026-12-02T12:00:00.000Z', true);
+    const planObj = built.data.plan as Record<string, unknown>;
+    assert.equal(Object.values(planObj).includes(undefined), false);
+    return { id: built.courseId, data: built.data };
+  });
+
+  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
+  assert.equal(parsed.status, 'ok');
+  if (parsed.status === 'ok') {
+    assert.equal(areStatesContentEqual(updatedSeed, parsed.state), true);
+    assert.equal(parsed.state.courses[0].plan.goalMode, 'days');
+    assert.equal(parsed.state.courses[0].plan.targetDays, 14);
+    assert.equal(parsed.state.courses[1].plan.goalMode, 'date');
+    assert.equal(parsed.state.courses[1].plan.targetEndDate, '2026-12-20');
+  }
+});
+
 

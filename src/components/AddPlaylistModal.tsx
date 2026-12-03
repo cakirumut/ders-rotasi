@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Calendar,
   CheckCircle2,
   Loader2,
   Plus,
   RefreshCw,
+  Sparkles,
   X,
 } from 'lucide-react';
-import type { CoursePlaylist, StudyPlanSettings, VideoItem } from '../types/study';
+import type { CoursePlaylist, StudyGoalMode, StudyPlanSettings, VideoItem } from '../types/study';
 import { auth } from '../firebase';
 import type { GoogleAccountProfile } from '../utils/googleAuth';
 import {
@@ -20,9 +22,16 @@ import {
 } from '../utils/youtubeApi';
 import {
   DAILY_MINUTES_STEP,
+  DEFAULT_TARGET_DAYS,
   MAX_DAILY_MINUTES,
   MIN_DAILY_MINUTES,
   TURKISH_DAY_SHORT,
+  addDaysIso,
+  computeSchedulePaceSummary,
+  computeSuggestedTargetDays,
+  formatTurkishDate,
+  formatTurkishShortDate,
+  generateStudySchedule,
   getTodayIso,
 } from '../utils/scheduler';
 import { GoogleSignInButton } from './GoogleSignInButton';
@@ -87,6 +96,10 @@ export function AddPlaylistModal({
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [categoryError, setCategoryError] = useState('');
+  const [goalMode, setGoalMode] = useState<StudyGoalMode>('days');
+  const [targetDays, setTargetDays] = useState<number>(DEFAULT_TARGET_DAYS);
+  const [targetDaysManuallyEdited, setTargetDaysManuallyEdited] = useState(false);
+  const [targetEndDate, setTargetEndDate] = useState<string>(() => addDaysIso(getTodayIso(), 14));
   const [dailyMinutes, setDailyMinutes] = useState(60);
   const [playbackSpeed, setPlaybackSpeed] = useState(1.25);
   const [studyDays, setStudyDays] = useState<number[]>([1, 2, 3, 4, 5]);
@@ -98,7 +111,14 @@ export function AddPlaylistModal({
     }
   }, [categories, category]);
 
+  useEffect(() => {
+    if (targetEndDate < startDate) {
+      setTargetEndDate(addDaysIso(startDate, Math.max(1, targetDays - 1)));
+    }
+  }, [startDate, targetEndDate, targetDays]);
+
   const resetAndClose = useCallback(() => {
+    const today = getTodayIso();
     setPlaylistUrl('');
     setFetchError('');
     setFetched(null);
@@ -108,10 +128,14 @@ export function AddPlaylistModal({
     setManageCategoriesOpen(false);
     setNewCategoryInput('');
     setCategoryError('');
+    setGoalMode('days');
+    setTargetDays(DEFAULT_TARGET_DAYS);
+    setTargetDaysManuallyEdited(false);
+    setTargetEndDate(addDaysIso(today, 14));
     setDailyMinutes(60);
     setPlaybackSpeed(1.25);
     setStudyDays([1, 2, 3, 4, 5]);
-    setStartDate(getTodayIso());
+    setStartDate(today);
     onClose();
   }, [onClose]);
 
@@ -173,7 +197,59 @@ export function AddPlaylistModal({
     if (!categoryManuallyEdited) {
       setCategory(detectCourseCategory(data.title, data.channel, categories, sampleTitles));
     }
+    if (!targetDaysManuallyEdited && data.videos.length > 0) {
+      const suggested = computeSuggestedTargetDays(
+        data.videos.map((v) => ({ durationSeconds: v.durationSeconds, completed: false })),
+        { playbackSpeed, bufferMinutesPerVideo: 0 }
+      );
+      setTargetDays(suggested);
+    }
   };
+
+  const livePreview = useMemo(() => {
+    if (!fetched || fetched.videos.length === 0) return null;
+    const today = getTodayIso();
+    const previewCourse: CoursePlaylist = {
+      id: 'preview-course',
+      title: courseTitle.trim() || fetched.title,
+      category,
+      createdAt: today,
+      videos: fetched.videos.map((v, idx) => ({
+        id: `preview-v-${idx}`,
+        youtubeId: v.youtubeId,
+        title: v.title,
+        durationSeconds: v.durationSeconds,
+        watchedSeconds: 0,
+        completed: false,
+        notes: '',
+      })),
+      plan: {
+        dailyMinutes,
+        goalMode,
+        ...(goalMode === 'days' ? { targetDays } : {}),
+        ...(goalMode === 'date' ? { targetEndDate } : {}),
+        studyDays,
+        playbackSpeed,
+        startDate,
+        bufferMinutesPerVideo: 0,
+      },
+      manualDayOverrides: {},
+    };
+    const schedule = generateStudySchedule(previewCourse, today);
+    const pace = computeSchedulePaceSummary(previewCourse, schedule);
+    return { schedule, pace };
+  }, [
+    fetched,
+    courseTitle,
+    category,
+    dailyMinutes,
+    goalMode,
+    targetDays,
+    targetEndDate,
+    studyDays,
+    playbackSpeed,
+    startDate,
+  ]);
 
   const fetchByListId = async (listId: string, rawInputUrl: string, explicitToken?: string | null) => {
     setFetchError('');
@@ -290,8 +366,15 @@ export function AddPlaylistModal({
       return;
     }
 
+    const resolvedAvgDaily = livePreview
+      ? Math.max(15, Math.min(600, livePreview.pace.avgMinutesPerDay || dailyMinutes))
+      : dailyMinutes;
+
     const plan: StudyPlanSettings = {
-      dailyMinutes,
+      dailyMinutes: goalMode === 'minutes' ? dailyMinutes : resolvedAvgDaily,
+      goalMode,
+      ...(goalMode === 'days' ? { targetDays } : {}),
+      ...(goalMode === 'date' ? { targetEndDate } : {}),
       studyDays,
       playbackSpeed,
       startDate,
@@ -617,95 +700,300 @@ export function AddPlaylistModal({
             </div>
           )}
 
-          {/* Initial Schedule Preferences */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-4 border-t border-[#E2E6B8] dark:border-[#243766]">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="modal-daily-minutes"
-                  className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-                >
-                  Günlük Çalışma Hedefi
-                </label>
-                <span className="font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]">
-                  {dailyMinutes} dk/gün
+          {/* Initial Schedule Preferences & Finish Goal */}
+          <div className="space-y-5 pt-4 border-t border-[#E2E6B8] dark:border-[#243766]">
+            {/* Goal Mode Switcher */}
+            <div className="space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
+                  Bitirme Hedefi
                 </span>
-              </div>
-              <input
-                id="modal-daily-minutes"
-                type="range"
-                min={MIN_DAILY_MINUTES}
-                max={MAX_DAILY_MINUTES}
-                step={DAILY_MINUTES_STEP}
-                value={dailyMinutes}
-                onChange={(e) => setDailyMinutes(Number(e.target.value))}
-                className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
-                İzleme Hızı
-              </span>
-              <div className="flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1">
-                {SPEED_OPTIONS.map((spd) => (
+                <div
+                  role="group"
+                  aria-label="Bitirme hedefi türü"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1"
+                >
                   <button
-                    key={spd}
                     type="button"
-                    onClick={() => setPlaybackSpeed(spd)}
-                    aria-pressed={playbackSpeed === spd}
-                    className={`flex-1 rounded-md py-1 font-mono text-xs tabular-nums transition-colors ${
-                      playbackSpeed === spd
+                    onClick={() => setGoalMode('days')}
+                    aria-pressed={goalMode === 'days'}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      goalMode === 'days'
                         ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
-                        : 'text-[#3B4C75] dark:text-[#96A9CA]'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
                     }`}
                   >
-                    {spd}x
+                    Gün Sayısı
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setGoalMode('date')}
+                    aria-pressed={goalMode === 'date'}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      goalMode === 'date'
+                        ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                    }`}
+                  >
+                    Hedef Tarih
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGoalMode('minutes')}
+                    aria-pressed={goalMode === 'minutes'}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      goalMode === 'minutes'
+                        ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                    }`}
+                  >
+                    Günlük Süre
+                  </button>
+                </div>
               </div>
+
+              {goalMode === 'days' && (
+                <div className="rounded-lg border border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="modal-target-days"
+                      className="text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB]"
+                    >
+                      Bu listeyi kaç çalışma gününde bitirmek istersiniz?
+                    </label>
+                    <span className="font-mono text-xs font-bold tabular-nums text-[#324E90] dark:text-[#CFD661] shrink-0">
+                      {targetDays} günde bitir
+                    </span>
+                  </div>
+                  <input
+                    id="modal-target-days"
+                    type="range"
+                    min={1}
+                    max={Math.max(30, Math.min(90, activeVideosCount || 60))}
+                    step={1}
+                    value={targetDays}
+                    onChange={(e) => {
+                      setTargetDays(Number(e.target.value));
+                      setTargetDaysManuallyEdited(true);
+                    }}
+                    className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {[7, 14, 21, 30].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            setTargetDays(preset);
+                            setTargetDaysManuallyEdited(true);
+                          }}
+                          className={`rounded-md px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                            targetDays === preset
+                              ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                              : 'border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C]'
+                          }`}
+                        >
+                          {preset} gün
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
+                      Sıra bozulmadan dengeli dağıtılır
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {goalMode === 'date' && (
+                <div className="rounded-lg border border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] p-3.5 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label
+                      htmlFor="modal-target-end-date"
+                      className="text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB]"
+                    >
+                      Hangi tarihe kadar bitirmek istersiniz?
+                    </label>
+                    <input
+                      id="modal-target-end-date"
+                      type="date"
+                      min={startDate}
+                      value={targetEndDate}
+                      onChange={(e) => e.target.value && setTargetEndDate(e.target.value)}
+                      className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-mono text-xs tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { label: '+1 hafta', days: 7 },
+                      { label: '+2 hafta', days: 14 },
+                      { label: '+1 ay', days: 30 },
+                    ].map((opt) => {
+                      const nextDate = addDaysIso(startDate, opt.days);
+                      return (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => setTargetEndDate(nextDate)}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                            targetEndDate === nextDate
+                              ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                              : 'border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {goalMode === 'minutes' && (
+                <div className="rounded-lg border border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="modal-daily-minutes"
+                      className="text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB]"
+                    >
+                      Günlük Çalışma Süresi
+                    </label>
+                    <span className="font-mono text-xs font-bold tabular-nums text-[#324E90] dark:text-[#CFD661]">
+                      {dailyMinutes} dk/gün
+                    </span>
+                  </div>
+                  <input
+                    id="modal-daily-minutes"
+                    type="range"
+                    min={MIN_DAILY_MINUTES}
+                    max={MAX_DAILY_MINUTES}
+                    step={DAILY_MINUTES_STEP}
+                    value={dailyMinutes}
+                    onChange={(e) => setDailyMinutes(Number(e.target.value))}
+                    className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
+                  />
+                </div>
+              )}
             </div>
 
-            <div className="space-y-2">
-              <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
-                Çalışma Günleri
-              </span>
-              <div className="grid grid-cols-7 gap-1">
-                {WEEKDAY_ORDER.map((dayIdx) => {
-                  const active = studyDays.includes(dayIdx);
-                  return (
+            {/* Live Smart Distribution Preview */}
+            {livePreview && (
+              <div
+                data-testid="modal-live-pace-preview"
+                className="rounded-lg border border-[#53A2C7]/45 dark:border-[#53A2C7]/40 bg-[#EFF2C8]/65 dark:bg-[#1A284C]/80 px-4 py-3 space-y-2.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#324E90] dark:text-[#CFD661]" aria-hidden="true" />
+                    <span className="font-mono tabular-nums">{livePreview.pace.paceLabel}</span>
+                  </div>
+                  {livePreview.pace.estimatedFinishDate && (
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-[#3B4C75] dark:text-[#CBD5EB]">
+                      <Calendar className="h-3.5 w-3.5 text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
+                      <span>
+                        Bitiş: {formatTurkishDate(livePreview.pace.estimatedFinishDate)} (
+                        {livePreview.pace.plannedStudyDays} gün)
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Mini balanced load bars for first up to 14 planned days */}
+                {livePreview.schedule.length > 0 && (
+                  <div className="flex items-end gap-1 h-8 pt-0.5" aria-hidden="true">
+                    {livePreview.schedule.slice(0, 14).map((day) => {
+                      const dayMins = Math.max(1, Math.round(day.effectiveTotalSeconds / 60));
+                      const peak = Math.max(1, livePreview.pace.maxMinutesPerDay);
+                      const pct = Math.max(22, Math.min(100, Math.round((dayMins / peak) * 100)));
+                      return (
+                        <div
+                          key={day.date}
+                          className="flex-1 h-full flex items-end"
+                          title={`${formatTurkishShortDate(day.date)}: ${dayMins} dk · ${day.videos.length} video`}
+                        >
+                          <div
+                            className="w-full rounded-t-xs bg-[#324E90]/85 dark:bg-[#53A2C7]"
+                            style={{ height: `${pct}%` }}
+                          />
+                        </div>
+                      );
+                    })}
+                    {livePreview.schedule.length > 14 && (
+                      <span className="text-[10px] font-mono text-[#5A6B91] dark:text-[#96A9CA] pl-1 self-center">
+                        +{livePreview.schedule.length - 14}g
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Playback Speed, Study Days & Start Date */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
+                  İzleme Hızı
+                </span>
+                <div className="flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1">
+                  {SPEED_OPTIONS.map((spd) => (
                     <button
-                      key={dayIdx}
+                      key={spd}
                       type="button"
-                      onClick={() => toggleDay(dayIdx)}
-                      aria-pressed={active}
-                      className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
-                        active
-                          ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
-                          : 'bg-[#EFF2C8] text-[#3B4C75] dark:bg-[#1A284C] dark:text-[#96A9CA]'
+                      onClick={() => setPlaybackSpeed(spd)}
+                      aria-pressed={playbackSpeed === spd}
+                      className={`flex-1 rounded-md py-1 font-mono text-xs tabular-nums transition-colors ${
+                        playbackSpeed === spd
+                          ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                          : 'text-[#3B4C75] dark:text-[#96A9CA]'
                       }`}
                     >
-                      {TURKISH_DAY_SHORT[dayIdx]}
+                      {spd}x
                     </button>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-2">
-              <label
-                htmlFor="modal-start-date"
-                className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-              >
-                Başlangıç Tarihi
-              </label>
-              <input
-                id="modal-start-date"
-                type="date"
-                value={startDate}
-                onChange={(e) => e.target.value && setStartDate(e.target.value)}
-                className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-mono text-xs tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-              />
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
+                  Çalışma Günleri
+                </span>
+                <div className="grid grid-cols-7 gap-1">
+                  {WEEKDAY_ORDER.map((dayIdx) => {
+                    const active = studyDays.includes(dayIdx);
+                    return (
+                      <button
+                        key={dayIdx}
+                        type="button"
+                        onClick={() => toggleDay(dayIdx)}
+                        aria-pressed={active}
+                        className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                          active
+                            ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                            : 'bg-[#EFF2C8] text-[#3B4C75] dark:bg-[#1A284C] dark:text-[#96A9CA]'
+                        }`}
+                      >
+                        {TURKISH_DAY_SHORT[dayIdx]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label
+                  htmlFor="modal-start-date"
+                  className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
+                >
+                  Başlangıç Tarihi
+                </label>
+                <input
+                  id="modal-start-date"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => e.target.value && setStartDate(e.target.value)}
+                  className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-mono text-xs tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
+                />
+              </div>
             </div>
           </div>
         </div>

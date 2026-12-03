@@ -117,7 +117,7 @@
         },
         "plan": {
           "type": "object",
-          "description": "Study schedule settings (dailyMinutes, studyDays, playbackSpeed, startDate, bufferMinutesPerVideo)."
+          "description": "Study schedule settings (dailyMinutes, goalMode, targetDays, targetEndDate, studyDays, playbackSpeed, startDate, bufferMinutesPerVideo)."
         },
         "manualDayOverrides": {
           "type": "object",

@@ -330,6 +330,10 @@ async function startServer() {
     }
   });
 
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API uç noktası bulunamadı.' });
+  });
+
   const httpServer = http.createServer(app);
 
   if (!isProd) {

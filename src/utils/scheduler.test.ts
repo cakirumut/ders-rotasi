@@ -4,9 +4,13 @@ import type { CoursePlaylist } from '../types/study';
 import {
   calculateRequiredDailyMinutes,
   computeCourseMetrics,
+  computeSchedulePaceSummary,
   computeStudyStreak,
+  computeSuggestedTargetDays,
+  countStudyDaysBetween,
   generateStudySchedule,
   getEffectiveVideoSeconds,
+  partitionVideosBalanced,
 } from './scheduler';
 
 function makeSampleCourse(overrides?: Partial<CoursePlaylist>): CoursePlaylist {
@@ -116,4 +120,91 @@ test('calculateRequiredDailyMinutes estimates needed pace for target date', () =
   // Very distant target clamps cleanly to slider minimum (20 min), never below slider range
   const relaxed = calculateRequiredDailyMinutes(course, '2027-06-01', '2026-12-01');
   assert.equal(relaxed, 20);
+});
+
+test('partitionVideosBalanced preserves strict order and minimizes daily load variance', () => {
+  // Variable durations [10m, 10m, 40m, 40m] over 3 days -> [10+10], [40], [40]
+  const groups = partitionVideosBalanced([600, 600, 2400, 2400], 3);
+  assert.deepEqual(groups, [[0, 1], [2], [3]]);
+
+  // When targetDays > video count, distributes 1 video per day without empty gaps
+  const sparse = partitionVideosBalanced([600, 1200, 900], 10);
+  assert.deepEqual(sparse, [[0], [1], [2]]);
+
+  // Single day puts all videos together in order
+  const single = partitionVideosBalanced([600, 1200, 900], 1);
+  assert.deepEqual(single, [[0, 1, 2]]);
+});
+
+test('generateStudySchedule in days mode balances variable video lengths across target study days', () => {
+  const course = makeSampleCourse({
+    videos: [
+      { id: 'a1', title: 'Kısa 1', durationSeconds: 600, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'a2', title: 'Kısa 2', durationSeconds: 600, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'a3', title: 'Kısa 3', durationSeconds: 1200, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'a4', title: 'Uzun 4', durationSeconds: 2400, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'a5', title: 'Uzun 5', durationSeconds: 2400, watchedSeconds: 0, completed: false, notes: '' },
+    ],
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'days',
+      targetDays: 3,
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-04', // Friday -> Mon Dec 7 -> Tue Dec 8
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  const schedule = generateStudySchedule(course, '2026-12-04');
+  assert.equal(schedule.length, 3);
+  assert.deepEqual(
+    schedule.map((d) => d.date),
+    ['2026-12-04', '2026-12-07', '2026-12-08']
+  );
+  // Total = 120m across 3 days -> [10+10+20=40m], [40m], [40m]
+  assert.deepEqual(schedule[0].videos.map((v) => v.id), ['a1', 'a2', 'a3']);
+  assert.deepEqual(schedule[1].videos.map((v) => v.id), ['a4']);
+  assert.deepEqual(schedule[2].videos.map((v) => v.id), ['a5']);
+
+  const pace = computeSchedulePaceSummary(course, schedule);
+  assert.equal(pace.avgMinutesPerDay, 40);
+  assert.equal(pace.minVideosPerDay, 1);
+  assert.equal(pace.maxVideosPerDay, 3);
+  assert.equal(pace.paceLabel, 'Ort. 40 dk/gün · Günde 1–3 video');
+});
+
+test('generateStudySchedule in date mode fits remaining videos within active days up to targetEndDate', () => {
+  // Dec 1 (Tue) .. Dec 8 (Tue) with Mon-Fri = 6 active study days (Tue, Wed, Thu, Fri, Mon, Tue)
+  assert.equal(countStudyDaysBetween('2026-12-01', '2026-12-08', [1, 2, 3, 4, 5]), 6);
+
+  const videos = Array.from({ length: 12 }, (_, idx) => ({
+    id: `v${idx + 1}`,
+    title: `Ders ${idx + 1}`,
+    durationSeconds: 1620, // 27 dk each -> 2 videos/day = 54 dk/day over 6 days
+    watchedSeconds: 0,
+    completed: false,
+    notes: '',
+  }));
+
+  const course = makeSampleCourse({
+    videos,
+    plan: {
+      dailyMinutes: 54,
+      goalMode: 'date',
+      targetEndDate: '2026-12-08',
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-01',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  const schedule = generateStudySchedule(course, '2026-12-01');
+  assert.equal(schedule.length, 6);
+  assert.equal(schedule[schedule.length - 1].date, '2026-12-08');
+  assert.equal(computeSchedulePaceSummary(course, schedule).paceLabel, 'Ort. 54 dk/gün · Günde 2 video');
+
+  const suggested = computeSuggestedTargetDays(videos, course.plan);
+  assert.ok(suggested >= 3 && suggested <= 12);
 });

@@ -84,6 +84,9 @@ service cloud.firestore {
         ])
         && plan.keys().hasOnly([
           'dailyMinutes',
+          'goalMode',
+          'targetDays',
+          'targetEndDate',
           'studyDays',
           'playbackSpeed',
           'startDate',
@@ -93,6 +96,9 @@ service cloud.firestore {
         && plan.dailyMinutes is int
         && plan.dailyMinutes >= 15
         && plan.dailyMinutes <= 600
+        && (!('goalMode' in plan) || (plan.goalMode is string && plan.goalMode.size() <= 16 && plan.goalMode in ['days', 'date', 'minutes']))
+        && (!('targetDays' in plan) || (plan.targetDays is int && plan.targetDays >= 1 && plan.targetDays <= 365))
+        && (!('targetEndDate' in plan) || (plan.targetEndDate is string && plan.targetEndDate.size() == 10 && plan.targetEndDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && plan.studyDays is list
         && plan.studyDays.size() >= 1
         && plan.studyDays.size() <= 7

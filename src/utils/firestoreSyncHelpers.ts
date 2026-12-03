@@ -175,6 +175,18 @@ export function buildCourseDocData(
     videos,
     plan: {
       dailyMinutes: Math.max(15, Math.min(600, Math.round(course.plan?.dailyMinutes || 60))),
+      ...(course.plan?.goalMode === 'days' ||
+      course.plan?.goalMode === 'date' ||
+      course.plan?.goalMode === 'minutes'
+        ? { goalMode: course.plan.goalMode }
+        : {}),
+      ...(typeof course.plan?.targetDays === 'number' && Number.isFinite(course.plan.targetDays)
+        ? { targetDays: Math.max(1, Math.min(365, Math.round(course.plan.targetDays))) }
+        : {}),
+      ...(typeof course.plan?.targetEndDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(course.plan.targetEndDate)
+        ? { targetEndDate: course.plan.targetEndDate }
+        : {}),
       studyDays: studyDays.length > 0 ? studyDays : [1, 2, 3, 4, 5],
       playbackSpeed:
         typeof course.plan?.playbackSpeed === 'number' &&
@@ -279,6 +291,9 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
     })),
     plan: {
       dailyMinutes: course.plan.dailyMinutes,
+      goalMode: course.plan.goalMode ?? 'minutes',
+      targetDays: course.plan.targetDays ?? null,
+      targetEndDate: course.plan.targetEndDate ?? null,
       studyDays: [...course.plan.studyDays].sort(),
       playbackSpeed: course.plan.playbackSpeed,
       startDate: course.plan.startDate,

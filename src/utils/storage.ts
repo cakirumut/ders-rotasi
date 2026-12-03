@@ -106,6 +106,15 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
         typeof rawPlan.dailyMinutes === 'number' && Number.isFinite(rawPlan.dailyMinutes)
           ? Math.max(15, Math.min(600, Math.round(rawPlan.dailyMinutes)))
           : 60,
+      ...(rawPlan.goalMode === 'days' || rawPlan.goalMode === 'date' || rawPlan.goalMode === 'minutes'
+        ? { goalMode: rawPlan.goalMode }
+        : {}),
+      ...(typeof rawPlan.targetDays === 'number' && Number.isFinite(rawPlan.targetDays)
+        ? { targetDays: Math.max(1, Math.min(365, Math.round(rawPlan.targetDays))) }
+        : {}),
+      ...(typeof rawPlan.targetEndDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawPlan.targetEndDate)
+        ? { targetEndDate: rawPlan.targetEndDate }
+        : {}),
       studyDays: studyDays.length > 0 ? Array.from(new Set(studyDays)).sort() : [1, 2, 3, 4, 5],
       playbackSpeed:
         typeof rawPlan.playbackSpeed === 'number' &&

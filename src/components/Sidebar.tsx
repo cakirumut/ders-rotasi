@@ -1,9 +1,9 @@
 import React, { memo } from 'react';
 import {
   CalendarDays,
-  Headphones,
   LayoutDashboard,
   ListVideo,
+  MonitorPlay,
   Moon,
   Plus,
   Sun,
@@ -32,7 +32,7 @@ const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ cl
   { id: 'home', label: 'Anasayfa', icon: LayoutDashboard },
   { id: 'schedule', label: 'Çalışma Çizelgesi', icon: CalendarDays },
   { id: 'videos', label: 'Video Listesi', icon: ListVideo },
-  { id: 'studio', label: 'Odak Stüdyosu', icon: Headphones },
+  { id: 'studio', label: 'Çalışma Ortamı', icon: MonitorPlay },
 ];
 
 function getCoursePercent(course: CoursePlaylist): number {
