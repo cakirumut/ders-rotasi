@@ -19,6 +19,7 @@ interface SidebarProps {
   activeView: ActiveView;
   theme: 'light' | 'dark';
   mobileOpen: boolean;
+  desktopOpen: boolean;
   onCloseMobile: () => void;
   onSelectView: (view: ActiveView) => void;
   onSelectCourse: (courseId: string) => void;
@@ -52,6 +53,7 @@ export const Sidebar = memo(function Sidebar({
   activeView,
   theme,
   mobileOpen,
+  desktopOpen,
   onCloseMobile,
   onSelectView,
   onSelectCourse,
@@ -218,10 +220,12 @@ export const Sidebar = memo(function Sidebar({
 
   return (
     <>
-      {/* Desktop persistent sidebar */}
-      <aside className="hidden lg:block w-[264px] shrink-0 h-screen sticky top-0">
-        {sidebarContent}
-      </aside>
+      {/* Desktop collapsible sidebar */}
+      {desktopOpen && (
+        <aside className="hidden lg:block w-[264px] shrink-0 h-screen sticky top-0">
+          {sidebarContent}
+        </aside>
+      )}
 
       {/* Mobile drawer overlay */}
       {mobileOpen && (

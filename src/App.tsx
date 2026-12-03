@@ -8,6 +8,8 @@ import {
   Menu,
   MonitorPlay,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   RefreshCw,
   Sun,
@@ -91,6 +93,7 @@ export default function App() {
   const [trashModalOpen, setTrashModalOpen] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -1006,6 +1009,7 @@ export default function App() {
         activeView={activeView}
         theme={state.theme}
         mobileOpen={mobileMenuOpen}
+        desktopOpen={desktopSidebarOpen}
         onCloseMobile={handleCloseMobile}
         onSelectView={setActiveView}
         onSelectCourse={handleSelectCourse}
@@ -1026,6 +1030,20 @@ export default function App() {
               className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#3B4C75] hover:bg-[#F4F6D2] dark:text-[#CBD5EB] dark:hover:bg-[#1A284C] transition-colors shrink-0"
             >
               <Menu className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDesktopSidebarOpen((open) => !open)}
+              aria-expanded={desktopSidebarOpen}
+              aria-label={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
+              title={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
+              className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] text-[#3B4C75] hover:bg-[#F4F6D2] hover:text-[#162342] dark:text-[#CBD5EB] dark:hover:bg-[#223361] dark:hover:text-[#FBFDD8] transition-colors shrink-0"
+            >
+              {desktopSidebarOpen ? (
+                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
+              )}
             </button>
             <nav aria-label="Konum" className="flex items-center gap-2 text-sm min-w-0">
               <span className="font-semibold sm:font-medium text-[#162342] sm:text-[#5A6B91] dark:text-[#FBFDD8] sm:dark:text-[#96A9CA] whitespace-nowrap shrink-0">
@@ -1063,7 +1081,11 @@ export default function App() {
         </header>
 
         {/* Main Workspace Viewport */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16">
+        <main
+          className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16 transition-[max-width] ${
+            desktopSidebarOpen ? 'max-w-6xl' : 'max-w-7xl'
+          }`}
+        >
 
           {/* Visible Turkish Alerts: Offline or Cloud Errors */}
           {!isOnline && (
