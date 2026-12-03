@@ -1,5 +1,20 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CloudOff, Loader2, Menu, Plus, RefreshCw, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarDays,
+  CloudOff,
+  Headphones,
+  Loader2,
+  LogOut,
+  Menu,
+  Moon,
+  Play,
+  Plus,
+  RefreshCw,
+  Sun,
+  X,
+} from 'lucide-react';
 import type { ActiveView, CoursePlaylist, StudyAppState, StudyPlanSettings } from './types/study';
 import { testFirestoreConnection } from './firebase';
 import { createEmptySafeState } from './utils/storage';
@@ -91,6 +106,7 @@ export default function App() {
   // Firebase Google Auth state
   const [authInitialized, setAuthInitialized] = useState(false);
   const [googleUser, setGoogleUser] = useState<GoogleAccountProfile | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
   const [youtubeAccessToken, setYouTubeAccessToken] = useState<string | null>(null);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [youtubeAuthLoading, setYouTubeAuthLoading] = useState(false);
@@ -203,6 +219,7 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = initGoogleAuth(
       (profile, tokens) => {
+        setDemoMode(false);
         setGoogleUser(profile);
         setYouTubeAccessToken(tokens.youtubeAccessToken);
         setAuthInitialized(true);
@@ -382,29 +399,6 @@ export default function App() {
     [activeCourse, schedule]
   );
 
-  const profileStats = useMemo(() => {
-    let totalVideos = 0;
-    let completedVideos = 0;
-    let totalWatchedSeconds = 0;
-    for (const course of activeCourses) {
-      for (const video of course.videos) {
-        totalVideos += 1;
-        if (video.completed) {
-          completedVideos += 1;
-          totalWatchedSeconds += video.durationSeconds;
-        } else {
-          totalWatchedSeconds += Math.min(video.durationSeconds, video.watchedSeconds || 0);
-        }
-      }
-    }
-    return {
-      totalCourses: activeCourses.length,
-      completedVideos,
-      totalVideos,
-      totalWatchedSeconds,
-    };
-  }, [activeCourses]);
-
   const activeCourseId = activeCourse?.id ?? null;
 
   const updateActiveCourse = useCallback(
@@ -433,6 +427,7 @@ export default function App() {
     setGoogleAuthLoading(true);
     try {
       const result = await signInWithGoogle();
+      setDemoMode(false);
       setGoogleUser(result.profile);
       setYouTubeAccessToken(result.youtubeAccessToken);
       setFeedback(`Hoş geldiniz, ${result.profile.displayName}.`);
@@ -708,6 +703,16 @@ export default function App() {
     setFeedback('Ders kategorisi güncellendi.');
   }, []);
 
+  const handleRenameCourse = useCallback((courseId: string, newTitle: string) => {
+    const cleaned = newTitle.trim().slice(0, 120);
+    if (!cleaned) return;
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => (c.id === courseId ? { ...c, title: cleaned } : c)),
+    }));
+    setFeedback('Oynatma listesi adı güncellendi.');
+  }, []);
+
   const handleRequestDeleteCourse = useCallback(
     (courseId: string) => {
       const target = activeCourses.find((c) => c.id === courseId);
@@ -874,6 +879,37 @@ export default function App() {
   const handleSelectCourse = useCallback((id: string) => {
     setState((prev) => ({ ...prev, activeCourseId: id }));
     setActiveVideoId(null);
+    setActiveView((prevView) => (prevView === 'home' ? 'schedule' : prevView));
+  }, []);
+
+  const handleSelectCourseView = useCallback(
+    (id: string, view: 'schedule' | 'videos' | 'studio', videoId?: string) => {
+      setState((prev) => ({ ...prev, activeCourseId: id }));
+      setActiveVideoId(videoId ?? null);
+      setActiveView(view);
+    },
+    []
+  );
+
+  const handleEnterDemoMode = useCallback(() => {
+    setState((prev) => ({
+      ...createSeedState(),
+      theme: prev.theme,
+    }));
+    setActiveView('home');
+    setActiveVideoId(null);
+    setDemoMode(true);
+    setFeedback('Örnek deneme modu açıldı. Değişiklikler buluta kaydedilmez.');
+  }, []);
+
+  const handleExitDemoMode = useCallback(() => {
+    setDemoMode(false);
+    setState((prev) => ({
+      ...createEmptySafeState(),
+      theme: prev.theme,
+    }));
+    setActiveVideoId(null);
+    setActiveView('home');
   }, []);
 
   const handleToggleTheme = useCallback(() => {
@@ -896,35 +932,169 @@ export default function App() {
     );
   }
 
-  // Firebase-only Sign-In Gate (no localStorage guest mode)
-  if (!googleUser) {
+  // Theme-consistent Sign-In Screen (matches main app layout, palette & typography)
+  if (!googleUser && !demoMode) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100 px-4">
-        <section className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-8 shadow-sm text-center space-y-6">
-          <div className="space-y-2">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+        {/* Top Utility Header matching workspace header */}
+        <header className="h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#111827]/95 border-b border-slate-200 dark:border-slate-800 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/favicon.svg"
+              alt="DersRotası"
+              className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs"
+            />
+            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
               DersRotası
-            </h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-              Kişisel video ders takip ve çalışma çizelgesi uygulamanız. Tüm listeleriniz, notlarınız ve ilerlemeniz yalnızca Firebase veritabanında saklanır.
-            </p>
+            </span>
           </div>
 
-          <GoogleSignInButton
-            loading={googleAuthLoading}
-            label="Google ile Giriş Yap"
-            onClick={() => {
-              void handleGoogleSignIn();
-            }}
-            className="w-full"
-          />
+          <div className="flex items-center gap-2">
+            <PWAInstallButton />
+            <button
+              type="button"
+              onClick={handleToggleTheme}
+              aria-label={state.theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            >
+              {state.theme === 'dark' ? (
+                <>
+                  <Sun className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <span className="hidden sm:inline">Açık Tema</span>
+                </>
+              ) : (
+                <>
+                  <Moon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  <span className="hidden sm:inline">Koyu Tema</span>
+                </>
+              )}
+            </button>
+          </div>
+        </header>
 
-          {feedback && (
-            <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-300">
-              {feedback}
-            </p>
-          )}
-        </section>
+        {/* Main 2-Column Editorial Auth Workspace */}
+        <main className="flex-1 flex items-center justify-center px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+          <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            {/* Left: Value Proposition & 3 Key Features */}
+            <section className="lg:col-span-7 space-y-7">
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                  Video Ders Planlayıcı · Bulut Eşitlemeli
+                </p>
+                <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-tight [text-wrap:balance]">
+                  YouTube oynatma listelerini kişisel ders programına dönüştür.
+                </h1>
+                <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+                  Günlük çalışma süreni ve izleme hızını belirle; DersRotası tüm derslerini günlere dağıtsın, ilerlemeni Google hesabınla bulutta güvenle saklasın.
+                </p>
+              </div>
+
+              <ul className="divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
+                <li className="py-4 flex items-start gap-3.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 mt-0.5">
+                    <CalendarDays className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Otomatik Çalışma Çizelgesi
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Seçtiğin çalışma günleri ve günlük dakika bütçene göre videoları dengeli biçimde günlere böler.
+                    </p>
+                  </div>
+                </li>
+                <li className="py-4 flex items-start gap-3.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 mt-0.5">
+                    <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Her Liste İçin Ayrı İstatistikler
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Her oynatma listesi için tamamlanma yüzdesini, kalan süreyi, tahmini bitiş tarihini ve serini takip et.
+                    </p>
+                  </div>
+                </li>
+                <li className="py-4 flex items-start gap-3.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 mt-0.5">
+                    <Headphones className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="space-y-0.5">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Odak Stüdyosu ve Zaman Damgalı Notlar
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Dikkatin dağılmadan video izle, anlık notlar al; tüm verilerin Firebase veritabanında her cihazdan erişilebilir kalsın.
+                    </p>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
+            {/* Right: Sign-In Card */}
+            <section className="lg:col-span-5">
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 sm:p-8 shadow-sm space-y-6">
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/favicon.svg"
+                    alt=""
+                    aria-hidden="true"
+                    className="h-10 w-10 rounded-xl shrink-0 shadow-xs"
+                  />
+                  <div>
+                    <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                      Oturum Açın
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Verileriniz Google hesabınızla bulutta saklanır
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <GoogleSignInButton
+                    loading={googleAuthLoading}
+                    label="Google ile Giriş Yap"
+                    onClick={() => {
+                      void handleGoogleSignIn();
+                    }}
+                    className="w-full"
+                  />
+
+                  <div className="relative flex items-center py-1">
+                    <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+                    <span className="shrink mx-3 text-[11px] font-medium text-slate-400">veya</span>
+                    <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleEnterDemoMode}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-500 dark:hover:text-teal-300 transition-colors"
+                  >
+                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Örnekle Dene</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
+                  Örnek modda veriler kaydedilmez. Kendi oynatma listelerinizi bulutta saklamak için Google hesabınızla giriş yapın.
+                </p>
+
+                {feedback && (
+                  <p role="status" className="text-xs font-medium text-center text-amber-700 dark:text-amber-300">
+                    {feedback}
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>
+        </main>
+
+        <footer className="py-4 px-6 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+          DersRotası · Kişisel Video Ders ve Çalışma Takip Uygulaması
+        </footer>
       </div>
     );
   }
@@ -981,21 +1151,63 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             <PWAInstallButton />
-            <UserProfileMenu
-              googleUser={googleUser}
-              cloudStatus={cloudStatus}
-              cloudLastSyncedAt={cloudLastSyncedAt}
-              cloudError={cloudError}
-              isOnline={isOnline}
-              onGoogleSignOut={handleGoogleSignOut}
-              onSyncNow={handleManualSyncNow}
-              onReloadFromCloud={handleReloadFromCloud}
-            />
+            {googleUser ? (
+              <UserProfileMenu
+                googleUser={googleUser}
+                cloudStatus={cloudStatus}
+                cloudLastSyncedAt={cloudLastSyncedAt}
+                cloudError={cloudError}
+                isOnline={isOnline}
+                onGoogleSignOut={handleGoogleSignOut}
+                onSyncNow={handleManualSyncNow}
+                onReloadFromCloud={handleReloadFromCloud}
+              />
+            ) : (
+              <div className="flex items-center gap-2">
+                <GoogleSignInButton
+                  loading={googleAuthLoading}
+                  label="Google ile Giriş Yap"
+                  onClick={() => {
+                    void handleGoogleSignIn();
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleExitDemoMode}
+                  title="Örnek moddan çık"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Çıkış</span>
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
         {/* Main Workspace Viewport */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16">
+          {/* Demo mode banner */}
+          {!googleUser && demoMode && (
+            <div
+              role="status"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 dark:border-teal-900/60 bg-teal-50/70 dark:bg-teal-950/30 px-4 py-3 text-xs text-teal-950 dark:text-teal-200"
+            >
+              <span>
+                Örnek deneme modundasınız. Bu modda yaptığınız değişiklikler kaydedilmez; kendi programınızı oluşturmak için Google hesabınızla giriş yapın.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleGoogleSignIn();
+                }}
+                className="font-semibold text-teal-800 dark:text-teal-300 hover:underline whitespace-nowrap"
+              >
+                Google ile Giriş Yap
+              </button>
+            </div>
+          )}
+
           {/* Visible Turkish Alerts: Offline or Cloud Errors */}
           {!isOnline && (
             <div
@@ -1039,7 +1251,7 @@ export default function App() {
             </div>
           )}
 
-          {!cloudReady && cloudStatus === 'loading' ? (
+          {googleUser && !cloudReady && cloudStatus === 'loading' ? (
             <div className="flex flex-col items-center justify-center gap-3 py-24 text-slate-500 dark:text-slate-400">
               <Loader2 className="h-6 w-6 animate-spin text-teal-600 dark:text-teal-400" aria-hidden="true" />
               <p className="text-sm font-medium">Firebase verileriniz yükleniyor...</p>
@@ -1050,13 +1262,11 @@ export default function App() {
                 courses={activeCourses}
                 categories={state.categories}
                 activeCourseId={activeCourse?.id ?? null}
-                onSelectCourse={(id) => {
-                  handleSelectCourse(id);
-                  setActiveView('schedule');
-                }}
+                onSelectCourseView={handleSelectCourseView}
                 onOpenAddModal={handleOpenAddModal}
                 onOpenTrash={handleOpenTrash}
                 onDeleteCourse={handleRequestDeleteCourse}
+                onRenameCourse={handleRenameCourse}
                 onUpdateCourseCategory={handleUpdateCourseCategory}
                 onLoadSampleCourses={handleLoadSampleCourses}
                 trashedCount={trashedCourses.length}
