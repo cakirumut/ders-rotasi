@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   Bookmark,
   Check,
+  MonitorPlay,
   Play,
   Plus,
   Search,
@@ -54,15 +55,15 @@ export function VideoListView({
   }, [schedule]);
 
   const filteredVideos = useMemo(() => {
-    const q = searchQuery.trim().toLocaleLowerCase('tr');
+    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
     return course.videos.filter((video) => {
       if (filter === 'pending' && video.completed) return false;
       if (filter === 'completed' && !video.completed) return false;
       if (filter === 'bookmarked' && !video.bookmarked) return false;
       if (!q) return true;
       return (
-        video.title.toLocaleLowerCase('tr').includes(q) ||
-        video.notes.toLocaleLowerCase('tr').includes(q)
+        video.title.toLocaleLowerCase('tr-TR').includes(q) ||
+        video.notes.toLocaleLowerCase('tr-TR').includes(q)
       );
     });
   }, [course.videos, filter, searchQuery]);
@@ -86,22 +87,35 @@ export function VideoListView({
     setShowAddRow(false);
   };
 
-  const { counts, totalDurationSeconds } = useMemo(() => {
+  const isFreeMode = course.plan.goalMode === 'free';
+
+  const { counts, totalDurationSeconds, remainingEffectiveSeconds, resumeVideo } = useMemo(() => {
     let pending = 0;
     let completed = 0;
     let bookmarked = 0;
     let totalDuration = 0;
+    let remEffSec = 0;
+    let inProgressCandidate: typeof course.videos[number] | undefined;
+    let firstPendingCandidate: typeof course.videos[number] | undefined;
+
     for (const v of course.videos) {
       totalDuration += v.durationSeconds;
       if (v.completed) {
         completed += 1;
       } else {
         pending += 1;
+        const left = Math.max(0, v.durationSeconds - Math.min(v.durationSeconds, v.watchedSeconds || 0));
+        remEffSec += getEffectiveVideoSeconds(left, course.plan);
+        if (!firstPendingCandidate) firstPendingCandidate = v;
+        if (!inProgressCandidate && (v.watchedSeconds || 0) > 0) inProgressCandidate = v;
       }
       if (v.bookmarked) {
         bookmarked += 1;
       }
     }
+    const lastWatchedCandidate = course.lastWatchedVideoId
+      ? course.videos.find((v) => v.id === course.lastWatchedVideoId && !v.completed)
+      : undefined;
     return {
       counts: {
         all: course.videos.length,
@@ -110,8 +124,10 @@ export function VideoListView({
         bookmarked,
       },
       totalDurationSeconds: totalDuration,
+      remainingEffectiveSeconds: remEffSec,
+      resumeVideo: lastWatchedCandidate ?? inProgressCandidate ?? firstPendingCandidate,
     };
-  }, [course.videos]);
+  }, [course.videos, course.plan, course.lastWatchedVideoId]);
 
   return (
     <div className="space-y-6">
@@ -122,17 +138,43 @@ export function VideoListView({
           </h1>
           <p className="text-sm text-[#5A6B91] dark:text-[#96A9CA] mt-1 tabular-nums">
             {course.videos.length} video · Toplam {formatDurationTurkish(totalDurationSeconds)}
+            {isFreeMode && (
+              <>
+                {' · '}
+                {counts.completed}/{counts.all} tamamlandı
+                {counts.pending > 0
+                  ? ` · Kalan ${formatDurationTurkish(remainingEffectiveSeconds)} (${course.plan.playbackSpeed}x)`
+                  : ' · Serbest çalışma'}
+              </>
+            )}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowAddRow((v) => !v)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3.5 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap shrink-0"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>Video Ekle</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isFreeMode && resumeVideo && (
+            <button
+              type="button"
+              onClick={() => onOpenInStudio(resumeVideo.id)}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {(resumeVideo.watchedSeconds || 0) > 0 ? 'Kaldığın Yerden Devam Et' : 'Çalışmaya Başla'}
+              </span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowAddRow((v) => !v);
+              setAddError('');
+            }}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3.5 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Video Ekle</span>
+          </button>
+        </div>
       </div>
 
       {/* Inline Add Video Form */}
@@ -150,7 +192,10 @@ export function VideoListView({
                 id="new-video-title"
                 type="text"
                 value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
+                onChange={(e) => {
+                  setNewTitle(e.target.value);
+                  if (addError) setAddError('');
+                }}
                 placeholder="Örn: 11. Permütasyon ve Kombinasyon"
                 className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-2 text-sm text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
               />
@@ -163,7 +208,10 @@ export function VideoListView({
                 id="new-video-duration"
                 type="text"
                 value={newDuration}
-                onChange={(e) => setNewDuration(e.target.value)}
+                onChange={(e) => {
+                  setNewDuration(e.target.value);
+                  if (addError) setAddError('');
+                }}
                 placeholder="24:15"
                 className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-2 font-mono text-sm tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
               />
@@ -257,7 +305,9 @@ export function VideoListView({
                   <th className="py-3 px-3 text-right whitespace-nowrap hidden sm:table-cell">
                     {course.plan.playbackSpeed}x Süre
                   </th>
-                  <th className="py-3 px-3 whitespace-nowrap hidden md:table-cell">Planlanan Gün</th>
+                  {!isFreeMode && (
+                    <th className="py-3 px-3 whitespace-nowrap hidden md:table-cell">Planlanan Gün</th>
+                  )}
                   <th className="py-3 pl-3 pr-4 text-right whitespace-nowrap">İşlemler</th>
                 </tr>
               </thead>
@@ -331,9 +381,11 @@ export function VideoListView({
                         {formatDurationTurkish(effSec)}
                       </td>
 
-                      <td className="py-3 px-3 align-middle text-xs tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] whitespace-nowrap hidden md:table-cell">
-                        {plannedDate ? formatTurkishShortDate(plannedDate) : '—'}
-                      </td>
+                      {!isFreeMode && (
+                        <td className="py-3 px-3 align-middle text-xs tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] whitespace-nowrap hidden md:table-cell">
+                          {plannedDate ? formatTurkishShortDate(plannedDate) : '—'}
+                        </td>
+                      )}
 
                       <td className="py-3 pl-3 pr-4 align-middle text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">

@@ -47,8 +47,13 @@ interface YouTubeSyncPlayerProps {
   title: string;
   initialStartSeconds: number;
   playbackSpeed: number;
-  onLiveTime: (currentSeconds: number, durationSeconds: number, status: PlayerSyncStatus) => void;
-  onVideoEnded: (durationSeconds: number) => void;
+  onLiveTime: (
+    currentSeconds: number,
+    durationSeconds: number,
+    status: PlayerSyncStatus,
+    ytVideoId?: string
+  ) => void;
+  onVideoEnded: (durationSeconds: number, ytVideoId?: string) => void;
 }
 
 let ytApiPromise: Promise<void> | null = null;
@@ -72,18 +77,22 @@ function loadYouTubeIframeApi(): Promise<void> {
     const existingScript = document.querySelector<HTMLScriptElement>(
       'script[src="https://www.youtube.com/iframe_api"]'
     );
-    if (!existingScript) {
-      const script = document.createElement('script');
-      script.src = 'https://www.youtube.com/iframe_api';
-      script.async = true;
-      script.onerror = () => {
-        ytApiPromise = null;
-        window.onYouTubeIframeAPIReady = previousCallback;
-        script.remove();
-        reject(new Error('YouTube oynatıcı yüklenemedi.'));
-      };
-      document.head.appendChild(script);
+    if (existingScript) {
+      if (window.YT && typeof window.YT.Player === 'function') {
+        resolve();
+      }
+      return;
     }
+    const script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.async = true;
+    script.onerror = () => {
+      ytApiPromise = null;
+      window.onYouTubeIframeAPIReady = previousCallback;
+      script.remove();
+      reject(new Error('YouTube oynatıcı yüklenemedi.'));
+    };
+    document.head.appendChild(script);
   });
 
   return ytApiPromise;
@@ -162,8 +171,10 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
       if (!isValidYouTubeVideoId(videoId)) return;
 
       let cancelled = false;
+      let pendingInitialSeek =
+        initialStartRef.current >= 1 ? Math.floor(initialStartRef.current) : 0;
       setEmbedError(null);
-      onLiveTimeRef.current(initialStartRef.current, 0, 'loading');
+      onLiveTimeRef.current(initialStartRef.current, 0, 'loading', videoId);
 
       const stopPolling = () => {
         if (pollTimerRef.current !== null) {
@@ -176,12 +187,20 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
         stopPolling();
         pollTimerRef.current = window.setInterval(() => {
           const p = playerRef.current;
-          if (!p) return;
+          if (!p || cancelled) return;
           try {
             const current = p.getCurrentTime();
             const duration = p.getDuration();
+            if (pendingInitialSeek >= 2 && (!Number.isFinite(current) || current < 1)) {
+              return;
+            }
             if (Number.isFinite(current)) {
-              onLiveTimeRef.current(current, Number.isFinite(duration) ? duration : 0, 'playing');
+              onLiveTimeRef.current(
+                current,
+                Number.isFinite(duration) ? duration : 0,
+                'playing',
+                videoId
+              );
             }
           } catch {
             // ignore transient state errors
@@ -201,7 +220,8 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
           containerRef.current.appendChild(mountNode);
 
           const startAt =
-            initialStartRef.current > 3 ? Math.floor(initialStartRef.current) : undefined;
+            initialStartRef.current >= 1 ? Math.floor(initialStartRef.current) : undefined;
+          pendingInitialSeek = startAt ?? 0;
 
           const player = new window.YT.Player(mountNode, {
             // Standard youtube.com host preserves signed-in YouTube / Katıl membership session cookies
@@ -226,10 +246,11 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                   onLiveTimeRef.current(
                     Number.isFinite(cur) && cur > 0 ? cur : initialStartRef.current,
                     Number.isFinite(dur) ? dur : 0,
-                    'ready'
+                    'ready',
+                    videoId
                   );
                 } catch {
-                  onLiveTimeRef.current(initialStartRef.current, 0, 'ready');
+                  onLiveTimeRef.current(initialStartRef.current, 0, 'ready', videoId);
                 }
               },
               onStateChange: (event: { data: number; target: YTPlayerInstance }) => {
@@ -246,29 +267,62 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                 }
 
                 if (state === PS.PLAYING) {
-                  onLiveTimeRef.current(
-                    Number.isFinite(cur) ? cur : 0,
-                    Number.isFinite(dur) ? dur : 0,
-                    'playing'
-                  );
+                  if (pendingInitialSeek >= 2 && (!Number.isFinite(cur) || cur < pendingInitialSeek - 3)) {
+                    const resumeTarget = pendingInitialSeek;
+                    pendingInitialSeek = 0;
+                    try {
+                      event.target.seekTo(resumeTarget, true);
+                    } catch {
+                      // ignore
+                    }
+                    onLiveTimeRef.current(
+                      resumeTarget,
+                      Number.isFinite(dur) ? dur : 0,
+                      'playing',
+                      videoId
+                    );
+                  } else {
+                    pendingInitialSeek = 0;
+                    onLiveTimeRef.current(
+                      Number.isFinite(cur) ? cur : 0,
+                      Number.isFinite(dur) ? dur : 0,
+                      'playing',
+                      videoId
+                    );
+                  }
                   startPolling();
                 } else if (state === PS.PAUSED) {
                   stopPolling();
+                  const safePausedCur =
+                    pendingInitialSeek >= 2 && (!Number.isFinite(cur) || cur < 1)
+                      ? pendingInitialSeek
+                      : Number.isFinite(cur)
+                        ? cur
+                        : 0;
                   onLiveTimeRef.current(
-                    Number.isFinite(cur) ? cur : 0,
+                    safePausedCur,
                     Number.isFinite(dur) ? dur : 0,
-                    'paused'
+                    'paused',
+                    videoId
                   );
                 } else if (state === PS.ENDED) {
+                  pendingInitialSeek = 0;
                   stopPolling();
                   const finalDur = Number.isFinite(dur) && dur > 0 ? dur : cur;
-                  onLiveTimeRef.current(finalDur, finalDur, 'ended');
-                  onVideoEndedRef.current(finalDur);
+                  onLiveTimeRef.current(finalDur, finalDur, 'ended', videoId);
+                  onVideoEndedRef.current(finalDur, videoId);
                 } else if (state === PS.BUFFERING) {
+                  const safeBufCur =
+                    pendingInitialSeek >= 2 && (!Number.isFinite(cur) || cur < 1)
+                      ? pendingInitialSeek
+                      : Number.isFinite(cur)
+                        ? cur
+                        : 0;
                   onLiveTimeRef.current(
-                    Number.isFinite(cur) ? cur : 0,
+                    safeBufCur,
                     Number.isFinite(dur) ? dur : 0,
-                    'playing'
+                    'playing',
+                    videoId
                   );
                 }
               },
@@ -285,7 +339,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                     'Video oynatıcıda açılamadı. Üyelik (Katıl) videosuysa bu tarayıcıda YouTube hesabınızın açık olduğundan emin olun.'
                   );
                 }
-                onLiveTimeRef.current(initialStartRef.current, 0, 'error');
+                onLiveTimeRef.current(initialStartRef.current, 0, 'error', videoId);
               },
             },
           });
@@ -295,7 +349,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
         .catch(() => {
           if (!cancelled) {
             setEmbedError('YouTube oynatıcısı yüklenemedi.');
-            onLiveTimeRef.current(initialStartRef.current, 0, 'error');
+            onLiveTimeRef.current(initialStartRef.current, 0, 'error', videoId);
           }
         });
 
@@ -303,15 +357,6 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
         cancelled = true;
         stopPolling();
         if (playerRef.current) {
-          try {
-            const cur = playerRef.current.getCurrentTime();
-            const dur = playerRef.current.getDuration();
-            if (Number.isFinite(cur) && cur > 0) {
-              onLiveTimeRef.current(cur, Number.isFinite(dur) ? dur : 0, 'paused');
-            }
-          } catch {
-            // ignore
-          }
           try {
             playerRef.current.destroy();
           } catch {

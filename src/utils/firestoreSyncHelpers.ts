@@ -154,7 +154,7 @@ export function buildCourseDocData(
         new Set(
           course.plan.studyDays.filter((d) => typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6)
         )
-      ).sort()
+      ).sort((a, b) => a - b)
     : [1, 2, 3, 4, 5];
 
   const manualDayOverrides: Record<string, string> = {};
@@ -177,7 +177,8 @@ export function buildCourseDocData(
       dailyMinutes: Math.max(15, Math.min(600, Math.round(course.plan?.dailyMinutes || 60))),
       ...(course.plan?.goalMode === 'days' ||
       course.plan?.goalMode === 'date' ||
-      course.plan?.goalMode === 'minutes'
+      course.plan?.goalMode === 'minutes' ||
+      course.plan?.goalMode === 'free'
         ? { goalMode: course.plan.goalMode }
         : {}),
       ...(typeof course.plan?.targetDays === 'number' && Number.isFinite(course.plan.targetDays)
@@ -218,6 +219,19 @@ export function buildCourseDocData(
   } else if (!isCreate) {
     // Explicitly clear deletedAt in Firestore when restoring a trashed playlist
     mutableFields.deletedAt = null;
+  }
+
+  const sanitizedLastWatched =
+    typeof course.lastWatchedVideoId === 'string' && course.lastWatchedVideoId.trim()
+      ? sanitizeCourseId(course.lastWatchedVideoId, 'vid')
+      : null;
+  const hasValidLastWatched = Boolean(
+    sanitizedLastWatched && videos.some((v) => v.id === sanitizedLastWatched)
+  );
+  if (hasValidLastWatched && sanitizedLastWatched) {
+    mutableFields.lastWatchedVideoId = sanitizedLastWatched;
+  } else if (!isCreate) {
+    mutableFields.lastWatchedVideoId = null;
   }
 
   const data = isCreate
@@ -275,6 +289,7 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
     sourceUrl: course.sourceUrl?.trim() || null,
     category: course.category,
     createdAt: course.createdAt,
+    lastWatchedVideoId: course.lastWatchedVideoId ?? null,
     deletedAt: course.deletedAt ?? null,
     videos: course.videos.map((v) => ({
       id: v.id,
@@ -294,7 +309,7 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
       goalMode: course.plan.goalMode ?? 'minutes',
       targetDays: course.plan.targetDays ?? null,
       targetEndDate: course.plan.targetEndDate ?? null,
-      studyDays: [...course.plan.studyDays].sort(),
+      studyDays: [...course.plan.studyDays].sort((a, b) => a - b),
       playbackSpeed: course.plan.playbackSpeed,
       startDate: course.plan.startDate,
       bufferMinutesPerVideo: course.plan.bufferMinutesPerVideo,

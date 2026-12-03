@@ -4,8 +4,8 @@ import {
   CalendarDays,
   Check,
   FolderOpen,
-  Headphones,
   ListVideo,
+  MonitorPlay,
   Pencil,
   Play,
   Plus,
@@ -107,7 +107,10 @@ export function HomeDashboardView({
       const schedule = generateStudySchedule(course);
       const metrics = computeCourseMetrics(course, schedule);
       const paceSummary = computeSchedulePaceSummary(course, schedule);
-      const nextVideo = course.videos.find((v) => !v.completed);
+      const lastWatched = course.lastWatchedVideoId
+        ? course.videos.find((v) => v.id === course.lastWatchedVideoId && !v.completed)
+        : undefined;
+      const nextVideo = lastWatched ?? course.videos.find((v) => !v.completed);
       return {
         course,
         schedule,
@@ -313,6 +316,7 @@ export function HomeDashboardView({
             {filteredAndSortedCourses.map(({ course, schedule, metrics, paceSummary, nextVideoId, nextVideoTitle }) => {
               const isEditing = editingCourseId === course.id;
               const isActive = course.id === activeCourseId;
+              const isFreeMode = course.plan.goalMode === 'free';
               const chartDays = schedule.slice(0, 7);
               const dailyBudgetMins = Math.max(
                 15,
@@ -352,6 +356,14 @@ export function HomeDashboardView({
                           <span className="tabular-nums">
                             {formatDurationTurkish(metrics.totalSeconds)}
                           </span>
+                          {isFreeMode && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-medium text-[#324E90] dark:text-[#53A2C7]">
+                                Serbest çalışma
+                              </span>
+                            </>
+                          )}
                         </div>
 
                         {/* Title or Inline Rename Input */}
@@ -462,19 +474,25 @@ export function HomeDashboardView({
 
                       <div className="p-3.5 space-y-1">
                         <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
-                          Tahmini Bitiş
+                          {isFreeMode ? 'Çalışma Modu' : 'Tahmini Bitiş'}
                         </span>
                         <div className="font-display text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8] truncate">
                           {metrics.remainingVideos === 0
                             ? 'Tamamlandı'
-                            : metrics.estimatedFinishDate
-                              ? formatTurkishDate(metrics.estimatedFinishDate)
-                              : '—'}
+                            : isFreeMode
+                              ? 'Serbest Çalışma'
+                              : metrics.estimatedFinishDate
+                                ? formatTurkishDate(metrics.estimatedFinishDate)
+                                : '—'}
                         </div>
                         <span className="block text-[11px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums truncate">
                           {metrics.remainingVideos === 0
-                            ? `${metrics.totalStudyDays} çalışma günü`
-                            : `${paceSummary.paceLabel} · ${paceSummary.plannedStudyDays} gün`}
+                            ? isFreeMode
+                              ? `${metrics.totalVideos} video tamamlandı`
+                              : `${metrics.totalStudyDays} çalışma günü`
+                            : isFreeMode
+                              ? 'Takvim ve bitiş hedefi yok'
+                              : `${paceSummary.paceLabel} · ${paceSummary.plannedStudyDays} gün`}
                         </span>
                       </div>
 
@@ -492,7 +510,7 @@ export function HomeDashboardView({
                     </div>
 
                     {/* Compact 7-Day Workload Distribution + Next Video / Overdue Status */}
-                    {chartDays.length > 0 && (
+                    {!isFreeMode && chartDays.length > 0 && (
                       <div className="pt-1 space-y-2">
                         <div className="flex items-center justify-between text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
                           <span>İlk {chartDays.length} gün yoğunluğu</span>
@@ -577,14 +595,16 @@ export function HomeDashboardView({
                   {/* Card Action Footer */}
                   <div className="px-5 py-3.5 border-t border-[#E2E6B8] dark:border-[#243766] flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourseView(course.id, 'schedule')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] px-3 py-1.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
-                      >
-                        <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Çizelge</span>
-                      </button>
+                      {!isFreeMode && (
+                        <button
+                          type="button"
+                          onClick={() => onSelectCourseView(course.id, 'schedule')}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] px-3 py-1.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
+                        >
+                          <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Çizelge</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onSelectCourseView(course.id, 'videos')}
@@ -600,7 +620,7 @@ export function HomeDashboardView({
                       onClick={() =>
                         onSelectCourseView(
                           course.id,
-                          nextVideoId ? 'studio' : 'schedule',
+                          nextVideoId ? 'studio' : isFreeMode ? 'videos' : 'schedule',
                           nextVideoId
                         )
                       }
@@ -608,8 +628,13 @@ export function HomeDashboardView({
                     >
                       {nextVideoId ? (
                         <>
-                          <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+                          <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>Çalışmaya Devam Et</span>
+                        </>
+                      ) : isFreeMode ? (
+                        <>
+                          <ListVideo className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Listeyi İncele</span>
                         </>
                       ) : (
                         <>

@@ -55,5 +55,33 @@ test('applyWatchedSecondsUpdate auto-completes near end and increments dailyLog.
   assert.equal(updatedVideo.completed, true);
   assert.equal(updatedVideo.completedAt, '2026-12-02');
   assert.equal(updatedVideo.watchedSeconds, 1980);
+  assert.equal(next.courses[0].lastWatchedVideoId, pendingVideo.id);
   assert.equal(next.dailyLog['2026-12-02'].completedVideos, prevCompletedToday + 1);
 });
+
+test('applyWatchedSecondsUpdate records lastWatchedVideoId on progress advance and preserves reference on repeat', () => {
+  const state = createSeedState('2026-12-02');
+  const pendingVideo = state.courses[0].videos[4]; // tm-5, watchedSeconds: 0
+
+  const next = applyWatchedSecondsUpdate(
+    state,
+    state.courses[0].id,
+    pendingVideo.id,
+    45,
+    '2026-12-02'
+  );
+
+  assert.notEqual(next, state);
+  assert.equal(next.courses[0].lastWatchedVideoId, pendingVideo.id);
+  assert.equal(next.courses[0].videos[4].watchedSeconds, 45);
+
+  const repeated = applyWatchedSecondsUpdate(
+    next,
+    state.courses[0].id,
+    pendingVideo.id,
+    45,
+    '2026-12-02'
+  );
+  assert.equal(repeated, next);
+});
+

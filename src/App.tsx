@@ -20,7 +20,6 @@ import { testFirestoreConnection } from './firebase';
 import { createEmptySafeState } from './utils/storage';
 import { createSeedState } from './data/seedData';
 import {
-  computeCourseMetrics,
   generateStudySchedule,
   getTodayIso,
 } from './utils/scheduler';
@@ -44,6 +43,7 @@ import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
+import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
 import { PWAInstallButton } from './components/PWAInstallButton';
 
 // Code-split secondary views & modals so initial bundle stays minimal and fast
@@ -241,7 +241,11 @@ export default function App() {
         setGoogleUser(null);
         setYouTubeAccessToken(null);
         setState(createEmptySafeState());
+        setActiveView('home');
         setActiveVideoId(null);
+        setAddModalOpen(false);
+        setTrashModalOpen(false);
+        setPendingConfirm(null);
         setCloudReady(false);
         setCloudStatus('idle');
         setCloudLastSyncedAt(null);
@@ -349,15 +353,12 @@ export default function App() {
     [activeCourses, state.activeCourseId]
   );
 
-  const schedule = useMemo(
-    () => (activeCourse ? generateStudySchedule(activeCourse) : []),
-    [activeCourse]
-  );
-
-  const metrics = useMemo(
-    () => (activeCourse ? computeCourseMetrics(activeCourse, schedule) : null),
-    [activeCourse, schedule]
-  );
+  const schedule = useMemo(() => {
+    if (!activeCourse || (activeView !== 'schedule' && activeView !== 'videos')) {
+      return [];
+    }
+    return generateStudySchedule(activeCourse);
+  }, [activeCourse, activeView]);
 
   const activeCourseId = activeCourse?.id ?? null;
 
@@ -542,10 +543,15 @@ export default function App() {
       updateActiveCourse((course) => {
         const nextOverrides = { ...course.manualDayOverrides };
         delete nextOverrides[videoId];
+        const nextVideos = course.videos.filter((v) => v.id !== videoId);
+        const { lastWatchedVideoId, ...restCourse } = course;
         return {
-          ...course,
-          videos: course.videos.filter((v) => v.id !== videoId),
+          ...restCourse,
+          videos: nextVideos,
           manualDayOverrides: nextOverrides,
+          ...(lastWatchedVideoId && lastWatchedVideoId !== videoId
+            ? { lastWatchedVideoId }
+            : {}),
         };
       });
       setActiveVideoId((prev) => (prev === videoId ? null : prev));
@@ -585,6 +591,13 @@ export default function App() {
     [updateActiveCourse]
   );
 
+  const handleUpdatePlaybackSpeed = useCallback(
+    (speed: number) => {
+      handleUpdatePlan({ playbackSpeed: speed });
+    },
+    [handleUpdatePlan]
+  );
+
   const handleMoveVideoToDate = useCallback(
     (videoId: string, newDateIso: string) => {
       updateActiveCourse((course) => ({
@@ -606,25 +619,69 @@ export default function App() {
     setFeedback('Çizelge otomatik olarak yeniden sıralandı.');
   }, [updateActiveCourse]);
 
-  const handleOpenInStudio = useCallback((videoId: string) => {
-    setActiveVideoId(videoId);
-    setActiveView('studio');
-  }, []);
+  const handleSelectVideoInStudio = useCallback(
+    (videoId: string) => {
+      setActiveVideoId(videoId);
+      updateActiveCourse((course) => {
+        if (course.lastWatchedVideoId === videoId) return course;
+        if (!course.videos.some((v) => v.id === videoId)) return course;
+        return { ...course, lastWatchedVideoId: videoId };
+      });
+    },
+    [updateActiveCourse]
+  );
+
+  const handleOpenInStudio = useCallback(
+    (videoId: string) => {
+      setActiveVideoId(videoId);
+      setActiveView('studio');
+      updateActiveCourse((course) => {
+        if (course.lastWatchedVideoId === videoId) return course;
+        if (!course.videos.some((v) => v.id === videoId)) return course;
+        return { ...course, lastWatchedVideoId: videoId };
+      });
+    },
+    [updateActiveCourse]
+  );
 
   const handleCreateCourse = useCallback((course: CoursePlaylist) => {
-    setState((prev) => ({
-      ...prev,
-      courses: [course, ...prev.courses],
-      activeCourseId: course.id,
-    }));
+    if (stateRef.current.courses.length >= 50) {
+      setFeedback('En fazla 50 oynatma listesi saklanabilir. Çöp kutusunu boşaltıp tekrar deneyin.');
+      return;
+    }
+    setState((prev) => {
+      if (prev.courses.length >= 50) return prev;
+      return {
+        ...prev,
+        courses: [course, ...prev.courses],
+        activeCourseId: course.id,
+      };
+    });
+    const isFree = course.plan.goalMode === 'free';
     setActiveVideoId(course.videos[0]?.id ?? null);
-    setActiveView('schedule');
-    setFeedback(`"${course.title}" için çalışma çizelgesi oluşturuldu.`);
+    setActiveView(isFree ? 'videos' : 'schedule');
+    setFeedback(
+      isFree
+        ? `"${course.title}" serbest çalışma listesi olarak eklendi.`
+        : `"${course.title}" için çalışma çizelgesi oluşturuldu.`
+    );
   }, []);
 
   const handleLoadSampleCourses = useCallback(() => {
     const seed = createSeedState();
-    setState(seed);
+    setState((prev) => {
+      const existingIds = new Set(prev.courses.map((c) => c.id));
+      const newSeedCourses = seed.courses.filter((c) => !existingIds.has(c.id));
+      const mergedCategories = Array.from(new Set([...prev.categories, ...seed.categories])).slice(0, 30);
+      const nextCourses = [...newSeedCourses, ...prev.courses].slice(0, 50);
+      const firstActive = nextCourses.find((c) => !c.deletedAt);
+      return {
+        ...prev,
+        courses: nextCourses,
+        activeCourseId: firstActive?.id ?? prev.activeCourseId,
+        categories: mergedCategories,
+      };
+    });
     setFeedback('Örnek ders programları yüklendi.');
   }, []);
 
@@ -816,14 +873,29 @@ export default function App() {
   }, []);
 
   const handleSelectCourse = useCallback((id: string) => {
+    const selected = stateRef.current.courses.find((c) => c.id === id);
+    const isFree = selected?.plan.goalMode === 'free';
     setState((prev) => ({ ...prev, activeCourseId: id }));
     setActiveVideoId(null);
-    setActiveView((prevView) => (prevView === 'home' ? 'schedule' : prevView));
+    setActiveView((prevView) => (prevView === 'home' ? (isFree ? 'videos' : 'schedule') : prevView));
   }, []);
 
   const handleSelectCourseView = useCallback(
     (id: string, view: 'schedule' | 'videos' | 'studio', videoId?: string) => {
-      setState((prev) => ({ ...prev, activeCourseId: id }));
+      setState((prev) => ({
+        ...prev,
+        activeCourseId: id,
+        courses:
+          videoId && view === 'studio'
+            ? prev.courses.map((c) =>
+                c.id === id &&
+                c.lastWatchedVideoId !== videoId &&
+                c.videos.some((v) => v.id === videoId)
+                  ? { ...c, lastWatchedVideoId: videoId }
+                  : c
+              )
+            : prev.courses,
+      }));
       setActiveVideoId(videoId ?? null);
       setActiveView(view);
     },
@@ -1057,9 +1129,11 @@ export default function App() {
                   >
                     /
                   </span>
-                  <span className="hidden sm:inline font-semibold text-[#162342] dark:text-[#FBFDD8] truncate">
-                    {activeCourse.title}
-                  </span>
+                  <HeaderCourseSwitcher
+                    courses={activeCourses}
+                    activeCourse={activeCourse}
+                    onSelectCourse={handleSelectCourse}
+                  />
                 </>
               )}
             </nav>
@@ -1150,7 +1224,7 @@ export default function App() {
                 trashedCount={trashedCourses.length}
               />
             </Suspense>
-          ) : !activeCourse || !metrics ? (
+          ) : !activeCourse ? (
             <section className="rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
               <h1 className="font-display text-2xl font-bold text-[#162342] dark:text-[#FBFDD8]">
                 İlk Çalışma Programınızı Oluşturun
@@ -1190,6 +1264,7 @@ export default function App() {
                   onClearManualOverrides={handleClearManualOverrides}
                   onToggleComplete={handleToggleComplete}
                   onOpenInStudio={handleOpenInStudio}
+                  onOpenVideos={() => setActiveView('videos')}
                 />
               )}
 
@@ -1209,13 +1284,13 @@ export default function App() {
                 <StudioView
                   course={activeCourse}
                   activeVideoId={activeVideoId}
-                  onSelectVideo={setActiveVideoId}
+                  onSelectVideo={handleSelectVideoInStudio}
                   onToggleComplete={handleToggleComplete}
                   onToggleBookmark={handleToggleBookmark}
                   onUpdateWatchedSeconds={handleUpdateWatchedSeconds}
                   onUpdateNotes={handleUpdateNotes}
                   onLogStudyMinutes={handleLogStudyMinutes}
-                  onUpdatePlaybackSpeed={(speed) => handleUpdatePlan({ playbackSpeed: speed })}
+                  onUpdatePlaybackSpeed={handleUpdatePlaybackSpeed}
                 />
               )}
             </Suspense>

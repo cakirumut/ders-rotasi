@@ -237,7 +237,7 @@ export function generateStudySchedule(
   todayIso: string = getTodayIso()
 ): ScheduledDay[] {
   const { videos, plan, manualDayOverrides } = course;
-  if (videos.length === 0) return [];
+  if (videos.length === 0 || (plan.goalMode ?? 'minutes') === 'free') return [];
 
   const buckets = new Map<string, VideoItem[]>();
 
@@ -370,6 +370,19 @@ export function computeSchedulePaceSummary(
   schedule: ScheduledDay[]
 ): SchedulePaceSummary {
   const goalMode = course.plan.goalMode ?? 'minutes';
+  if (goalMode === 'free') {
+    return {
+      goalMode: 'free',
+      avgMinutesPerDay: 0,
+      minMinutesPerDay: 0,
+      maxMinutesPerDay: 0,
+      minVideosPerDay: 0,
+      maxVideosPerDay: 0,
+      plannedStudyDays: 0,
+      estimatedFinishDate: null,
+      paceLabel: 'Serbest çalışma',
+    };
+  }
   const remainingDays = schedule.filter((d) => d.videos.some((v) => !v.completed));
 
   if (remainingDays.length === 0) {

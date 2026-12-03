@@ -135,7 +135,7 @@ function evaluateCourseRule(
     'serverCreatedAt',
     'updatedAt',
   ];
-  const allowedKeys = [...requiredKeys, 'channel', 'sourceUrl'];
+  const allowedKeys = [...requiredKeys, 'channel', 'sourceUrl', 'lastWatchedVideoId', 'deletedAt'];
   const keys = Object.keys(incoming);
 
   if (op === 'create') {
@@ -154,6 +154,8 @@ function evaluateCourseRule(
       'videos',
       'plan',
       'manualDayOverrides',
+      'lastWatchedVideoId',
+      'deletedAt',
       'updatedAt',
     ]);
     for (const key of new Set([...Object.keys(incoming), ...Object.keys(existing)])) {
@@ -183,6 +185,23 @@ function evaluateCourseRule(
     return 'PERMISSION_DENIED';
   }
   if (!Array.isArray(incoming.videos) || incoming.videos.length > 250) return 'PERMISSION_DENIED';
+  if (
+    'lastWatchedVideoId' in incoming &&
+    incoming.lastWatchedVideoId !== null &&
+    (typeof incoming.lastWatchedVideoId !== 'string' ||
+      incoming.lastWatchedVideoId.length < 1 ||
+      incoming.lastWatchedVideoId.length > 80 ||
+      !isValidId(incoming.lastWatchedVideoId))
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'deletedAt' in incoming &&
+    incoming.deletedAt !== null &&
+    (typeof incoming.deletedAt !== 'string' || incoming.deletedAt.length > 40)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
   const plan = incoming.plan as Record<string, unknown> | undefined;
   if (
     !plan ||
@@ -209,7 +228,7 @@ function evaluateCourseRule(
   }
   if (
     'goalMode' in plan &&
-    (typeof plan.goalMode !== 'string' || !['days', 'date', 'minutes'].includes(plan.goalMode))
+    (typeof plan.goalMode !== 'string' || !['days', 'date', 'minutes', 'free'].includes(plan.goalMode))
   ) {
     return 'PERMISSION_DENIED';
   }
@@ -387,6 +406,21 @@ test('Dirty Dozen adversarial payloads all evaluate to PERMISSION_DENIED', () =>
       { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
       {
         ...validCourse,
+        plan: { ...validCourse.plan, goalMode: 'free' },
+        updatedAt: nowMs + 1000,
+      },
+      validCourse
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
+      {
+        ...validCourse,
         plan: { ...validCourse.plan, goalMode: 'hack', targetDays: 999 },
         updatedAt: nowMs + 1000,
       },
@@ -397,4 +431,87 @@ test('Dirty Dozen adversarial payloads all evaluate to PERMISSION_DENIED', () =>
   assert.match(rulesText, /'goalMode'/);
   assert.match(rulesText, /'targetDays'/);
   assert.match(rulesText, /'targetEndDate'/);
+
+  // 14. Soft-delete (deletedAt string) & restore (deletedAt: null) are allowed; oversized/invalid deletedAt is denied
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
+      { ...validCourse, deletedAt: '2026-12-02T14:15:00.000Z', updatedAt: nowMs + 1000 },
+      validCourse
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 2000, userDocExistsAfter: true },
+      { ...validCourse, deletedAt: null, updatedAt: nowMs + 2000 },
+      { ...validCourse, deletedAt: '2026-12-02T14:15:00.000Z' }
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 3000, userDocExistsAfter: true },
+      { ...validCourse, deletedAt: 'x'.repeat(41), updatedAt: nowMs + 3000 },
+      validCourse
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.match(rulesText, /'deletedAt'/);
+
+  // 15. lastWatchedVideoId valid ID & null clear are allowed; invalid characters or oversized ID are denied
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 4000, userDocExistsAfter: true },
+      { ...validCourse, lastWatchedVideoId: 'vid-2', updatedAt: nowMs + 4000 },
+      validCourse
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 5000, userDocExistsAfter: true },
+      { ...validCourse, lastWatchedVideoId: null, updatedAt: nowMs + 5000 },
+      { ...validCourse, lastWatchedVideoId: 'vid-2' }
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 6000, userDocExistsAfter: true },
+      { ...validCourse, lastWatchedVideoId: 'bad$id spaces', updatedAt: nowMs + 6000 },
+      validCourse
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 7000, userDocExistsAfter: true },
+      { ...validCourse, lastWatchedVideoId: 'v'.repeat(81), updatedAt: nowMs + 7000 },
+      validCourse
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.match(rulesText, /'lastWatchedVideoId'/);
 });

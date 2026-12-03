@@ -111,15 +111,33 @@ export function StudioView({
   onLogStudyMinutes,
   onUpdatePlaybackSpeed,
 }: StudioViewProps) {
+  const resolvedVideoId = useMemo(() => {
+    if (activeVideoId && course.videos.some((v) => v.id === activeVideoId)) {
+      return activeVideoId;
+    }
+    if (
+      course.lastWatchedVideoId &&
+      course.videos.some((v) => v.id === course.lastWatchedVideoId)
+    ) {
+      return course.lastWatchedVideoId;
+    }
+    const inProgress = course.videos.find((v) => !v.completed && v.watchedSeconds > 0);
+    if (inProgress) return inProgress.id;
+    const firstPending = course.videos.find((v) => !v.completed);
+    if (firstPending) return firstPending.id;
+    return course.videos[0]?.id ?? null;
+  }, [activeVideoId, course.lastWatchedVideoId, course.videos]);
+
   const activeIndex = Math.max(
     0,
-    course.videos.findIndex((v) => v.id === activeVideoId)
+    course.videos.findIndex((v) => v.id === resolvedVideoId)
   );
   const video = course.videos[activeIndex] ?? course.videos[0] ?? null;
 
   const playerRef = useRef<YouTubeSyncPlayerHandle | null>(null);
   const lastPersistMsRef = useRef<number>(0);
   const isScrubbingRef = useRef<boolean>(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   const [liveSeconds, setLiveSeconds] = useState<number>(() =>
     video ? (video.completed ? video.durationSeconds : video.watchedSeconds) : 0
@@ -132,6 +150,14 @@ export function StudioView({
   const [notesCopied, setNotesCopied] = useState(false);
 
   const prevCompletedRef = useRef<boolean>(Boolean(video?.completed));
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync local liveSeconds when user switches active video or toggles completion externally
   useEffect(() => {
@@ -157,8 +183,14 @@ export function StudioView({
   }, [video?.completed, video?.watchedSeconds, video?.durationSeconds, syncStatus]);
 
   const handleLiveTime = useCallback(
-    (currentSec: number, durationSec: number, status: PlayerSyncStatus) => {
+    (
+      currentSec: number,
+      durationSec: number,
+      status: PlayerSyncStatus,
+      ytVideoId?: string
+    ) => {
       if (!video) return;
+      if (ytVideoId && video.youtubeId && ytVideoId !== video.youtubeId) return;
       setSyncStatus(status);
 
       const resolvedDuration =
@@ -201,8 +233,9 @@ export function StudioView({
   );
 
   const handleVideoEnded = useCallback(
-    (durationSec: number) => {
+    (durationSec: number, ytVideoId?: string) => {
       if (!video) return;
+      if (ytVideoId && video.youtubeId && ytVideoId !== video.youtubeId) return;
       const finalDur = durationSec > 10 ? Math.round(durationSec) : video.durationSeconds;
       setLiveSeconds(finalDur);
       setLiveDuration(finalDur);
@@ -295,14 +328,20 @@ export function StudioView({
     try {
       await navigator.clipboard.writeText(video.notes);
       setNotesCopied(true);
-      window.setTimeout(() => setNotesCopied(false), 2000);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setNotesCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       // ignore clipboard errors in restricted frames
     }
   };
 
   const initialResumeSeconds =
-    !video.completed && video.watchedSeconds > 3 && video.watchedSeconds < video.durationSeconds - 5
+    !video.completed && video.watchedSeconds >= 1 && video.watchedSeconds < video.durationSeconds - 3
       ? video.watchedSeconds
       : 0;
 

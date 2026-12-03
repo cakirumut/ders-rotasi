@@ -20,7 +20,7 @@ export function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
 
   const durationSeconds =
     typeof v.durationSeconds === 'number' && Number.isFinite(v.durationSeconds)
-      ? Math.max(30, Math.min(86400, Math.round(v.durationSeconds)))
+      ? Math.max(1, Math.min(86400, Math.round(v.durationSeconds)))
       : 600;
 
   const watchedSeconds =
@@ -37,7 +37,7 @@ export function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
   const youtubeId = isValidYouTubeVideoId(v.youtubeId) ? v.youtubeId : undefined;
 
   return {
-    id: sanitizeCourseId(v.id, `vid-${Date.now()}-${idx}`),
+    id: sanitizeCourseId(v.id, `vid-${idx}`),
     youtubeId,
     title,
     durationSeconds,
@@ -90,6 +90,15 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
       ? c.deletedAt.slice(0, 40)
       : undefined;
 
+  const rawLastWatchedId =
+    typeof c.lastWatchedVideoId === 'string' && c.lastWatchedVideoId.trim()
+      ? sanitizeCourseId(c.lastWatchedVideoId, 'vid')
+      : undefined;
+  const lastWatchedVideoId =
+    rawLastWatchedId && videos.some((v) => v.id === rawLastWatchedId)
+      ? rawLastWatchedId
+      : undefined;
+
   return {
     id: sanitizeCourseId(c.id, `course-${Date.now()}-${idx}`),
     title,
@@ -106,7 +115,10 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
         typeof rawPlan.dailyMinutes === 'number' && Number.isFinite(rawPlan.dailyMinutes)
           ? Math.max(15, Math.min(600, Math.round(rawPlan.dailyMinutes)))
           : 60,
-      ...(rawPlan.goalMode === 'days' || rawPlan.goalMode === 'date' || rawPlan.goalMode === 'minutes'
+      ...(rawPlan.goalMode === 'days' ||
+      rawPlan.goalMode === 'date' ||
+      rawPlan.goalMode === 'minutes' ||
+      rawPlan.goalMode === 'free'
         ? { goalMode: rawPlan.goalMode }
         : {}),
       ...(typeof rawPlan.targetDays === 'number' && Number.isFinite(rawPlan.targetDays)
@@ -115,10 +127,12 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
       ...(typeof rawPlan.targetEndDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawPlan.targetEndDate)
         ? { targetEndDate: rawPlan.targetEndDate }
         : {}),
-      studyDays: studyDays.length > 0 ? Array.from(new Set(studyDays)).sort() : [1, 2, 3, 4, 5],
+      studyDays: studyDays.length > 0 ? Array.from(new Set(studyDays)).sort((a, b) => a - b) : [1, 2, 3, 4, 5],
       playbackSpeed:
         typeof rawPlan.playbackSpeed === 'number' &&
-        [1, 1.25, 1.5, 1.75, 2].includes(rawPlan.playbackSpeed)
+        Number.isFinite(rawPlan.playbackSpeed) &&
+        rawPlan.playbackSpeed >= 0.5 &&
+        rawPlan.playbackSpeed <= 3
           ? rawPlan.playbackSpeed
           : 1,
       startDate:
@@ -132,6 +146,7 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
           : 0,
     },
     manualDayOverrides,
+    ...(lastWatchedVideoId ? { lastWatchedVideoId } : {}),
     ...(deletedAt ? { deletedAt } : {}),
   };
 }

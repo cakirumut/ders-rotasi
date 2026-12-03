@@ -96,7 +96,7 @@ service cloud.firestore {
         && plan.dailyMinutes is int
         && plan.dailyMinutes >= 15
         && plan.dailyMinutes <= 600
-        && (!('goalMode' in plan) || (plan.goalMode is string && plan.goalMode.size() <= 16 && plan.goalMode in ['days', 'date', 'minutes']))
+        && (!('goalMode' in plan) || (plan.goalMode is string && plan.goalMode.size() <= 16 && plan.goalMode in ['days', 'date', 'minutes', 'free']))
         && (!('targetDays' in plan) || (plan.targetDays is int && plan.targetDays >= 1 && plan.targetDays <= 365))
         && (!('targetEndDate' in plan) || (plan.targetEndDate is string && plan.targetEndDate.size() == 10 && plan.targetEndDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && plan.studyDays is list
@@ -171,6 +171,16 @@ service cloud.firestore {
         && isValidPlan(data.plan)
         && data.manualDayOverrides is map
         && data.manualDayOverrides.size() <= 250
+        && (
+          !('lastWatchedVideoId' in data)
+          || data.lastWatchedVideoId == null
+          || (
+            data.lastWatchedVideoId is string
+            && data.lastWatchedVideoId.size() >= 1
+            && data.lastWatchedVideoId.size() <= 80
+            && isValidId(data.lastWatchedVideoId)
+          )
+        )
         && (!('deletedAt' in data) || data.deletedAt == null || (data.deletedAt is string && data.deletedAt.size() <= 40))
         && data.serverCreatedAt is timestamp
         && data.updatedAt is timestamp;
@@ -267,6 +277,7 @@ service cloud.firestore {
             'videos',
             'plan',
             'manualDayOverrides',
+            'lastWatchedVideoId',
             'deletedAt',
             'serverCreatedAt',
             'updatedAt'
@@ -295,6 +306,7 @@ service cloud.firestore {
               'videos',
               'plan',
               'manualDayOverrides',
+              'lastWatchedVideoId',
               'deletedAt',
               'updatedAt'
             ])

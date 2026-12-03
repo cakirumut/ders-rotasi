@@ -562,4 +562,96 @@ test('goalMode, targetDays, and targetEndDate round-trip cleanly through buildCo
   }
 });
 
+test('short videos (<30s) and custom playbackSpeed values round-trip cleanly without dirty diffs', () => {
+  const seed = createSeedState('2026-12-02');
+  const customState: StudyAppState = {
+    ...seed,
+    courses: seed.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            plan: { ...c.plan, playbackSpeed: 0.75 },
+            videos: c.videos.map((v, vIdx) => (vIdx === 0 ? { ...v, durationSeconds: 15, watchedSeconds: 15 } : v)),
+          }
+        : c
+    ),
+  };
 
+  const profileDoc = buildUserProfileDocData('uid-1', customState, '2026-12-02T12:00:00.000Z', true);
+  const courseDocs = customState.courses.map((c) => {
+    const built = buildCourseDocData('uid-1', c, '2026-12-02T12:00:00.000Z', true);
+    return { id: built.courseId, data: built.data };
+  });
+
+  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
+  assert.equal(parsed.status, 'ok');
+  if (parsed.status === 'ok') {
+    assert.equal(parsed.state.courses[0].videos[0].durationSeconds, 15);
+    assert.equal(parsed.state.courses[0].plan.playbackSpeed, 0.75);
+    assert.equal(areStatesContentEqual(customState, parsed.state), true);
+  }
+});
+
+test('goalMode free round-trips cleanly through buildCourseDocData and parseCloudSnapshot', () => {
+  const seed = createSeedState('2026-12-02');
+  const freeState: StudyAppState = {
+    ...seed,
+    courses: seed.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            plan: {
+              ...c.plan,
+              goalMode: 'free',
+            },
+          }
+        : c
+    ),
+  };
+
+  const profileDoc = buildUserProfileDocData('uid-1', freeState, '2026-12-02T12:00:00.000Z', true);
+  const courseDocs = freeState.courses.map((c) => {
+    const built = buildCourseDocData('uid-1', c, '2026-12-02T12:00:00.000Z', true);
+    return { id: built.courseId, data: built.data };
+  });
+
+  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
+  assert.equal(parsed.status, 'ok');
+  if (parsed.status === 'ok') {
+    assert.equal(parsed.state.courses[0].plan.goalMode, 'free');
+    assert.equal(areStatesContentEqual(freeState, parsed.state), true);
+  }
+});
+
+test('lastWatchedVideoId marks course dirty, round-trips cleanly, and clears to null when removed', () => {
+  const seed = createSeedState('2026-12-02');
+  const targetVideoId = seed.courses[0].videos[4].id;
+  const withLastWatched: StudyAppState = {
+    ...seed,
+    courses: seed.courses.map((c, idx) =>
+      idx === 0 ? { ...c, lastWatchedVideoId: targetVideoId } : c
+    ),
+  };
+
+  // Selecting/watching a video marks only that course dirty without touching profile
+  const diff = computeDirtyChanges(computeSyncFingerprint(seed), withLastWatched);
+  assert.equal(diff.profileDirty, false);
+  assert.deepEqual(diff.dirtyCourseIds, ['course-tyt-mat']);
+
+  const profileDoc = buildUserProfileDocData('uid-1', withLastWatched, '2026-12-02T12:00:00.000Z', true);
+  const courseDocs = withLastWatched.courses.map((c) => {
+    const built = buildCourseDocData('uid-1', c, '2026-12-02T12:00:00.000Z', true);
+    return { id: built.courseId, data: built.data };
+  });
+
+  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
+  assert.equal(parsed.status, 'ok');
+  if (parsed.status === 'ok') {
+    assert.equal(parsed.state.courses[0].lastWatchedVideoId, targetVideoId);
+    assert.equal(areStatesContentEqual(withLastWatched, parsed.state), true);
+  }
+
+  // Clearing lastWatchedVideoId on an update writes null so Firestore removes stale video IDs
+  const clearedUpdate = buildCourseDocData('uid-1', seed.courses[0], '__TS__', false);
+  assert.equal(clearedUpdate.data.lastWatchedVideoId, null);
+});

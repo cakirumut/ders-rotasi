@@ -63,7 +63,9 @@ export function applyWatchedSecondsUpdate(
       };
     });
 
-    return courseChanged ? { ...course, videos: nextVideos } : course;
+    return courseChanged
+      ? { ...course, videos: nextVideos, lastWatchedVideoId: videoId }
+      : course;
   });
 
   if (!changed) return prev;

@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  ListVideo,
   Play,
   RotateCcw,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ interface ScheduleViewProps {
   onClearManualOverrides: () => void;
   onToggleComplete: (videoId: string) => void;
   onOpenInStudio: (videoId: string) => void;
+  onOpenVideos: () => void;
 }
 
 const SPEED_OPTIONS = [1, 1.25, 1.5, 1.75, 2];
@@ -47,6 +49,7 @@ export function ScheduleView({
   onClearManualOverrides,
   onToggleComplete,
   onOpenInStudio,
+  onOpenVideos,
 }: ScheduleViewProps) {
   const [layoutMode, setLayoutMode] = useState<'list' | 'grid'>('list');
 
@@ -127,7 +130,9 @@ export function ScheduleView({
 
   const handleSelectGoalMode = (nextMode: StudyGoalMode) => {
     if (nextMode === currentGoalMode) return;
-    if (nextMode === 'days') {
+    if (nextMode === 'free') {
+      onUpdatePlan({ goalMode: 'free' });
+    } else if (nextMode === 'days') {
       updatePlanWithSyncedPace({
         goalMode: 'days',
         targetDays: currentTargetDays,
@@ -155,9 +160,83 @@ export function ScheduleView({
     }
     const next = exists
       ? course.plan.studyDays.filter((d) => d !== dayIndex)
-      : [...course.plan.studyDays, dayIndex].sort();
+      : [...course.plan.studyDays, dayIndex].sort((a, b) => a - b);
     updatePlanWithSyncedPace({ studyDays: next });
   };
+
+  if (currentGoalMode === 'free') {
+    const completedCount = course.videos.filter((v) => v.completed).length;
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8]">
+            Çalışma Çizelgesi
+          </h1>
+          <p className="text-sm text-[#5A6B91] dark:text-[#96A9CA] mt-1">
+            Bu oynatma listesi şu anda Serbest Çalışma modunda takip ediliyor.
+          </p>
+        </div>
+
+        <section
+          data-testid="schedule-free-mode-panel"
+          className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-6 sm:p-8 space-y-6"
+        >
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <h2 className="font-display text-lg font-bold text-[#162342] dark:text-[#FBFDD8]">
+                Serbest Çalışma Modu Aktif
+              </h2>
+              <p className="text-sm text-[#3B4C75] dark:text-[#CBD5EB] leading-relaxed">
+                Bu derste günlük çalışma takvimi, tahmini bitiş tarihi veya gecikme uyarısı uygulanmaz. İlerlemenizi doğrudan video listesi üzerinden dilediğiniz tempoda takip edebilirsiniz.
+              </p>
+              <p className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+                {completedCount}/{course.videos.length} video tamamlandı · Kalan{' '}
+                {formatDurationTurkish(summary.remainingEffectiveSeconds)} ({course.plan.playbackSpeed}x)
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={onOpenVideos}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+            >
+              <ListVideo className="h-4 w-4" aria-hidden="true" />
+              <span>Video Listesine Git</span>
+            </button>
+          </div>
+
+          <div className="pt-5 border-t border-[#E2E6B8] dark:border-[#243766] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[#5A6B91] dark:text-[#96A9CA]">
+              Bu dersi takvimli çalışma programına dönüştürmek ister misiniz?
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleSelectGoalMode('days')}
+                className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] hover:border-[#324E90] dark:hover:border-[#53A2C7] px-3 py-1.5 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8] transition-colors whitespace-nowrap"
+              >
+                Gün Sayısına Bağla
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectGoalMode('date')}
+                className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] hover:border-[#324E90] dark:hover:border-[#53A2C7] px-3 py-1.5 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8] transition-colors whitespace-nowrap"
+              >
+                Hedef Tarih Belirle
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectGoalMode('minutes')}
+                className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] hover:border-[#324E90] dark:hover:border-[#53A2C7] px-3 py-1.5 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8] transition-colors whitespace-nowrap"
+              >
+                Günlük Süre Seç
+              </button>
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -227,48 +306,56 @@ export function ScheduleView({
               <span className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
                 Bitirme Hedefi
               </span>
-              <div
-                role="group"
-                aria-label="Bitirme hedefi türü"
-                className="inline-flex items-center gap-0.5 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-0.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectGoalMode('days')}
-                  aria-pressed={currentGoalMode === 'days'}
-                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                    currentGoalMode === 'days'
-                      ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
-                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
-                  }`}
+                <div
+                  role="group"
+                  aria-label="Bitirme hedefi türü"
+                  className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-0.5"
                 >
-                  Gün Sayısı
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectGoalMode('date')}
-                  aria-pressed={currentGoalMode === 'date'}
-                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                    currentGoalMode === 'date'
-                      ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
-                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
-                  }`}
-                >
-                  Hedef Tarih
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectGoalMode('minutes')}
-                  aria-pressed={currentGoalMode === 'minutes'}
-                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                    currentGoalMode === 'minutes'
-                      ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
-                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
-                  }`}
-                >
-                  Günlük Süre
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGoalMode('days')}
+                    aria-pressed={currentGoalMode === 'days'}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      currentGoalMode === 'days'
+                        ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                    }`}
+                  >
+                    Gün Sayısı
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGoalMode('date')}
+                    aria-pressed={currentGoalMode === 'date'}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      currentGoalMode === 'date'
+                        ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                    }`}
+                  >
+                    Hedef Tarih
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGoalMode('minutes')}
+                    aria-pressed={currentGoalMode === 'minutes'}
+                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      currentGoalMode === 'minutes'
+                        ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                    }`}
+                  >
+                    Günlük Süre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGoalMode('free')}
+                    aria-pressed={false}
+                    className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]"
+                  >
+                    Serbest
+                  </button>
+                </div>
             </div>
 
             {currentGoalMode === 'days' && (
@@ -291,7 +378,7 @@ export function ScheduleView({
                   id="target-days-slider"
                   type="range"
                   min={1}
-                  max={Math.max(30, Math.min(90, remainingVideoCount || 60))}
+                  max={Math.max(30, currentTargetDays, Math.min(90, remainingVideoCount || 60))}
                   step={1}
                   value={currentTargetDays}
                   onChange={(e) =>

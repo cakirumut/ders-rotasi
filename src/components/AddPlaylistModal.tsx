@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -87,6 +87,7 @@ export function AddPlaylistModal({
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [fetched, setFetched] = useState<FetchedPlaylistResponse | null>(null);
+  const fetchReqIdRef = useRef(0);
 
   // Course & schedule settings
   const [courseTitle, setCourseTitle] = useState('');
@@ -119,6 +120,8 @@ export function AddPlaylistModal({
 
   const resetAndClose = useCallback(() => {
     const today = getTodayIso();
+    fetchReqIdRef.current += 1;
+    setFetching(false);
     setPlaylistUrl('');
     setFetchError('');
     setFetched(null);
@@ -149,6 +152,52 @@ export function AddPlaylistModal({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open, resetAndClose]);
+
+  const livePreview = useMemo(() => {
+    if (!open || goalMode === 'free' || !fetched || fetched.videos.length === 0) return null;
+    const today = getTodayIso();
+    const previewCourse: CoursePlaylist = {
+      id: 'preview-course',
+      title: courseTitle.trim() || fetched.title,
+      category,
+      createdAt: today,
+      videos: fetched.videos.map((v, idx) => ({
+        id: `preview-v-${idx}`,
+        youtubeId: v.youtubeId,
+        title: v.title,
+        durationSeconds: v.durationSeconds,
+        watchedSeconds: 0,
+        completed: false,
+        notes: '',
+      })),
+      plan: {
+        dailyMinutes,
+        goalMode,
+        ...(goalMode === 'days' ? { targetDays } : {}),
+        ...(goalMode === 'date' ? { targetEndDate } : {}),
+        studyDays,
+        playbackSpeed,
+        startDate,
+        bufferMinutesPerVideo: 0,
+      },
+      manualDayOverrides: {},
+    };
+    const schedule = generateStudySchedule(previewCourse, today);
+    const pace = computeSchedulePaceSummary(previewCourse, schedule);
+    return { schedule, pace };
+  }, [
+    open,
+    fetched,
+    courseTitle,
+    category,
+    dailyMinutes,
+    goalMode,
+    targetDays,
+    targetEndDate,
+    studyDays,
+    playbackSpeed,
+    startDate,
+  ]);
 
   if (!open) return null;
 
@@ -185,7 +234,7 @@ export function AddPlaylistModal({
         if (prev.length === 1) return prev;
         return prev.filter((d) => d !== dayIdx);
       }
-      return [...prev, dayIdx].sort();
+      return [...prev, dayIdx].sort((a, b) => a - b);
     });
   };
 
@@ -206,52 +255,8 @@ export function AddPlaylistModal({
     }
   };
 
-  const livePreview = useMemo(() => {
-    if (!fetched || fetched.videos.length === 0) return null;
-    const today = getTodayIso();
-    const previewCourse: CoursePlaylist = {
-      id: 'preview-course',
-      title: courseTitle.trim() || fetched.title,
-      category,
-      createdAt: today,
-      videos: fetched.videos.map((v, idx) => ({
-        id: `preview-v-${idx}`,
-        youtubeId: v.youtubeId,
-        title: v.title,
-        durationSeconds: v.durationSeconds,
-        watchedSeconds: 0,
-        completed: false,
-        notes: '',
-      })),
-      plan: {
-        dailyMinutes,
-        goalMode,
-        ...(goalMode === 'days' ? { targetDays } : {}),
-        ...(goalMode === 'date' ? { targetEndDate } : {}),
-        studyDays,
-        playbackSpeed,
-        startDate,
-        bufferMinutesPerVideo: 0,
-      },
-      manualDayOverrides: {},
-    };
-    const schedule = generateStudySchedule(previewCourse, today);
-    const pace = computeSchedulePaceSummary(previewCourse, schedule);
-    return { schedule, pace };
-  }, [
-    fetched,
-    courseTitle,
-    category,
-    dailyMinutes,
-    goalMode,
-    targetDays,
-    targetEndDate,
-    studyDays,
-    playbackSpeed,
-    startDate,
-  ]);
-
   const fetchByListId = async (listId: string, rawInputUrl: string, explicitToken?: string | null) => {
+    const reqId = ++fetchReqIdRef.current;
     setFetchError('');
     setFetched(null);
     setFetching(true);
@@ -263,10 +268,12 @@ export function AddPlaylistModal({
       if (tokenToUse) {
         try {
           const authData = await fetchAuthenticatedYouTubePlaylist(listId, tokenToUse);
+          if (reqId !== fetchReqIdRef.current) return;
           setFetched(authData);
           applyPlaylistMetadata(authData);
           return;
         } catch (err) {
+          if (reqId !== fetchReqIdRef.current) return;
           if (err instanceof YouTubeAuthError && err.status === 401) {
             onYouTubeTokenExpired();
             setFetchError(
@@ -281,7 +288,9 @@ export function AddPlaylistModal({
       // 2. Authenticated backend route for public/unlisted playlists
       const currentUser = auth.currentUser;
       if (!currentUser) {
-        setFetchError('Oynatma listesi getirmek için Google hesabınızla giriş yapın.');
+        if (reqId === fetchReqIdRef.current) {
+          setFetchError('Oynatma listesi getirmek için Google hesabınızla giriş yapın.');
+        }
         return;
       }
 
@@ -308,6 +317,7 @@ export function AddPlaylistModal({
       }
 
       const data = await res.json();
+      if (reqId !== fetchReqIdRef.current) return;
       if (!res.ok) {
         const baseErr = data?.error || 'Oynatma listesi alınamadı.';
         if (res.status === 401 || res.status === 403 || res.status === 429 || tokenToUse) {
@@ -327,9 +337,13 @@ export function AddPlaylistModal({
       setFetched(typed);
       applyPlaylistMetadata(typed);
     } catch {
-      setFetchError('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+      if (reqId === fetchReqIdRef.current) {
+        setFetchError('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+      }
     } finally {
-      setFetching(false);
+      if (reqId === fetchReqIdRef.current) {
+        setFetching(false);
+      }
     }
   };
 
@@ -371,7 +385,7 @@ export function AddPlaylistModal({
       : dailyMinutes;
 
     const plan: StudyPlanSettings = {
-      dailyMinutes: goalMode === 'minutes' ? dailyMinutes : resolvedAvgDaily,
+      dailyMinutes: goalMode === 'minutes' ? dailyMinutes : goalMode === 'free' ? 60 : resolvedAvgDaily,
       goalMode,
       ...(goalMode === 'days' ? { targetDays } : {}),
       ...(goalMode === 'date' ? { targetEndDate } : {}),
@@ -711,7 +725,7 @@ export function AddPlaylistModal({
                 <div
                   role="group"
                   aria-label="Bitirme hedefi türü"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1"
                 >
                   <button
                     type="button"
@@ -748,6 +762,18 @@ export function AddPlaylistModal({
                     }`}
                   >
                     Günlük Süre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGoalMode('free')}
+                    aria-pressed={goalMode === 'free'}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      goalMode === 'free'
+                        ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                    }`}
+                  >
+                    Serbest Çalışma
                   </button>
                 </div>
               </div>
@@ -874,6 +900,20 @@ export function AddPlaylistModal({
                   />
                 </div>
               )}
+
+              {goalMode === 'free' && (
+                <div
+                  data-testid="modal-free-mode-info"
+                  className="rounded-lg border border-[#53A2C7]/45 dark:border-[#53A2C7]/40 bg-[#F9FAD8] dark:bg-[#0F1830] p-3.5 space-y-1"
+                >
+                  <p className="text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                    Takvim ve Bitiş Tarihi Olmadan Takip
+                  </p>
+                  <p className="text-xs text-[#3B4C75] dark:text-[#CBD5EB] leading-relaxed">
+                    Bu liste günlük çalışma çizelgesine bağlanmaz; gecikme uyarısı veya tahmini bitiş tarihi oluşturulmaz. Yalnızca video ilerlemenizi, kalan sürenizi ve notlarınızı takip edersiniz. İsterseniz daha sonra programa dönüştürebilirsiniz.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Live Smart Distribution Preview */}
@@ -929,7 +969,7 @@ export function AddPlaylistModal({
             )}
 
             {/* Playback Speed, Study Days & Start Date */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-1 ${goalMode === 'free' ? 'sm:grid-cols-1' : 'sm:grid-cols-3'} gap-4`}>
               <div className="space-y-2">
                 <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
                   İzleme Hızı
@@ -953,47 +993,51 @@ export function AddPlaylistModal({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
-                  Çalışma Günleri
-                </span>
-                <div className="grid grid-cols-7 gap-1">
-                  {WEEKDAY_ORDER.map((dayIdx) => {
-                    const active = studyDays.includes(dayIdx);
-                    return (
-                      <button
-                        key={dayIdx}
-                        type="button"
-                        onClick={() => toggleDay(dayIdx)}
-                        aria-pressed={active}
-                        className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
-                          active
-                            ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
-                            : 'bg-[#EFF2C8] text-[#3B4C75] dark:bg-[#1A284C] dark:text-[#96A9CA]'
-                        }`}
-                      >
-                        {TURKISH_DAY_SHORT[dayIdx]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              {goalMode !== 'free' && (
+                <>
+                  <div className="space-y-2">
+                    <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
+                      Çalışma Günleri
+                    </span>
+                    <div className="grid grid-cols-7 gap-1">
+                      {WEEKDAY_ORDER.map((dayIdx) => {
+                        const active = studyDays.includes(dayIdx);
+                        return (
+                          <button
+                            key={dayIdx}
+                            type="button"
+                            onClick={() => toggleDay(dayIdx)}
+                            aria-pressed={active}
+                            className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                              active
+                                ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                                : 'bg-[#EFF2C8] text-[#3B4C75] dark:bg-[#1A284C] dark:text-[#96A9CA]'
+                            }`}
+                          >
+                            {TURKISH_DAY_SHORT[dayIdx]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              <div className="space-y-2">
-                <label
-                  htmlFor="modal-start-date"
-                  className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-                >
-                  Başlangıç Tarihi
-                </label>
-                <input
-                  id="modal-start-date"
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => e.target.value && setStartDate(e.target.value)}
-                  className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-mono text-xs tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-                />
-              </div>
+                  <div className="space-y-2">
+                    <label
+                      htmlFor="modal-start-date"
+                      className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
+                    >
+                      Başlangıç Tarihi
+                    </label>
+                    <input
+                      id="modal-start-date"
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => e.target.value && setStartDate(e.target.value)}
+                      className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-mono text-xs tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1018,7 +1062,7 @@ export function AddPlaylistModal({
               onClick={handleCreate}
               className="rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
             >
-              Programı Oluştur
+              {goalMode === 'free' ? 'Listeyi Oluştur' : 'Programı Oluştur'}
             </button>
           </div>
         </div>

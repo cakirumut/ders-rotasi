@@ -12,7 +12,7 @@ export interface VideoItem {
   thumbnailUrl?: string;
 }
 
-export type StudyGoalMode = 'days' | 'date' | 'minutes';
+export type StudyGoalMode = 'days' | 'date' | 'minutes' | 'free';
 
 export interface StudyPlanSettings {
   dailyMinutes: number;
@@ -52,6 +52,8 @@ export interface CoursePlaylist {
   plan: StudyPlanSettings;
   /** Optional user override mapping videoId -> YYYY-MM-DD */
   manualDayOverrides: Record<string, string>;
+  /** ID of the last watched/selected video in Çalışma Ortamı */
+  lastWatchedVideoId?: string;
   /** ISO timestamp when moved to trash; undefined/null means active playlist */
   deletedAt?: string;
 }

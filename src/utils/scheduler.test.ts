@@ -208,3 +208,34 @@ test('generateStudySchedule in date mode fits remaining videos within active day
   const suggested = computeSuggestedTargetDays(videos, course.plan);
   assert.ok(suggested >= 3 && suggested <= 12);
 });
+
+test('generateStudySchedule in free mode returns empty schedule and null finish date while preserving progress metrics', () => {
+  const course = makeSampleCourse({
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'free',
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1.5,
+      startDate: '2026-12-01',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  const schedule = generateStudySchedule(course, '2026-12-05');
+  assert.deepEqual(schedule, []);
+
+  const pace = computeSchedulePaceSummary(course, schedule);
+  assert.equal(pace.goalMode, 'free');
+  assert.equal(pace.estimatedFinishDate, null);
+  assert.equal(pace.plannedStudyDays, 0);
+  assert.equal(pace.paceLabel, 'Serbest çalışma');
+
+  const metrics = computeCourseMetrics(course, schedule, '2026-12-05');
+  assert.equal(metrics.totalVideos, 4);
+  assert.equal(metrics.completedVideos, 1);
+  assert.equal(metrics.remainingVideos, 3);
+  assert.equal(metrics.estimatedFinishDate, null);
+  assert.deepEqual(metrics.overdueVideos, []);
+  assert.equal(metrics.completionPercent, 19);
+});
+
