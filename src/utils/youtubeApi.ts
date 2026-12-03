@@ -17,13 +17,6 @@ export interface AuthenticatedPlaylistResult {
   authenticated: true;
 }
 
-export interface UserYouTubePlaylistSummary {
-  id: string;
-  title: string;
-  channel: string;
-  itemCount: number;
-}
-
 /**
  * Parses an ISO 8601 duration string from YouTube Data API v3 (e.g. "PT1H05M20S", "PT15M29S", "PT45S").
  */
@@ -247,25 +240,4 @@ export async function fetchAuthenticatedYouTubePlaylist(
     videos,
     authenticated: true,
   };
-}
-
-/**
- * Fetches the signed-in user's own YouTube playlists for 1-click import.
- */
-export async function fetchMyYouTubePlaylists(
-  accessToken: string
-): Promise<UserYouTubePlaylistSummary[]> {
-  const data = await ytFetchJson<PlaylistsApiResponse>(
-    'https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25',
-    accessToken
-  );
-
-  return (data.items || [])
-    .filter((item): item is Required<Pick<typeof item, 'id'>> & typeof item => Boolean(item.id))
-    .map((item) => ({
-      id: item.id,
-      title: item.snippet?.title?.trim() || 'Adsız Liste',
-      channel: item.snippet?.channelTitle?.trim() || 'Benim Kanalım',
-      itemCount: item.contentDetails?.itemCount ?? 0,
-    }));
 }

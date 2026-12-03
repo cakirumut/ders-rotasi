@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -97,6 +97,34 @@ export function AddPlaylistModal({
       setCategory(categories[0]);
     }
   }, [categories, category]);
+
+  const resetAndClose = useCallback(() => {
+    setPlaylistUrl('');
+    setFetchError('');
+    setFetched(null);
+    setCourseTitle('');
+    setTitleManuallyEdited(false);
+    setCategoryManuallyEdited(false);
+    setManageCategoriesOpen(false);
+    setNewCategoryInput('');
+    setCategoryError('');
+    setDailyMinutes(60);
+    setPlaybackSpeed(1.25);
+    setStudyDays([1, 2, 3, 4, 5]);
+    setStartDate(getTodayIso());
+    onClose();
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        resetAndClose();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [open, resetAndClose]);
 
   if (!open) return null;
 
@@ -298,19 +326,6 @@ export function AddPlaylistModal({
     resetAndClose();
   };
 
-  const resetAndClose = () => {
-    setPlaylistUrl('');
-    setFetchError('');
-    setFetched(null);
-    setCourseTitle('');
-    setTitleManuallyEdited(false);
-    setCategoryManuallyEdited(false);
-    setManageCategoriesOpen(false);
-    setNewCategoryInput('');
-    setCategoryError('');
-    onClose();
-  };
-
   const activeVideosCount = fetched?.videos.length || 0;
   const activeTotalSeconds = (fetched?.videos || []).reduce((s, v) => s + v.durationSeconds, 0);
 
@@ -320,6 +335,9 @@ export function AddPlaylistModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-playlist-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) resetAndClose();
+      }}
     >
       <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-xl overflow-hidden">
         {/* Modal Header */}

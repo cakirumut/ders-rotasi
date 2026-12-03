@@ -76,7 +76,12 @@ function loadYouTubeIframeApi(): Promise<void> {
       const script = document.createElement('script');
       script.src = 'https://www.youtube.com/iframe_api';
       script.async = true;
-      script.onerror = () => reject(new Error('YouTube oynatıcı yüklenemedi.'));
+      script.onerror = () => {
+        ytApiPromise = null;
+        window.onYouTubeIframeAPIReady = previousCallback;
+        script.remove();
+        reject(new Error('YouTube oynatıcı yüklenemedi.'));
+      };
       document.head.appendChild(script);
     }
   });

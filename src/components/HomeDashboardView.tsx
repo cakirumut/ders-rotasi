@@ -102,16 +102,23 @@ export function HomeDashboardView({
     };
   }, [openCategoryCourseId]);
 
-  const filterCategories = useMemo(() => {
+  const { filterCategories, categoryCounts } = useMemo(() => {
     const seen = new Set(categories);
     const extras: string[] = [];
+    const counts = new Map<string, number>();
     for (const c of courses) {
-      if (c.category && !seen.has(c.category)) {
-        seen.add(c.category);
-        extras.push(c.category);
+      if (c.category) {
+        counts.set(c.category, (counts.get(c.category) ?? 0) + 1);
+        if (!seen.has(c.category)) {
+          seen.add(c.category);
+          extras.push(c.category);
+        }
       }
     }
-    return [...categories, ...extras];
+    return {
+      filterCategories: [...categories, ...extras],
+      categoryCounts: counts,
+    };
   }, [categories, courses]);
 
   useEffect(() => {
@@ -304,7 +311,7 @@ export function HomeDashboardView({
             Tümü ({courses.length})
           </button>
           {filterCategories.map((cat) => {
-            const count = courses.filter((c) => c.category === cat).length;
+            const count = categoryCounts.get(cat) ?? 0;
             if (count === 0 && selectedCategory !== cat) return null;
             return (
               <button
@@ -442,9 +449,7 @@ export function HomeDashboardView({
                                       Boolean(onDeleteCategory) &&
                                       categories.includes(cat) &&
                                       categories.length > 1;
-                                    const usageCount = courses.filter(
-                                      (c) => c.category === cat
-                                    ).length;
+                                    const usageCount = categoryCounts.get(cat) ?? 0;
 
                                     return (
                                       <div

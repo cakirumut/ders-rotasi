@@ -119,10 +119,6 @@ export async function signInForYouTube(
   };
 }
 
-export function getYouTubeAccessToken(): string | null {
-  return tokenStore.getToken('youtube');
-}
-
 export function clearYouTubeAccessToken(): void {
   tokenStore.clearToken('youtube');
 }

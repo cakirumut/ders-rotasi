@@ -43,7 +43,7 @@ export class ErrorBoundary extends React.Component<
                 Uygulamada bir sorun oluştu
               </h1>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Verileriniz tarayıcınızda ve bulut hesabınızda güvenle korunmaktadır. Sayfayı yenileyerek devam edebilirsiniz.
+                Verileriniz Google hesabınızla bulutta güvenle korunmaktadır. Sayfayı yenileyerek devam edebilirsiniz.
               </p>
             </div>
           </div>

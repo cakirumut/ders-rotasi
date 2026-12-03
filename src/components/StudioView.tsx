@@ -83,9 +83,12 @@ export function StudioView({
   const [timerSecondsLeft, setTimerSecondsLeft] = useState(25 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
 
+  const prevCompletedRef = useRef<boolean>(Boolean(video?.completed));
+
   // Sync local liveSeconds when user switches active video or toggles completion externally
   useEffect(() => {
     if (!video) return;
+    prevCompletedRef.current = video.completed;
     setLiveSeconds(video.completed ? video.durationSeconds : video.watchedSeconds);
     setLiveDuration(video.durationSeconds);
     setSyncStatus('ready');
@@ -94,7 +97,12 @@ export function StudioView({
 
   useEffect(() => {
     if (!video || isScrubbingRef.current) return;
-    if (syncStatus !== 'playing') {
+    const becameCompleted = !prevCompletedRef.current && video.completed;
+    prevCompletedRef.current = video.completed;
+
+    if (becameCompleted) {
+      setLiveSeconds(video.durationSeconds);
+    } else if (syncStatus !== 'playing') {
       setLiveSeconds(video.completed ? video.durationSeconds : video.watchedSeconds);
     }
   }, [video?.completed, video?.watchedSeconds, video?.durationSeconds, syncStatus]);
@@ -146,7 +154,11 @@ export function StudioView({
         status === 'ended' ||
         now - lastPersistMsRef.current >= 2000;
 
-      if (shouldPersist && (roundedCur > 0 || status === 'paused' || status === 'ended')) {
+      const hasDurationUpdate = durationSec > 10 && resolvedDuration !== video.durationSeconds;
+      const hasProgressChange =
+        roundedCur !== video.watchedSeconds || hasDurationUpdate || (status === 'ended' && !video.completed);
+
+      if (shouldPersist && hasProgressChange && (roundedCur > 0 || status === 'paused' || status === 'ended')) {
         lastPersistMsRef.current = now;
         onUpdateWatchedSeconds(
           video.id,
@@ -616,7 +628,7 @@ export function StudioView({
               className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900 px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none resize-y"
             />
             <p className="text-[11px] text-slate-400 dark:text-slate-500">
-              Notlarınız otomatik olarak tarayıcınızın yerel depolamasına kaydedilir.
+              Notlarınız Google hesabınızla Firebase veritabanına otomatik olarak kaydedilir.
             </p>
           </section>
         </div>

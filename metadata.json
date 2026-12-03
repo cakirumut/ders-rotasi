@@ -1,6 +1,6 @@
 {
   "name": "DersRotası — Video Ders & Çalışma Programı",
-  "description": "Video oynatma listelerinden kişisel ders çalışma programı ve çizelgesi oluşturan, yerel depolama destekli etkileşimli çalışma takip uygulaması.",
+  "description": "Video oynatma listelerinden kişisel ders çalışma programı ve çizelgesi oluşturan, Google hesabınızla bulutta güvenle saklanan etkileşimli çalışma takip uygulaması.",
   "requestFramePermissions": [],
   "majorCapabilities": []
 }

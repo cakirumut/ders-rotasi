@@ -22,6 +22,7 @@ import {
   generateStudySchedule,
   getTodayIso,
 } from './utils/scheduler';
+import { applyWatchedSecondsUpdate } from './utils/videoProgress';
 import {
   clearYouTubeAccessToken,
   initGoogleAuth,
@@ -498,33 +499,20 @@ export default function App() {
 
   const handleUpdateWatchedSeconds = useCallback(
     (videoId: string, watchedSeconds: number, actualDurationSeconds?: number) => {
+      if (!activeCourseId) return;
       const today = getTodayIso();
-      updateActiveCourse((course) => ({
-        ...course,
-        videos: course.videos.map((v) => {
-          if (v.id !== videoId) return v;
-          const duration =
-            actualDurationSeconds && actualDurationSeconds > 10
-              ? Math.round(actualDurationSeconds)
-              : v.durationSeconds;
-          const clamped = Math.max(0, Math.min(duration, Math.round(watchedSeconds)));
-          const isFinished =
-            duration > 0 && clamped >= Math.max(duration - 3, Math.floor(duration * 0.98));
-          return {
-            ...v,
-            durationSeconds: duration,
-            watchedSeconds: isFinished ? duration : clamped,
-            completed: isFinished ? true : v.completed && clamped >= duration,
-            completedAt: isFinished
-              ? v.completedAt || today
-              : clamped < duration
-                ? undefined
-                : v.completedAt,
-          };
-        }),
-      }));
+      setState((prev) =>
+        applyWatchedSecondsUpdate(
+          prev,
+          activeCourseId,
+          videoId,
+          watchedSeconds,
+          today,
+          actualDurationSeconds
+        )
+      );
     },
-    [updateActiveCourse]
+    [activeCourseId]
   );
 
   const handleUpdateNotes = useCallback(
@@ -614,19 +602,6 @@ export default function App() {
     }));
     setFeedback('Çizelge otomatik olarak yeniden sıralandı.');
   }, [updateActiveCourse]);
-
-  const handlePullOverdueToToday = useCallback(() => {
-    if (!metrics || metrics.overdueVideos.length === 0) return;
-    const today = getTodayIso();
-    updateActiveCourse((course) => {
-      const nextOverrides = { ...course.manualDayOverrides };
-      for (const v of metrics.overdueVideos) {
-        nextOverrides[v.id] = today;
-      }
-      return { ...course, manualDayOverrides: nextOverrides };
-    });
-    setFeedback('Gecikmiş videolar bugünün programına aktarıldı.');
-  }, [metrics, updateActiveCourse]);
 
   const handleOpenInStudio = useCallback((videoId: string) => {
     setActiveVideoId(videoId);
@@ -882,8 +857,6 @@ export default function App() {
   const handleCloseMobile = useCallback(() => setMobileMenuOpen(false), []);
   const handleOpenTrash = useCallback(() => setTrashModalOpen(true), []);
   const handleOpenAddModal = useCallback(() => setAddModalOpen(true), []);
-  const handleNavigateSchedule = useCallback(() => setActiveView('schedule'), []);
-  const handleNavigateVideos = useCallback(() => setActiveView('videos'), []);
 
   // Auth restoring state — prevents flicker before Firebase restores persistent session
   if (!authInitialized) {

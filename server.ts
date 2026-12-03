@@ -228,7 +228,7 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
 }
 
 const playlistRateLimitMap = new Map<string, { count: number; resetTime: number }>();
-setInterval(() => {
+const playlistRateCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [ip, entry] of playlistRateLimitMap.entries()) {
     if (now > entry.resetTime) {
@@ -236,10 +236,10 @@ setInterval(() => {
     }
   }
 }, 5 * 60 * 1000);
+playlistRateCleanupTimer.unref();
 
 function playlistRateLimiter(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const forwarded = req.headers['x-forwarded-for'];
-  const ip = (typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : null) || req.socket.remoteAddress || '127.0.0.1';
+  const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
   const now = Date.now();
   const windowMs = 60 * 1000;
   const maxRequests = 10;
@@ -274,6 +274,9 @@ function getFirebaseAdminAuth(): Auth {
   }
 
   const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  if (!fs.existsSync(configPath)) {
+    throw new Error('firebase-applet-config.json bulunamadı.');
+  }
   const rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
   const projectId = rawConfig.projectId?.trim();
   if (!projectId || projectId === 'remixed-project-id') {
@@ -295,6 +298,7 @@ const requireAllowedPlaylistUser = createPlaylistAuthMiddleware({
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
