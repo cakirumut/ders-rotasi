@@ -6,10 +6,8 @@ import {
   CloudOff,
   Headphones,
   Loader2,
-  LogOut,
   Menu,
   Moon,
-  Play,
   Plus,
   RefreshCw,
   Sun,
@@ -100,7 +98,6 @@ export default function App() {
   // Firebase Google Auth state
   const [authInitialized, setAuthInitialized] = useState(false);
   const [googleUser, setGoogleUser] = useState<GoogleAccountProfile | null>(null);
-  const [demoMode, setDemoMode] = useState(false);
   const [youtubeAccessToken, setYouTubeAccessToken] = useState<string | null>(null);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [youtubeAuthLoading, setYouTubeAuthLoading] = useState(false);
@@ -230,7 +227,6 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = initGoogleAuth(
       (profile, tokens) => {
-        setDemoMode(false);
         setGoogleUser(profile);
         setYouTubeAccessToken(tokens.youtubeAccessToken);
         setAuthInitialized(true);
@@ -387,7 +383,6 @@ export default function App() {
     setGoogleAuthLoading(true);
     try {
       const result = await signInWithGoogle();
-      setDemoMode(false);
       setGoogleUser(result.profile);
       setYouTubeAccessToken(result.youtubeAccessToken);
       setFeedback(`Hoş geldiniz, ${result.profile.displayName}.`);
@@ -880,27 +875,6 @@ export default function App() {
     []
   );
 
-  const handleEnterDemoMode = useCallback(() => {
-    setState((prev) => ({
-      ...createSeedState(),
-      theme: prev.theme,
-    }));
-    setActiveView('home');
-    setActiveVideoId(null);
-    setDemoMode(true);
-    setFeedback('Örnek deneme modu açıldı. Değişiklikler buluta kaydedilmez.');
-  }, []);
-
-  const handleExitDemoMode = useCallback(() => {
-    setDemoMode(false);
-    setState((prev) => ({
-      ...createEmptySafeState(),
-      theme: prev.theme,
-    }));
-    setActiveVideoId(null);
-    setActiveView('home');
-  }, []);
-
   const handleToggleTheme = useCallback(() => {
     setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
   }, []);
@@ -922,7 +896,7 @@ export default function App() {
   }
 
   // Theme-consistent Sign-In Screen (matches main app layout, palette & typography)
-  if (!googleUser && !demoMode) {
+  if (!googleUser) {
     return (
       <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
         {/* Top Utility Header matching workspace header */}
@@ -1050,25 +1024,10 @@ export default function App() {
                     }}
                     className="w-full"
                   />
-
-                  <div className="relative flex items-center py-1">
-                    <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-                    <span className="shrink mx-3 text-[11px] font-medium text-slate-400">veya</span>
-                    <div className="flex-grow border-t border-slate-200 dark:border-slate-800" />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={handleEnterDemoMode}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-500 dark:hover:text-teal-300 transition-colors"
-                  >
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Örnekle Dene</span>
-                  </button>
                 </div>
 
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
-                  Örnek modda veriler kaydedilmez. Kendi oynatma listelerinizi bulutta saklamak için Google hesabınızla giriş yapın.
+                  Kendi oynatma listelerinizi ve çalışma çizelgenizi bulutta güvenle saklamak için Google hesabınızla giriş yapın.
                 </p>
 
                 {feedback && (
@@ -1140,62 +1099,21 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             <PWAInstallButton />
-            {googleUser ? (
-              <UserProfileMenu
-                googleUser={googleUser}
-                cloudStatus={cloudStatus}
-                cloudLastSyncedAt={cloudLastSyncedAt}
-                cloudError={cloudError}
-                isOnline={isOnline}
-                onGoogleSignOut={handleGoogleSignOut}
-                onSyncNow={handleManualSyncNow}
-                onReloadFromCloud={handleReloadFromCloud}
-              />
-            ) : (
-              <div className="flex items-center gap-2">
-                <GoogleSignInButton
-                  loading={googleAuthLoading}
-                  label="Google ile Giriş Yap"
-                  onClick={() => {
-                    void handleGoogleSignIn();
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={handleExitDemoMode}
-                  title="Örnek moddan çık"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Çıkış</span>
-                </button>
-              </div>
-            )}
+            <UserProfileMenu
+              googleUser={googleUser}
+              cloudStatus={cloudStatus}
+              cloudLastSyncedAt={cloudLastSyncedAt}
+              cloudError={cloudError}
+              isOnline={isOnline}
+              onGoogleSignOut={handleGoogleSignOut}
+              onSyncNow={handleManualSyncNow}
+              onReloadFromCloud={handleReloadFromCloud}
+            />
           </div>
         </header>
 
         {/* Main Workspace Viewport */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16">
-          {/* Demo mode banner */}
-          {!googleUser && demoMode && (
-            <div
-              role="status"
-              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 dark:border-teal-900/60 bg-teal-50/70 dark:bg-teal-950/30 px-4 py-3 text-xs text-teal-950 dark:text-teal-200"
-            >
-              <span>
-                Örnek deneme modundasınız. Bu modda yaptığınız değişiklikler kaydedilmez; kendi programınızı oluşturmak için Google hesabınızla giriş yapın.
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  void handleGoogleSignIn();
-                }}
-                className="font-semibold text-teal-800 dark:text-teal-300 hover:underline whitespace-nowrap"
-              >
-                Google ile Giriş Yap
-              </button>
-            </div>
-          )}
 
           {/* Visible Turkish Alerts: Offline or Cloud Errors */}
           {!isOnline && (

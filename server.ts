@@ -1,8 +1,13 @@
+import 'dotenv/config';
 import express from 'express';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getApp, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth, type Auth } from 'firebase-admin/auth';
 import { createServer as createViteServer } from 'vite';
+import { createPlaylistAuthMiddleware } from './src/utils/playlistAuth.ts';
 import { extractYouTubePlaylistId } from './src/utils/playlistParser.ts';
 import {
   parseYouTubePlaylistData,
@@ -258,6 +263,36 @@ function playlistRateLimiter(req: express.Request, res: express.Response, next: 
   next();
 }
 
+let cachedAdminAuth: Auth | null = null;
+
+function getFirebaseAdminAuth(): Auth {
+  if (cachedAdminAuth) return cachedAdminAuth;
+
+  if (getApps().length > 0) {
+    cachedAdminAuth = getAuth(getApp());
+    return cachedAdminAuth;
+  }
+
+  const configPath = path.resolve(__dirname, 'firebase-applet-config.json');
+  const rawConfig = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: string };
+  const projectId = rawConfig.projectId?.trim();
+  if (!projectId || projectId === 'remixed-project-id') {
+    throw new Error('Firebase projectId yapılandırılmamış.');
+  }
+
+  const adminApp = initializeApp({ projectId });
+  cachedAdminAuth = getAuth(adminApp);
+  return cachedAdminAuth;
+}
+
+const requireAllowedPlaylistUser = createPlaylistAuthMiddleware({
+  getAllowedUid: () => process.env.ALLOWED_UID,
+  verifyIdToken: async (idToken: string) => {
+    const decoded = await getFirebaseAdminAuth().verifyIdToken(idToken);
+    return { uid: decoded.uid };
+  },
+});
+
 async function startServer() {
   const app = express();
   const port = Number(process.env.PORT) || 3000;
@@ -265,7 +300,7 @@ async function startServer() {
 
   app.use(express.json({ limit: '256kb' }));
 
-  app.post('/api/playlist', playlistRateLimiter, async (req, res) => {
+  app.post('/api/playlist', playlistRateLimiter, requireAllowedPlaylistUser, async (req, res) => {
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url : '';
     const playlistId = extractYouTubePlaylistId(rawUrl);
 

@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CoursePlaylist, StudyPlanSettings, VideoItem } from '../types/study';
+import { auth } from '../firebase';
 import type { GoogleAccountProfile } from '../utils/googleAuth';
 import {
   extractYouTubePlaylistId,
@@ -173,16 +174,39 @@ export function AddPlaylistModal({
         }
       }
 
-      // 2. Public backend fallback for public/unlisted playlists
-      const res = await fetch('/api/playlist', {
+      // 2. Authenticated backend route for public/unlisted playlists
+      const currentUser = auth.currentUser;
+      if (!currentUser) {
+        setFetchError('Oynatma listesi getirmek için Google hesabınızla giriş yapın.');
+        return;
+      }
+
+      let idToken = await currentUser.getIdToken();
+      let res = await fetch('/api/playlist', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify({ url: rawInputUrl }),
       });
+
+      if (res.status === 401) {
+        idToken = await currentUser.getIdToken(true);
+        res = await fetch('/api/playlist', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ url: rawInputUrl }),
+        });
+      }
+
       const data = await res.json();
       if (!res.ok) {
         const baseErr = data?.error || 'Oynatma listesi alınamadı.';
-        if (tokenToUse) {
+        if (res.status === 401 || res.status === 403 || res.status === 429 || tokenToUse) {
           setFetchError(baseErr);
         } else if (googleUser) {
           setFetchError(
