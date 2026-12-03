@@ -28,7 +28,7 @@ interface VideoListViewProps {
 
 type StatusFilter = 'all' | 'pending' | 'completed' | 'bookmarked';
 
-export function VideoListView({
+export const VideoListView = React.memo(function VideoListView({
   course,
   schedule,
   onToggleComplete,
@@ -431,4 +431,4 @@ export function VideoListView({
       </div>
     </div>
   );
-}
+});

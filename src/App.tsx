@@ -64,7 +64,7 @@ const TrashModal = lazy(() =>
 );
 
 const VIEW_LABELS: Record<ActiveView, string> = {
-  home: 'Anasayfa',
+  home: 'Bugün',
   schedule: 'Çalışma Çizelgesi',
   videos: 'Video Listesi',
   studio: 'Çalışma Ortamı',
@@ -448,45 +448,49 @@ export default function App() {
     void loadFromFirebase(googleUser.uid, true);
   }, [googleUser, clearPendingDebounce, loadFromFirebase]);
 
+  const handleToggleCompleteInCourse = useCallback((courseId: string, videoId: string) => {
+    const today = getTodayIso();
+    setState((prev) => {
+      let deltaCompleted = 0;
+      const nextCourses = prev.courses.map((course) => {
+        if (course.id !== courseId) return course;
+        return {
+          ...course,
+          videos: course.videos.map((v) => {
+            if (v.id !== videoId) return v;
+            const nextCompleted = !v.completed;
+            deltaCompleted = nextCompleted ? 1 : -1;
+            return {
+              ...v,
+              completed: nextCompleted,
+              completedAt: nextCompleted ? today : undefined,
+              watchedSeconds: nextCompleted ? v.durationSeconds : 0,
+            };
+          }),
+        };
+      });
+      if (deltaCompleted === 0) return prev;
+      const existingLog = prev.dailyLog[today] ?? { minutes: 0, completedVideos: 0 };
+      return {
+        ...prev,
+        courses: nextCourses,
+        dailyLog: {
+          ...prev.dailyLog,
+          [today]: {
+            ...existingLog,
+            completedVideos: Math.max(0, existingLog.completedVideos + deltaCompleted),
+          },
+        },
+      };
+    });
+  }, []);
+
   const handleToggleComplete = useCallback(
     (videoId: string) => {
       if (!activeCourseId) return;
-      const today = getTodayIso();
-      setState((prev) => {
-        let deltaCompleted = 0;
-        const nextCourses = prev.courses.map((course) => {
-          if (course.id !== activeCourseId) return course;
-          return {
-            ...course,
-            videos: course.videos.map((v) => {
-              if (v.id !== videoId) return v;
-              const nextCompleted = !v.completed;
-              deltaCompleted = nextCompleted ? 1 : -1;
-              return {
-                ...v,
-                completed: nextCompleted,
-                completedAt: nextCompleted ? today : undefined,
-                watchedSeconds: nextCompleted ? v.durationSeconds : 0,
-              };
-            }),
-          };
-        });
-        if (deltaCompleted === 0) return prev;
-        const existingLog = prev.dailyLog[today] ?? { minutes: 0, completedVideos: 0 };
-        return {
-          ...prev,
-          courses: nextCourses,
-          dailyLog: {
-            ...prev.dailyLog,
-            [today]: {
-              ...existingLog,
-              completedVideos: Math.max(0, existingLog.completedVideos + deltaCompleted),
-            },
-          },
-        };
-      });
+      handleToggleCompleteInCourse(activeCourseId, videoId);
     },
-    [activeCourseId]
+    [activeCourseId, handleToggleCompleteInCourse]
   );
 
   const handleToggleBookmark = useCallback(
@@ -859,6 +863,7 @@ export default function App() {
   }, []);
 
   const handleLogStudyMinutes = useCallback((minutes: number) => {
+    if (!Number.isFinite(minutes) || minutes <= 0) return;
     const today = getTodayIso();
     setState((prev) => {
       const existing = prev.dailyLog[today] ?? { minutes: 0, completedVideos: 0 };
@@ -866,7 +871,7 @@ export default function App() {
         ...prev,
         dailyLog: {
           ...prev.dailyLog,
-          [today]: { ...existing, minutes: existing.minutes + minutes },
+          [today]: { ...existing, minutes: existing.minutes + Math.round(minutes) },
         },
       };
     });
@@ -909,6 +914,9 @@ export default function App() {
   const handleCloseMobile = useCallback(() => setMobileMenuOpen(false), []);
   const handleOpenTrash = useCallback(() => setTrashModalOpen(true), []);
   const handleOpenAddModal = useCallback(() => setAddModalOpen(true), []);
+  const handleCloseAddModal = useCallback(() => setAddModalOpen(false), []);
+  const handleOpenVideosView = useCallback(() => setActiveView('videos'), []);
+  const handleCancelConfirm = useCallback(() => setPendingConfirm(null), []);
 
   // Auth restoring state — prevents flicker before Firebase restores persistent session
   if (!authInitialized) {
@@ -1085,6 +1093,7 @@ export default function App() {
         onCloseMobile={handleCloseMobile}
         onSelectView={setActiveView}
         onSelectCourse={handleSelectCourse}
+        onRenameCourse={handleRenameCourse}
         onDeleteCourse={handleRequestDeleteCourse}
         onOpenTrash={handleOpenTrash}
         onOpenAddModal={handleOpenAddModal}
@@ -1210,20 +1219,13 @@ export default function App() {
               <p className="text-sm font-medium">Firebase verileriniz yükleniyor...</p>
             </div>
           ) : activeView === 'home' ? (
-            <Suspense fallback={<ViewFallback />}>
-              <HomeDashboardView
-                courses={activeCourses}
-                categories={state.categories}
-                activeCourseId={activeCourse?.id ?? null}
-                onSelectCourseView={handleSelectCourseView}
-                onOpenAddModal={handleOpenAddModal}
-                onOpenTrash={handleOpenTrash}
-                onDeleteCourse={handleRequestDeleteCourse}
-                onRenameCourse={handleRenameCourse}
-                onLoadSampleCourses={handleLoadSampleCourses}
-                trashedCount={trashedCourses.length}
-              />
-            </Suspense>
+            <HomeDashboardView
+              courses={activeCourses}
+              activeCourseId={activeCourse?.id ?? null}
+              onSelectCourseView={handleSelectCourseView}
+              onToggleCompleteInCourse={handleToggleCompleteInCourse}
+              onLoadSampleCourses={handleLoadSampleCourses}
+            />
           ) : !activeCourse ? (
             <section className="rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
               <h1 className="font-display text-2xl font-bold text-[#162342] dark:text-[#FBFDD8]">
@@ -1264,7 +1266,7 @@ export default function App() {
                   onClearManualOverrides={handleClearManualOverrides}
                   onToggleComplete={handleToggleComplete}
                   onOpenInStudio={handleOpenInStudio}
-                  onOpenVideos={() => setActiveView('videos')}
+                  onOpenVideos={handleOpenVideosView}
                 />
               )}
 
@@ -1310,7 +1312,7 @@ export default function App() {
             onDeleteCategory={handleDeleteCategory}
             onYouTubeSignIn={handleYouTubeSignIn}
             onYouTubeTokenExpired={handleYouTubeTokenExpired}
-            onClose={() => setAddModalOpen(false)}
+            onClose={handleCloseAddModal}
             onCreateCourse={handleCreateCourse}
           />
         </Suspense>
@@ -1342,7 +1344,7 @@ export default function App() {
         confirmLabel={confirmDialogConfig?.confirmLabel ?? 'Onayla'}
         tone={confirmDialogConfig?.tone ?? 'danger'}
         onConfirm={handleExecutePendingConfirm}
-        onCancel={() => setPendingConfirm(null)}
+        onCancel={handleCancelConfirm}
       />
 
       {/* Live status toast */}

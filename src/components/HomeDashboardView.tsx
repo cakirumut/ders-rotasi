@@ -1,306 +1,226 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   CalendarClock,
   CalendarDays,
   Check,
+  CheckCircle2,
+  ChevronRight,
   FolderOpen,
-  ListVideo,
   MonitorPlay,
-  Pencil,
   Play,
-  Plus,
-  Search,
-  Trash2,
-  X,
+  Sparkles,
 } from 'lucide-react';
-import type {
-  CourseMetrics,
-  CoursePlaylist,
-  SchedulePaceSummary,
-  ScheduledDay,
-} from '../types/study';
-import { formatDurationTurkish } from '../utils/playlistParser';
-import {
-  computeCourseMetrics,
-  computeSchedulePaceSummary,
-  formatTurkishDate,
-  formatTurkishShortDate,
-  generateStudySchedule,
-  getEffectiveVideoSeconds,
-} from '../utils/scheduler';
+import type { CoursePlaylist } from '../types/study';
+import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
+import { formatTurkishDate, formatTurkishShortDate, getTodayIso } from '../utils/scheduler';
+import { buildTodayDashboardData } from '../utils/todaySummary';
 
 interface HomeDashboardViewProps {
   courses: CoursePlaylist[];
-  categories: string[];
   activeCourseId: string | null;
-  onSelectCourseView: (courseId: string, view: 'schedule' | 'videos' | 'studio', videoId?: string) => void;
-  onOpenAddModal: () => void;
-  onOpenTrash: () => void;
-  onDeleteCourse: (courseId: string) => void;
-  onRenameCourse: (courseId: string, newTitle: string) => void;
+  onSelectCourseView: (
+    courseId: string,
+    view: 'schedule' | 'videos' | 'studio',
+    videoId?: string
+  ) => void;
+  onToggleCompleteInCourse: (courseId: string, videoId: string) => void;
   onLoadSampleCourses?: () => void;
-  trashedCount: number;
 }
 
-type SortOption = 'recent' | 'progress' | 'title';
-
-interface CourseWithAnalytics {
-  course: CoursePlaylist;
-  schedule: ScheduledDay[];
-  metrics: CourseMetrics;
-  paceSummary: SchedulePaceSummary;
-  nextVideoId?: string;
-  nextVideoTitle?: string;
-}
-
-export function HomeDashboardView({
+export const HomeDashboardView = React.memo(function HomeDashboardView({
   courses,
-  categories,
   activeCourseId,
   onSelectCourseView,
-  onOpenAddModal,
-  onOpenTrash,
-  onDeleteCourse,
-  onRenameCourse,
+  onToggleCompleteInCourse,
   onLoadSampleCourses,
-  trashedCount,
 }: HomeDashboardViewProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [sortBy, setSortBy] = useState<SortOption>('recent');
+  const [overdueOpen, setOverdueOpen] = useState(false);
 
-  // Inline rename state per playlist
-  const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
-  const [editingTitle, setEditingTitle] = useState('');
+  const todayIso = getTodayIso();
+  const data = useMemo(
+    () => buildTodayDashboardData(courses, activeCourseId, todayIso),
+    [courses, activeCourseId, todayIso]
+  );
 
-  const { filterCategories, categoryCounts } = useMemo(() => {
-    const seen = new Set(categories);
-    const extras: string[] = [];
-    const counts = new Map<string, number>();
-    for (const c of courses) {
-      if (c.category) {
-        counts.set(c.category, (counts.get(c.category) ?? 0) + 1);
-        if (!seen.has(c.category)) {
-          seen.add(c.category);
-          extras.push(c.category);
-        }
-      }
-    }
-    return {
-      filterCategories: [...categories, ...extras],
-      categoryCounts: counts,
-    };
-  }, [categories, courses]);
+  const firstPlannableCourse = useMemo(
+    () => courses.find((c) => !c.deletedAt && (c.plan.goalMode ?? 'minutes') !== 'free') ?? null,
+    [courses]
+  );
 
-  useEffect(() => {
-    if (
-      selectedCategory !== 'all' &&
-      courses.length > 0 &&
-      !courses.some((c) => c.category === selectedCategory)
-    ) {
-      setSelectedCategory('all');
-    }
-  }, [courses, selectedCategory]);
-
-  const coursesWithAnalytics = useMemo<CourseWithAnalytics[]>(() => {
-    return courses.map((course) => {
-      const schedule = generateStudySchedule(course);
-      const metrics = computeCourseMetrics(course, schedule);
-      const paceSummary = computeSchedulePaceSummary(course, schedule);
-      const lastWatched = course.lastWatchedVideoId
-        ? course.videos.find((v) => v.id === course.lastWatchedVideoId && !v.completed)
-        : undefined;
-      const nextVideo = lastWatched ?? course.videos.find((v) => !v.completed);
-      return {
-        course,
-        schedule,
-        metrics,
-        paceSummary,
-        nextVideoId: nextVideo?.id,
-        nextVideoTitle: nextVideo?.title,
-      };
-    });
-  }, [courses]);
-
-  const filteredAndSortedCourses = useMemo(() => {
-    const q = searchQuery.trim().toLocaleLowerCase('tr-TR');
-    const filtered = coursesWithAnalytics.filter(({ course }) => {
-      if (selectedCategory !== 'all' && course.category !== selectedCategory) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        course.title.toLocaleLowerCase('tr-TR').includes(q) ||
-        (course.channel && course.channel.toLocaleLowerCase('tr-TR').includes(q)) ||
-        course.category.toLocaleLowerCase('tr-TR').includes(q)
-      );
-    });
-
-    if (sortBy === 'progress') {
-      return [...filtered].sort((a, b) => b.metrics.completionPercent - a.metrics.completionPercent);
-    }
-    if (sortBy === 'title') {
-      return [...filtered].sort((a, b) =>
-        a.course.title.localeCompare(b.course.title, 'tr-TR')
-      );
-    }
-    return filtered;
-  }, [coursesWithAnalytics, searchQuery, selectedCategory, sortBy]);
-
-  const startEditingTitle = (course: CoursePlaylist) => {
-    setEditingCourseId(course.id);
-    setEditingTitle(course.title);
-  };
-
-  const cancelEditingTitle = () => {
-    setEditingCourseId(null);
-    setEditingTitle('');
-  };
-
-  const submitEditingTitle = (e: React.FormEvent, courseId: string) => {
-    e.preventDefault();
-    const cleaned = editingTitle.trim();
-    if (!cleaned) return;
-    onRenameCourse(courseId, cleaned);
-    setEditingCourseId(null);
-    setEditingTitle('');
-  };
+  const resume = data.resumeTarget;
+  const { todayStats } = data;
+  const allTodayDone = todayStats.totalVideos > 0 && todayStats.remainingVideos === 0;
 
   return (
     <div className="space-y-7">
-      {/* Clean Editorial Workspace Header matching main theme */}
-      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-[#E2E6B8] dark:border-[#243766]">
-        <div className="space-y-2 max-w-2xl">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] [text-wrap:balance]">
-            Oynatma Listeleri ve Ders İstatistikleri
-          </h1>
-          <p className="text-sm text-[#3B4C75] dark:text-[#CBD5EB] leading-relaxed">
-            Her oynatma listesi için ilerleme oranını, kalan süreyi, tahmini bitiş tarihini ve haftalık yoğunluğu ayrı ayrı takip edin.
+      {/* Section 1: Date Header + Prominent "Kaldığın yerden devam et" Card */}
+      <section className="space-y-5">
+        <div className="pb-4 border-b border-[#E2E6B8] dark:border-[#243766]">
+          <p className="text-xs font-medium text-[#5A6B91] dark:text-[#96A9CA]">
+            {data.formattedDate}
           </p>
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] mt-1">
+            Bugün
+          </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenAddModal}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Oynatma Listesi Ekle</span>
-          </button>
-          {courses.length === 0 && onLoadSampleCourses && (
-            <button
-              type="button"
-              onClick={onLoadSampleCourses}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] px-4 py-2.5 text-xs sm:text-sm font-medium text-[#162342] dark:text-[#FBFDD8] transition-colors whitespace-nowrap"
-            >
-              <span>Örnek Dersleri Yükle</span>
-            </button>
-          )}
-          {trashedCount > 0 && (
-            <button
-              type="button"
-              onClick={onOpenTrash}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] px-3.5 py-2.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
-            >
-              <Trash2 className="h-3.5 w-3.5 text-[#5A6B91] dark:text-[#96A9CA]" aria-hidden="true" />
-              <span>Çöp Kutusu ({trashedCount})</span>
-            </button>
-          )}
-        </div>
-      </section>
+        {/* Big "Kaldığın yerden devam et" Focal Card */}
+        {resume ? (
+          <div className="rounded-xl border border-[#324E90]/35 dark:border-[#53A2C7]/45 bg-white dark:bg-[#131E3A] p-6 sm:p-7 space-y-5">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-2 gap-y-0.5 text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+                  <span className="font-semibold text-[#324E90] dark:text-[#CFD661]">
+                    Kaldığın yerden devam et
+                  </span>
+                  <span aria-hidden="true" className="hidden sm:inline">
+                    ·
+                  </span>
+                  <p className="truncate">
+                    <span className="font-medium text-[#3B4C75] dark:text-[#CBD5EB]">
+                      {resume.course.title}
+                    </span>
+                    {resume.course.plan.playbackSpeed !== 1 && (
+                      <span className="font-mono tabular-nums">
+                        {' · '}
+                        {resume.course.plan.playbackSpeed}x hız
+                      </span>
+                    )}
+                  </p>
+                </div>
 
-      {/* Search, Category Filters & Sort Controls */}
-      <section className="flex flex-col gap-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#5A6B91] dark:text-[#96A9CA]" aria-hidden="true" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Oynatma listesi, kanal veya kategori ara..."
-              className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] pl-10 pr-4 py-2 text-sm text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-            />
-          </div>
+                <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] leading-snug">
+                  {resume.video.title}
+                </h2>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <label htmlFor="home-sort-select" className="text-xs font-medium text-[#5A6B91] dark:text-[#96A9CA] whitespace-nowrap">
-              Sırala:
-            </label>
-            <select
-              id="home-sort-select"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="rounded-lg border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-            >
-              <option value="recent">Eklenme Sırası</option>
-              <option value="progress">Tamamlanma (%)</option>
-              <option value="title">İsme Göre (A-Z)</option>
-            </select>
-          </div>
-        </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+                  <span>
+                    Kalan: {formatDurationTurkish(resume.effectiveRemainingSeconds)}
+                  </span>
+                  {(resume.video.watchedSeconds || 0) > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {formatDurationClock(resume.video.watchedSeconds)} /{' '}
+                        {formatDurationClock(resume.video.durationSeconds)}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-              selectedCategory === 'all'
-                ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
-                : 'border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C]'
-            }`}
-          >
-            Tümü ({courses.length})
-          </button>
-          {filterCategories.map((cat) => {
-            const count = categoryCounts.get(cat) ?? 0;
-            if (count === 0 && selectedCategory !== cat) return null;
-            return (
               <button
-                key={cat}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                  selectedCategory === cat
-                    ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
-                    : 'border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C]'
-                }`}
+                onClick={() =>
+                  onSelectCourseView(resume.course.id, 'studio', resume.video.id)
+                }
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-5 py-3 text-sm font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
               >
-                {cat} ({count})
+                <MonitorPlay className="h-4 w-4" aria-hidden="true" />
+                <span>Çalışma Ortamında Devam Et</span>
               </button>
-            );
-          })}
-        </div>
+            </div>
+
+            {/* Slim Progress Track */}
+            <div className="space-y-1.5">
+              <div className="h-2 w-full rounded-full bg-[#E6E9BE] dark:bg-[#1E2E54] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#324E90] to-[#53A2C7] dark:from-[#53A2C7] dark:to-[#CFD661] transition-[width] duration-300"
+                  style={{ width: `${resume.watchedPercent}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        ) : data.activeCoursesCount > 0 ? (
+          <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <CheckCircle2
+                className="h-6 w-6 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-bold text-[#162342] dark:text-[#FBFDD8]">
+                  Tüm videoların tamamlandı
+                </h2>
+                <p className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]">
+                  Aktif oynatma listelerindeki tüm videoları bitirdin. Sol panelden yeni bir liste ekleyebilirsin.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </section>
 
-      {/* Per-Playlist Statistics & Management Cards */}
-      <section className="space-y-4">
-        {filteredAndSortedCourses.length === 0 ? (
-          <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-12 text-center space-y-4">
-            <FolderOpen className="h-10 w-10 text-[#5A6B91] dark:text-[#96A9CA] mx-auto" aria-hidden="true" />
+      {/* Section 2: Today's Unified Video Plan + Completion / Remaining Summary */}
+      <section className="space-y-3" aria-labelledby="today-plan-heading">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h2
+            id="today-plan-heading"
+            className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]"
+          >
+            Bugünün Planı
+          </h2>
+
+          {todayStats.totalVideos > 0 && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+              <span>
+                Tamamlanan:{' '}
+                <strong className="font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                  {todayStats.completedVideos}/{todayStats.totalVideos}
+                </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Toplam kalan süre:{' '}
+                <strong className="font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                  {todayStats.remainingVideos === 0
+                    ? '0 dk'
+                    : formatDurationTurkish(todayStats.remainingEffectiveSeconds)}
+                </strong>
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Celebration State when all today's planned videos are completed */}
+        {allTodayDone && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/75 dark:bg-emerald-950/30 p-5 flex items-start gap-3.5"
+          >
+            <Sparkles
+              className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
-                {courses.length === 0
-                  ? 'Henüz kayıtlı oynatma listeniz yok.'
-                  : 'Aramanızla eşleşen oynatma listesi bulunamadı.'}
+              <p className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]">
+                Tebrikler! Bugünkü tüm derslerini tamamladın.
               </p>
-              <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
-                {courses.length === 0
-                  ? 'YouTube oynatma listesi bağlantısı ekleyerek veya örnek dersleri yükleyerek başlayabilirsiniz.'
-                  : 'Farklı bir arama kelimesi veya kategori seçmeyi deneyin.'}
+              <p className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]">
+                Bugün için planlanan {todayStats.completedVideos} videoyu (
+                {formatDurationTurkish(todayStats.totalEffectiveSeconds)}) bitirdin.
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={onOpenAddModal}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2 text-xs font-semibold transition-colors"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Yeni Liste Ekle</span>
-              </button>
-              {courses.length === 0 && onLoadSampleCourses && (
+          </div>
+        )}
+
+        {/* Empty / Guiding States when Today has no scheduled videos */}
+        {data.todayItems.length === 0 ? (
+          data.activeCoursesCount === 0 ? (
+            <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-10 text-center space-y-4">
+              <FolderOpen
+                className="h-9 w-9 text-[#5A6B91] dark:text-[#96A9CA] mx-auto"
+                aria-hidden="true"
+              />
+              <div className="space-y-1.5 max-w-md mx-auto">
+                <h3 className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]">
+                  Henüz çalışma planın yok
+                </h3>
+                <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA] leading-relaxed">
+                  Başlamak için sol paneldeki <strong className="font-semibold text-[#162342] dark:text-[#FBFDD8]">Liste Ekle</strong> butonundan bir YouTube oynatma listesi ekleyin.
+                </p>
+              </div>
+              {onLoadSampleCourses && (
                 <button
                   type="button"
                   onClick={onLoadSampleCourses}
@@ -310,346 +230,297 @@ export function HomeDashboardView({
                 </button>
               )}
             </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-            {filteredAndSortedCourses.map(({ course, schedule, metrics, paceSummary, nextVideoId, nextVideoTitle }) => {
-              const isEditing = editingCourseId === course.id;
-              const isActive = course.id === activeCourseId;
-              const isFreeMode = course.plan.goalMode === 'free';
-              const chartDays = schedule.slice(0, 7);
-              const dailyBudgetMins = Math.max(
-                15,
-                paceSummary.avgMinutesPerDay || course.plan.dailyMinutes
-              );
-              const maxMinutes = Math.max(
-                dailyBudgetMins * 1.25,
-                ...chartDays.map((d) => Math.ceil(d.effectiveTotalSeconds / 60)),
-                30
-              );
-
-              return (
-                <article
-                  key={course.id}
-                  className={`rounded-xl border bg-white dark:bg-[#131E3A] flex flex-col justify-between transition-colors ${
-                    isActive
-                      ? 'border-[#324E90] dark:border-[#53A2C7]'
-                      : 'border-[#E2E6B8] dark:border-[#243766] hover:border-[#53A2C7] dark:hover:border-[#3A5699]'
-                  }`}
+          ) : data.allPlannedFinished ? (
+            <div
+              role="status"
+              className="rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/75 dark:bg-emerald-950/30 p-7 text-center space-y-2"
+            >
+              <CheckCircle2
+                className="h-8 w-8 text-emerald-600 dark:text-emerald-400 mx-auto"
+                aria-hidden="true"
+              />
+              <h3 className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]">
+                Harika! Planlı tüm derslerin videolarını bitirdin.
+              </h3>
+              <p className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]">
+                Yeni bir oynatma listesi eklemek için sol paneldeki Liste Ekle butonunu kullanabilirsin.
+              </p>
+            </div>
+          ) : data.plannableCoursesCount === 0 ? (
+            <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-8 text-center space-y-2">
+              <CalendarDays
+                className="h-8 w-8 text-[#5A6B91] dark:text-[#96A9CA] mx-auto"
+                aria-hidden="true"
+              />
+              <h3 className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]">
+                Bugün için takvimli bir ders planı yok
+              </h3>
+              <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA] max-w-md mx-auto leading-relaxed">
+                Serbest çalışma modundaki derslerine aşağıdan devam edebilir veya sol paneldeki <strong className="font-semibold text-[#162342] dark:text-[#FBFDD8]">Liste Ekle</strong> butonundan günlük programlı bir liste ekleyebilirsin.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-8 text-center space-y-3">
+              <CalendarDays
+                className="h-8 w-8 text-[#5A6B91] dark:text-[#96A9CA] mx-auto"
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <h3 className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]">
+                  Bugün için planlanmış video bulunmuyor
+                </h3>
+                <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+                  {data.nextPlannedDate
+                    ? `Bir sonraki planlı çalışma günü: ${formatTurkishDate(data.nextPlannedDate)}.`
+                    : 'Çalışma günlerini ve günlük hedefini Çizelge sekmesinden düzenleyebilirsin.'}
+                </p>
+              </div>
+              {firstPlannableCourse && (
+                <button
+                  type="button"
+                  onClick={() => onSelectCourseView(firstPlannableCourse.id, 'schedule')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-4 py-2 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
                 >
-                  {/* Top Header: Metadata + Title / Inline Rename + Actions */}
-                  <div className="p-5 space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1 space-y-2">
-                        {/* Metadata Line */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5A6B91] dark:text-[#96A9CA]">
-                          {course.channel && (
-                            <>
-                              <span className="truncate max-w-[180px] font-medium text-[#3B4C75] dark:text-[#CBD5EB]">
-                                {course.channel}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                            </>
-                          )}
-                          <span className="tabular-nums">{metrics.totalVideos} video</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="tabular-nums">
-                            {formatDurationTurkish(metrics.totalSeconds)}
-                          </span>
-                          {isFreeMode && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="font-medium text-[#324E90] dark:text-[#53A2C7]">
-                                Serbest çalışma
-                              </span>
-                            </>
-                          )}
-                        </div>
+                  <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Çalışma Çizelgesini Aç</span>
+                </button>
+              )}
+            </div>
+          )
+        ) : (
+          <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] overflow-hidden">
+            {/* Slim Today Progress Bar */}
+            <div className="h-1.5 w-full bg-[#E6E9BE] dark:bg-[#1E2E54]">
+              <div
+                className="h-full bg-gradient-to-r from-[#324E90] to-[#53A2C7] dark:from-[#53A2C7] dark:to-[#CFD661] transition-[width] duration-300"
+                style={{ width: `${todayStats.completionPercent}%` }}
+              />
+            </div>
 
-                        {/* Title or Inline Rename Input */}
-                        {isEditing ? (
-                          <form
-                            onSubmit={(e) => submitEditingTitle(e, course.id)}
-                            className="flex items-center gap-2"
-                          >
-                            <input
-                              type="text"
-                              value={editingTitle}
-                              onChange={(e) => setEditingTitle(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
-                                  cancelEditingTitle();
-                                }
-                              }}
-                              maxLength={120}
-                              autoFocus
-                              aria-label="Yeni oynatma listesi adı"
-                              className="flex-1 min-w-0 rounded-lg border border-[#324E90] dark:border-[#53A2C7] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-display text-base font-semibold text-[#162342] dark:text-[#FBFDD8] focus:outline-none"
-                            />
-                            <button
-                              type="submit"
-                              aria-label="Yeni adı kaydet"
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] transition-colors"
-                            >
-                              <Check className="h-4 w-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={cancelEditingTitle}
-                              aria-label="Düzenlemeyi iptal et"
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] text-[#5A6B91] dark:text-[#96A9CA] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
-                            >
-                              <X className="h-4 w-4" />
-                            </button>
-                          </form>
-                        ) : (
-                          <div className="flex items-start gap-2">
-                            <h2 className="font-display text-lg font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] leading-snug line-clamp-2">
-                              {course.title}
-                            </h2>
-                          </div>
-                        )}
-                      </div>
-
-                      {!isEditing && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => startEditingTitle(course)}
-                            aria-label={`"${course.title}" adını değiştir`}
-                            title="İsmi değiştir"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6B91] dark:text-[#96A9CA] hover:bg-[#F4F6D2] hover:text-[#324E90] dark:hover:bg-[#1A284C] dark:hover:text-[#53A2C7] transition-colors"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDeleteCourse(course.id)}
-                            aria-label={`"${course.title}" listesini çöp kutusuna taşı`}
-                            title="Çöp kutusuna taşı"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6B91] dark:text-[#96A9CA] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400 transition-colors"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Per-Playlist Progress Bar */}
-                    <div className="space-y-1.5">
-                      <div className="h-1.5 w-full rounded-full bg-[#E6E9BE] dark:bg-[#1E2E54] overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#324E90] to-[#53A2C7] dark:from-[#53A2C7] dark:to-[#CFD661] transition-[width] duration-300"
-                          style={{ width: `${metrics.completionPercent}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Dedicated Per-Playlist 4-Stat Strip (hairline divided, single elevation) */}
-                    <div className="grid grid-cols-2 divide-x divide-y divide-[#E2E6B8] dark:divide-[#243766] rounded-lg border border-[#E2E6B8] dark:border-[#243766] overflow-hidden">
-                      <div className="p-3.5 space-y-1">
-                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
-                          İlerleme
-                        </span>
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="font-display text-lg font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
-                            %{metrics.completionPercent}
-                          </span>
-                          <span className="font-mono text-[11px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
-                            {metrics.completedVideos}/{metrics.totalVideos} video
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="p-3.5 space-y-1 border-t-0">
-                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
-                          Kalan Süre ({course.plan.playbackSpeed}x)
-                        </span>
-                        <div className="font-display text-lg font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8] truncate">
-                          {metrics.remainingVideos === 0
-                            ? '0 dk'
-                            : formatDurationTurkish(metrics.effectiveRemainingSeconds)}
-                        </div>
-                      </div>
-
-                      <div className="p-3.5 space-y-1">
-                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
-                          {isFreeMode ? 'Çalışma Modu' : 'Tahmini Bitiş'}
-                        </span>
-                        <div className="font-display text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8] truncate">
-                          {metrics.remainingVideos === 0
-                            ? 'Tamamlandı'
-                            : isFreeMode
-                              ? 'Serbest Çalışma'
-                              : metrics.estimatedFinishDate
-                                ? formatTurkishDate(metrics.estimatedFinishDate)
-                                : '—'}
-                        </div>
-                        <span className="block text-[11px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums truncate">
-                          {metrics.remainingVideos === 0
-                            ? isFreeMode
-                              ? `${metrics.totalVideos} video tamamlandı`
-                              : `${metrics.totalStudyDays} çalışma günü`
-                            : isFreeMode
-                              ? 'Takvim ve bitiş hedefi yok'
-                              : `${paceSummary.paceLabel} · ${paceSummary.plannedStudyDays} gün`}
-                        </span>
-                      </div>
-
-                      <div className="p-3.5 space-y-1">
-                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
-                          Çalışma Serisi
-                        </span>
-                        <div className="font-display text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
-                          {metrics.streakDays} gün
-                        </div>
-                        <span className="block text-[11px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums">
-                          İzlenen: {formatDurationTurkish(metrics.completedSeconds)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Compact 7-Day Workload Distribution + Next Video / Overdue Status */}
-                    {!isFreeMode && chartDays.length > 0 && (
-                      <div className="pt-1 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
-                          <span>İlk {chartDays.length} gün yoğunluğu</span>
-                          {metrics.overdueVideos.length > 0 ? (
-                            <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
-                              <CalendarClock className="h-3 w-3" aria-hidden="true" />
-                              <span>{metrics.overdueVideos.length} gecikmiş video</span>
-                            </span>
-                          ) : (
-                            <span className="font-mono tabular-nums">
-                              {paceSummary.goalMode === 'minutes'
-                                ? `Hedef ${dailyBudgetMins} dk/gün`
-                                : `Ort. ${dailyBudgetMins} dk/gün`}
-                            </span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-7 gap-1.5 items-end h-12 pt-1">
-                          {chartDays.map((day) => {
-                            const plannedMins = Math.round(day.effectiveTotalSeconds / 60);
-                            const doneMins = Math.round(
-                              day.videos
-                                .filter((v) => v.completed)
-                                .reduce(
-                                  (s, v) => s + getEffectiveVideoSeconds(v.durationSeconds, course.plan),
-                                  0
-                                ) / 60
-                            );
-                            const barHeightPct = Math.max(
-                              16,
-                              Math.min(100, (plannedMins / maxMinutes) * 100)
-                            );
-                            const doneHeightPct =
-                              plannedMins > 0
-                                ? Math.min(100, Math.round((doneMins / plannedMins) * 100))
-                                : 0;
-                            return (
-                              <div
-                                key={day.date}
-                                className="flex flex-col items-center h-full justify-end gap-1"
-                                title={`${formatTurkishDate(day.date)}: ${plannedMins} dk (${doneMins} dk tamamlandı)`}
-                              >
-                                <div className="w-full flex-1 flex items-end">
-                                  <div
-                                    className={`relative w-full rounded-t-sm overflow-hidden ${
-                                      day.isToday
-                                        ? 'bg-[#CFD661]/35 ring-1 ring-[#324E90]/50 dark:bg-[#324E90]/40 dark:ring-[#CFD661]/60'
-                                        : 'bg-[#E7EBC2] dark:bg-[#1E2E54]'
-                                    }`}
-                                    style={{ height: `${barHeightPct}%` }}
-                                  >
-                                    <div
-                                      className="absolute inset-x-0 bottom-0 bg-[#324E90] dark:bg-[#53A2C7]"
-                                      style={{ height: `${doneHeightPct}%` }}
-                                    />
-                                  </div>
-                                </div>
-                                <span
-                                  className={`text-[10px] leading-none tabular-nums truncate max-w-full ${
-                                    day.isToday
-                                      ? 'font-semibold text-[#324E90] dark:text-[#CFD661]'
-                                      : 'text-[#5A6B91] dark:text-[#96A9CA]'
-                                  }`}
-                                >
-                                  {day.isToday ? 'Bugün' : formatTurkishShortDate(day.date)}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Next video indicator */}
-                    {nextVideoTitle && (
-                      <p className="text-xs text-[#3B4C75] dark:text-[#CBD5EB] truncate">
-                        <span className="font-medium text-[#5A6B91] dark:text-[#96A9CA]">Sıradaki: </span>
-                        <span className="font-medium text-[#162342] dark:text-[#FBFDD8]">{nextVideoTitle}</span>
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Card Action Footer */}
-                  <div className="px-5 py-3.5 border-t border-[#E2E6B8] dark:border-[#243766] flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {!isFreeMode && (
-                        <button
-                          type="button"
-                          onClick={() => onSelectCourseView(course.id, 'schedule')}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] px-3 py-1.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
-                        >
-                          <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Çizelge</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourseView(course.id, 'videos')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] px-3 py-1.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
+            <ul className="divide-y divide-[#E2E6B8] dark:divide-[#243766]">
+              {data.todayItems.map(({ course, video, effectiveSeconds, remainingEffectiveSeconds }) => {
+                const isPartial = !video.completed && (video.watchedSeconds || 0) > 0;
+                return (
+                  <li
+                    key={`${course.id}:${video.id}`}
+                    className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-[#F9FAD8]/60 dark:hover:bg-[#1A284C]/60 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleCompleteInCourse(course.id, video.id)}
+                      aria-pressed={video.completed}
+                      aria-label={
+                        video.completed
+                          ? `"${video.title}" tamamlandı işaretini kaldır`
+                          : `"${video.title}" videosunu tamamlandı olarak işaretle`
+                      }
+                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-[#EFF2C8] dark:hover:bg-[#223361] transition-colors"
+                    >
+                      <span
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                          video.completed
+                            ? 'border-[#324E90] bg-[#324E90] text-[#FBFDD8] dark:border-[#53A2C7] dark:bg-[#53A2C7] dark:text-[#0D1529]'
+                            : 'border-[#B8BF82] dark:border-[#3A5699] bg-white dark:bg-[#0D1529]'
+                        }`}
                       >
-                        <ListVideo className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Videolar</span>
-                      </button>
-                    </div>
+                        {video.completed && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+                      </span>
+                    </button>
 
                     <button
                       type="button"
-                      onClick={() =>
-                        onSelectCourseView(
-                          course.id,
-                          nextVideoId ? 'studio' : isFreeMode ? 'videos' : 'schedule',
-                          nextVideoId
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
+                      onClick={() => onSelectCourseView(course.id, 'studio', video.id)}
+                      className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
                     >
-                      {nextVideoId ? (
-                        <>
-                          <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Çalışmaya Devam Et</span>
-                        </>
-                      ) : isFreeMode ? (
-                        <>
-                          <ListVideo className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Listeyi İncele</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Programı İncele</span>
-                        </>
-                      )}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div
+                          className={`text-sm font-medium leading-snug line-clamp-2 sm:truncate ${
+                            video.completed
+                              ? 'line-through text-[#5A6B91] dark:text-[#96A9CA]'
+                              : 'text-[#162342] dark:text-[#FBFDD8]'
+                          }`}
+                        >
+                          {video.title}
+                        </div>
+                        <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA] truncate">
+                          <span>{course.title}</span>
+                          {course.plan.playbackSpeed !== 1 && (
+                            <span className="font-mono tabular-nums">
+                              {' · '}
+                              {course.plan.playbackSpeed}x
+                            </span>
+                          )}
+                          {isPartial && (
+                            <span className="font-mono tabular-nums text-[#324E90] dark:text-[#CFD661]">
+                              {' · '}
+                              Kalan {formatDurationTurkish(remainingEffectiveSeconds)}
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 text-right font-mono text-xs tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] whitespace-nowrap">
+                        {formatDurationTurkish(effectiveSeconds)}
+                      </div>
                     </button>
-                  </div>
-                </article>
-              );
-            })}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
       </section>
+
+      {/* Overdue Videos: Collapsed by Default, Expandable Disclosure Section */}
+      {data.overdueItems.length > 0 && (
+        <section
+          aria-labelledby="overdue-videos-toggle"
+          className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] overflow-hidden"
+        >
+          <button
+            id="overdue-videos-toggle"
+            type="button"
+            aria-expanded={overdueOpen}
+            onClick={() => setOverdueOpen((prev) => !prev)}
+            className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-[#F9FAD8]/70 dark:hover:bg-[#1A284C]/70 transition-colors"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <ChevronRight
+                className={`h-4 w-4 text-[#5A6B91] dark:text-[#96A9CA] shrink-0 transition-transform ${
+                  overdueOpen ? 'rotate-90' : ''
+                }`}
+                aria-hidden="true"
+              />
+              <CalendarClock
+                className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8] truncate">
+                Geciken Videolar
+              </span>
+              <span className="font-mono text-xs tabular-nums text-amber-700 dark:text-amber-400 shrink-0">
+                ({data.overdueItems.length})
+              </span>
+            </div>
+
+            <span className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA] whitespace-nowrap shrink-0">
+              {formatDurationTurkish(data.overdueRemainingEffectiveSeconds)}
+            </span>
+          </button>
+
+          {overdueOpen && (
+            <ul className="border-t border-[#E2E6B8] dark:border-[#243766] divide-y divide-[#E2E6B8] dark:divide-[#243766]">
+              {data.overdueItems.map(({ course, video, scheduledDate, effectiveSeconds }) => (
+                <li
+                  key={`overdue:${course.id}:${video.id}`}
+                  className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-[#F9FAD8]/60 dark:hover:bg-[#1A284C]/60 transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onToggleCompleteInCourse(course.id, video.id)}
+                    aria-pressed={video.completed}
+                    aria-label={`"${video.title}" gecikmiş videosunu tamamlandı olarak işaretle`}
+                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-[#EFF2C8] dark:hover:bg-[#223361] transition-colors"
+                  >
+                    <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-[#B8BF82] dark:border-[#3A5699] bg-white dark:bg-[#0D1529]" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectCourseView(course.id, 'studio', video.id)}
+                    className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="text-sm font-medium text-[#162342] dark:text-[#FBFDD8] line-clamp-2 sm:truncate">
+                        {video.title}
+                      </div>
+                      <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA] truncate">
+                        <span>{course.title}</span>
+                        {' · '}
+                        <span className="text-amber-700 dark:text-amber-400">
+                          Planlanan: {formatTurkishShortDate(scheduledDate)}
+                        </span>
+                        {course.plan.playbackSpeed !== 1 && (
+                          <span className="font-mono tabular-nums">
+                            {' · '}
+                            {course.plan.playbackSpeed}x
+                          </span>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="shrink-0 font-mono text-xs tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] whitespace-nowrap">
+                      {formatDurationTurkish(effectiveSeconds)}
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* Section 3: Free-Mode Courses (Excluded from Daily Plan) */}
+      {data.freeCourses.length > 0 && (
+        <section className="space-y-3" aria-labelledby="free-courses-heading">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2
+              id="free-courses-heading"
+              className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]"
+            >
+              Serbest Çalışma Dersleri
+            </h2>
+            <span className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+              Günlük plana dahil edilmez
+            </span>
+          </div>
+
+          <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] divide-y divide-[#E2E6B8] dark:divide-[#243766] overflow-hidden">
+            {data.freeCourses.map(({ course, metrics, nextVideo }) => {
+              const targetView = nextVideo ? 'studio' : 'videos';
+              return (
+                <button
+                  key={course.id}
+                  type="button"
+                  onClick={() => onSelectCourseView(course.id, targetView, nextVideo?.id)}
+                  className="w-full flex items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-[#F9FAD8]/70 dark:hover:bg-[#1A284C]/70 transition-colors"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8] truncate">
+                      {course.title}
+                    </div>
+                    <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA] truncate">
+                      {nextVideo ? `Sıradaki: ${nextVideo.title}` : 'Tüm videolar tamamlandı'}
+                      {' · '}
+                      <span className="font-mono tabular-nums">
+                        {metrics.completedVideos}/{metrics.totalVideos} video
+                      </span>
+                      {metrics.remainingVideos > 0 && (
+                        <>
+                          {' · '}
+                          <span className="font-mono tabular-nums">
+                            Kalan {formatDurationTurkish(metrics.effectiveRemainingSeconds)}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]">
+                      %{metrics.completionPercent}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#324E90] dark:text-[#53A2C7] whitespace-nowrap">
+                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{nextVideo ? 'Devam Et' : 'İncele'}</span>
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
-}
+});

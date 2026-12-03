@@ -100,7 +100,7 @@ function extractTimestampsFromNotes(notes: string, maxDuration: number): NoteTim
   return results;
 }
 
-export function StudioView({
+export const StudioView = React.memo(function StudioView({
   course,
   activeVideoId,
   onSelectVideo,
@@ -159,7 +159,7 @@ export function StudioView({
     };
   }, []);
 
-  // Sync local liveSeconds when user switches active video or toggles completion externally
+  // Sync local liveSeconds when user switches active course or video
   useEffect(() => {
     if (!video) return;
     prevCompletedRef.current = video.completed;
@@ -168,17 +168,19 @@ export function StudioView({
     setSyncStatus('ready');
     setNotesCopied(false);
     lastPersistMsRef.current = 0;
-  }, [video?.id]);
+  }, [course.id, video?.id]);
 
   useEffect(() => {
     if (!video || isScrubbingRef.current) return;
-    const becameCompleted = !prevCompletedRef.current && video.completed;
+    const prevCompleted = prevCompletedRef.current;
     prevCompletedRef.current = video.completed;
 
-    if (becameCompleted) {
+    if (!prevCompleted && video.completed) {
       setLiveSeconds(video.durationSeconds);
-    } else if (syncStatus !== 'playing') {
-      setLiveSeconds(video.completed ? video.durationSeconds : video.watchedSeconds);
+    } else if (prevCompleted && !video.completed) {
+      setLiveSeconds(video.watchedSeconds);
+    } else if (!video.completed && syncStatus !== 'playing' && syncStatus !== 'loading') {
+      setLiveSeconds(video.watchedSeconds);
     }
   }, [video?.completed, video?.watchedSeconds, video?.durationSeconds, syncStatus]);
 
@@ -892,4 +894,4 @@ export function StudioView({
       </div>
     </div>
   );
-}
+});

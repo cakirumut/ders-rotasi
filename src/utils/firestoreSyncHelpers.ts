@@ -281,8 +281,15 @@ function stableProfileFingerprint(state: StudyAppState): string {
   });
 }
 
+const courseFingerprintCache = new WeakMap<CoursePlaylist, string>();
+
 function stableCourseFingerprint(course: CoursePlaylist): string {
-  return JSON.stringify({
+  const cached = courseFingerprintCache.get(course);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const hash = JSON.stringify({
     id: course.id,
     title: course.title,
     channel: course.channel?.trim() || null,
@@ -318,6 +325,8 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
       Object.entries(course.manualDayOverrides || {}).sort(([a], [b]) => a.localeCompare(b))
     ),
   });
+  courseFingerprintCache.set(course, hash);
+  return hash;
 }
 
 export function computeSyncFingerprint(state: StudyAppState): SyncFingerprint {

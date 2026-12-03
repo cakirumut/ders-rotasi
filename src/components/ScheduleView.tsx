@@ -41,7 +41,7 @@ const SPEED_OPTIONS = [1, 1.25, 1.5, 1.75, 2];
 // Display week starting Monday (1..6, 0)
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-export function ScheduleView({
+export const ScheduleView = React.memo(function ScheduleView({
   course,
   schedule,
   onUpdatePlan,
@@ -62,14 +62,17 @@ export function ScheduleView({
           ? schedule[schedule.length - 1].date
           : null;
 
-    const remainingEffectiveSeconds = course.videos
-      .filter((v) => !v.completed)
-      .reduce((sum, v) => sum + getEffectiveVideoSeconds(v.durationSeconds, course.plan), 0);
-
-    const totalEffectiveSeconds = course.videos.reduce(
-      (sum, v) => sum + getEffectiveVideoSeconds(v.durationSeconds, course.plan),
-      0
-    );
+    let remainingEffectiveSeconds = 0;
+    let totalEffectiveSeconds = 0;
+    let remainingVideoCount = 0;
+    for (const v of course.videos) {
+      const eff = getEffectiveVideoSeconds(v.durationSeconds, course.plan);
+      totalEffectiveSeconds += eff;
+      if (!v.completed) {
+        remainingVideoCount += 1;
+        remainingEffectiveSeconds += eff;
+      }
+    }
 
     return {
       finishDate,
@@ -77,6 +80,7 @@ export function ScheduleView({
       totalStudyDays: schedule.length,
       remainingEffectiveSeconds,
       totalEffectiveSeconds,
+      remainingVideoCount,
     };
   }, [course.videos, course.plan, schedule]);
 
@@ -87,10 +91,7 @@ export function ScheduleView({
 
   const hasOverrides = Object.keys(course.manualDayOverrides || {}).length > 0;
   const currentGoalMode: StudyGoalMode = course.plan.goalMode ?? 'minutes';
-  const remainingVideoCount = useMemo(
-    () => course.videos.filter((v) => !v.completed).length,
-    [course.videos]
-  );
+  const remainingVideoCount = summary.remainingVideoCount;
   const currentTargetDays = Math.max(
     1,
     Math.min(
@@ -858,4 +859,4 @@ export function ScheduleView({
       )}
     </div>
   );
-}
+});

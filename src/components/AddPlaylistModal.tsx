@@ -36,6 +36,7 @@ import {
 } from '../utils/scheduler';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { detectCourseCategory } from '../utils/categoryDetector';
+import { cleanPlaylistVideoTitles } from '../utils/titleCleaner';
 
 interface AddPlaylistModalProps {
   open: boolean;
@@ -105,6 +106,7 @@ export function AddPlaylistModal({
   const [playbackSpeed, setPlaybackSpeed] = useState(1.25);
   const [studyDays, setStudyDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [startDate, setStartDate] = useState<string>(getTodayIso());
+  const [cleanTopicTitles, setCleanTopicTitles] = useState(true);
 
   useEffect(() => {
     if (categories.length > 0 && !categories.includes(category)) {
@@ -139,6 +141,7 @@ export function AddPlaylistModal({
     setPlaybackSpeed(1.25);
     setStudyDays([1, 2, 3, 4, 5]);
     setStartDate(today);
+    setCleanTopicTitles(true);
     onClose();
   }, [onClose]);
 
@@ -153,13 +156,35 @@ export function AddPlaylistModal({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [open, resetAndClose]);
 
+  const cleanedVideoTitles = useMemo(() => {
+    if (!fetched || fetched.videos.length === 0) return [];
+    return cleanPlaylistVideoTitles(
+      fetched.videos.map((v) => v.title),
+      { playlistTitle: fetched.title, channel: fetched.channel }
+    );
+  }, [fetched]);
+
+  const cleanedPreviewSamples = useMemo(() => {
+    if (!fetched) return [];
+    const samples: { raw: string; clean: string }[] = [];
+    for (let i = 0; i < fetched.videos.length; i++) {
+      const raw = fetched.videos[i].title;
+      const clean = cleanedVideoTitles[i] ?? raw;
+      if (clean !== raw) {
+        samples.push({ raw, clean });
+        if (samples.length >= 2) break;
+      }
+    }
+    return samples;
+  }, [fetched, cleanedVideoTitles]);
+
   const livePreview = useMemo(() => {
     if (!open || goalMode === 'free' || !fetched || fetched.videos.length === 0) return null;
     const today = getTodayIso();
     const previewCourse: CoursePlaylist = {
       id: 'preview-course',
-      title: courseTitle.trim() || fetched.title,
-      category,
+      title: fetched.title,
+      category: 'Genel',
       createdAt: today,
       videos: fetched.videos.map((v, idx) => ({
         id: `preview-v-${idx}`,
@@ -188,8 +213,6 @@ export function AddPlaylistModal({
   }, [
     open,
     fetched,
-    courseTitle,
-    category,
     dailyMinutes,
     goalMode,
     targetDays,
@@ -400,7 +423,7 @@ export function AddPlaylistModal({
     const videos: VideoItem[] = fetched.videos.map((v, idx) => ({
       id: `${nowId}-v${idx + 1}`,
       youtubeId: v.youtubeId,
-      title: v.title,
+      title: cleanTopicTitles ? cleanedVideoTitles[idx] || v.title : v.title,
       durationSeconds: v.durationSeconds,
       watchedSeconds: 0,
       completed: false,
@@ -562,16 +585,60 @@ export function AddPlaylistModal({
               )}
 
               {fetched && (
-                <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-3 space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{fetched.title}</span>
+                <div className="space-y-2.5">
+                  <div className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-3 space-y-1">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>{fetched.title}</span>
+                    </div>
+                    <p className="text-xs text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
+                      {fetched.channel} · {fetched.videos.length} video · Toplam{' '}
+                      {formatDurationTurkish(activeTotalSeconds)}
+                      {fetched.authenticated ? ' · Google hesabı ile doğrulandı' : ''}
+                    </p>
                   </div>
-                  <p className="text-xs text-emerald-700 dark:text-emerald-400 font-mono tabular-nums">
-                    {fetched.channel} · {fetched.videos.length} video · Toplam{' '}
-                    {formatDurationTurkish(activeTotalSeconds)}
-                    {fetched.authenticated ? ' · Google hesabı ile doğrulandı' : ''}
-                  </p>
+
+                  {cleanedPreviewSamples.length > 0 && (
+                    <div className="rounded-lg border border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] px-4 py-3 space-y-2">
+                      <label className="flex items-start gap-2.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={cleanTopicTitles}
+                          onChange={(e) => setCleanTopicTitles(e.target.checked)}
+                          className="mt-0.5 h-4 w-4 rounded border-[#C9D092] text-[#324E90] accent-[#324E90] dark:accent-[#53A2C7]"
+                        />
+                        <div className="min-w-0 space-y-0.5">
+                          <span className="block text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                            Sadece konu adlarını al
+                          </span>
+                          <span className="block text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
+                            Sıra numarası, gün bilgisi (1. Gün) ve tekrar eden ders/kanal eklerini otomatik temizler.
+                          </span>
+                        </div>
+                      </label>
+
+                      {cleanTopicTitles && (
+                        <ul className="pl-6 space-y-1 border-t border-[#E2E6B8] dark:border-[#243766] pt-2">
+                          {cleanedPreviewSamples.map((sample, idx) => (
+                            <li
+                              key={idx}
+                              className="text-[11px] text-[#3B4C75] dark:text-[#CBD5EB] flex flex-wrap items-baseline gap-1.5"
+                            >
+                              <span className="line-through text-[#5A6B91] dark:text-[#96A9CA] truncate max-w-[260px]">
+                                {sample.raw}
+                              </span>
+                              <span aria-hidden="true" className="text-[#5A6B91] dark:text-[#96A9CA]">
+                                →
+                              </span>
+                              <span className="font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                                {sample.clean}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </form>

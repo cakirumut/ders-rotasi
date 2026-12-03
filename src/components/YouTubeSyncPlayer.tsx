@@ -32,6 +32,9 @@ interface YTPlayerInstance {
   pauseVideo(): void;
   setPlaybackRate(rate: number): void;
   getAvailablePlaybackRates?(): number[];
+  setPlaybackQuality?(suggestedQuality: string): void;
+  getAvailableQualityLevels?(): string[];
+  getPlaybackQuality?(): string;
 }
 
 export interface YouTubeSyncPlayerHandle {
@@ -173,6 +176,26 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
       let cancelled = false;
       let pendingInitialSeek =
         initialStartRef.current >= 1 ? Math.floor(initialStartRef.current) : 0;
+      let qualityForceCount = 0;
+
+      const enforce1080pQuality = (target: YTPlayerInstance) => {
+        if (typeof target.setPlaybackQuality !== 'function') return;
+        try {
+          const available = target.getAvailableQualityLevels?.() ?? [];
+          const currentQ = target.getPlaybackQuality?.();
+          const preferredOrder = ['hd1080', 'hd720', 'large', 'medium', 'small'];
+          const desiredQuality =
+            available.length > 0
+              ? preferredOrder.find((q) => available.includes(q)) ?? 'hd1080'
+              : 'hd1080';
+          if (currentQ !== desiredQuality) {
+            target.setPlaybackQuality(desiredQuality);
+          }
+        } catch {
+          // ignore if player quality API is unavailable
+        }
+      };
+
       setEmbedError(null);
       onLiveTimeRef.current(initialStartRef.current, 0, 'loading', videoId);
 
@@ -233,6 +256,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
               rel: 0,
               modestbranding: 1,
               enablejsapi: 1,
+              vq: 'hd1080',
               origin: window.location.origin,
               ...(startAt ? { start: startAt } : {}),
             },
@@ -241,6 +265,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                 if (cancelled) return;
                 try {
                   event.target.setPlaybackRate(speedRef.current);
+                  enforce1080pQuality(event.target);
                   const dur = event.target.getDuration();
                   const cur = event.target.getCurrentTime();
                   onLiveTimeRef.current(
@@ -253,10 +278,20 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                   onLiveTimeRef.current(initialStartRef.current, 0, 'ready', videoId);
                 }
               },
+              onPlaybackQualityChange: (event: { data: string; target: YTPlayerInstance }) => {
+                if (cancelled || qualityForceCount >= 3) return;
+                if (event.data !== 'hd1080') {
+                  qualityForceCount += 1;
+                  enforce1080pQuality(event.target);
+                }
+              },
               onStateChange: (event: { data: number; target: YTPlayerInstance }) => {
                 if (cancelled || !window.YT) return;
                 const state = event.data;
                 const PS = window.YT.PlayerState;
+                if (state === PS.CUED || state === PS.BUFFERING || state === PS.PLAYING) {
+                  enforce1080pQuality(event.target);
+                }
                 let cur = 0;
                 let dur = 0;
                 try {
