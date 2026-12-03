@@ -184,8 +184,8 @@ export function StudioView({
 
   if (!video) {
     return (
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-12 text-center">
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+      <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-12 text-center">
+        <p className="text-sm text-[#3B4C75] dark:text-[#CBD5EB]">
           Çalışmak için oynatma listenizde en az bir video bulunmalıdır.
         </p>
       </div>
@@ -233,7 +233,7 @@ export function StudioView({
       {/* Studio Top Strip: Video Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+          <div className="flex items-center gap-2 text-xs text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums">
             <span>
               Video {activeIndex + 1} / {course.videos.length}
             </span>
@@ -248,7 +248,7 @@ export function StudioView({
               </>
             )}
           </div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100 mt-1 truncate">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] mt-1 truncate">
             {video.title}
           </h1>
         </div>
@@ -259,7 +259,7 @@ export function StudioView({
             disabled={!prevVideo}
             onClick={() => prevVideo && onSelectVideo(prevVideo.id)}
             aria-label="Önceki video"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             <span>Önceki</span>
@@ -269,7 +269,7 @@ export function StudioView({
             disabled={!nextVideo}
             onClick={() => nextVideo && onSelectVideo(nextVideo.id)}
             aria-label="Sonraki video"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <span>Sonraki</span>
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -280,7 +280,7 @@ export function StudioView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left 7 Cols: Video Player / Interactive Progress Scrubber + Quick Course Queue */}
         <div className="lg:col-span-7 space-y-6">
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
+          <section className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] overflow-hidden">
             {hasYouTubePlayer && video.youtubeId ? (
               <YouTubeSyncPlayer
                 ref={playerRef}
@@ -292,19 +292,19 @@ export function StudioView({
                 onVideoEnded={handleVideoEnded}
               />
             ) : (
-              <div className="p-6 sm:p-8 bg-slate-900 dark:bg-slate-950 text-slate-100 space-y-6">
+              <div className="p-6 sm:p-8 bg-[#162342] dark:bg-[#0D1529] text-[#FBFDD8] space-y-6">
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-1">
-                    <p className="text-xs text-slate-400">Etkileşimli Video İlerleme Takibi</p>
-                    <p className="font-display text-lg font-semibold text-white">{video.title}</p>
+                    <p className="text-xs text-[#96A9CA]">Etkileşimli Video İlerleme Takibi</p>
+                    <p className="font-display text-lg font-semibold text-[#FBFDD8]">{video.title}</p>
                   </div>
-                  <span className="font-mono text-lg font-semibold tabular-nums text-teal-400 shrink-0">
+                  <span className="font-mono text-lg font-semibold tabular-nums text-[#CFD661] shrink-0">
                     %{pct}
                   </span>
                 </div>
 
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-300">
+                  <div className="flex items-center justify-between text-xs font-mono tabular-nums text-[#CBD5EB]">
                     <span>İzlenen: {formatDurationClock(watchedSec)}</span>
                     <span>Toplam: {formatDurationClock(displayDuration)}</span>
                   </div>
@@ -316,7 +316,7 @@ export function StudioView({
                     step={15}
                     value={watchedSec}
                     onChange={(e) => commitSeek(Number(e.target.value))}
-                    className="w-full accent-teal-400 cursor-pointer"
+                    className="w-full accent-[#53A2C7] cursor-pointer"
                   />
                 </div>
 
@@ -324,14 +324,14 @@ export function StudioView({
                   <button
                     type="button"
                     onClick={() => handleStepWatched(5 * 60)}
-                    className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 font-mono text-xs text-slate-100 transition-colors whitespace-nowrap"
+                    className="rounded-lg bg-[#243766] hover:bg-[#324E90] px-3 py-2 font-mono text-xs text-[#FBFDD8] transition-colors whitespace-nowrap"
                   >
                     +5 dk ilerle
                   </button>
                   <button
                     type="button"
                     onClick={() => handleStepWatched(15 * 60)}
-                    className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-2 font-mono text-xs text-slate-100 transition-colors whitespace-nowrap"
+                    className="rounded-lg bg-[#243766] hover:bg-[#324E90] px-3 py-2 font-mono text-xs text-[#FBFDD8] transition-colors whitespace-nowrap"
                   >
                     +15 dk ilerle
                   </button>
@@ -339,7 +339,7 @@ export function StudioView({
                     <button
                       type="button"
                       onClick={() => commitSeek(0)}
-                      className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:text-white hover:border-slate-500 transition-colors whitespace-nowrap"
+                      className="rounded-lg border border-[#3A5699] px-3 py-2 text-xs text-[#CBD5EB] hover:text-[#FBFDD8] hover:border-[#53A2C7] transition-colors whitespace-nowrap"
                     >
                       Sıfırla
                     </button>
@@ -351,29 +351,29 @@ export function StudioView({
             {/* Action Bar & Live-Synced Progress Slider below YouTube Player */}
             <div className="p-5 space-y-4">
               {hasYouTubePlayer && (
-                <div className="space-y-2.5 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="space-y-2.5 pb-4 border-b border-[#E2E6B8] dark:border-[#243766]">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+                      <span className="font-mono font-semibold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
                         {formatDurationClock(watchedSec)}
                       </span>
-                      <span className="text-slate-400" aria-hidden="true">
+                      <span className="text-[#5A6B91] dark:text-[#96A9CA]" aria-hidden="true">
                         /
                       </span>
-                      <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      <span className="font-mono tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
                         {formatDurationClock(displayDuration)}
                       </span>
-                      <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">
+                      <span className="text-[#DCE0AC] dark:text-[#2A3F73]" aria-hidden="true">
                         ·
                       </span>
                       <span
                         data-testid="player-sync-status"
-                        className="text-teal-700 dark:text-teal-400 font-medium"
+                        className="text-[#324E90] dark:text-[#53A2C7] font-medium"
                       >
                         {SYNC_STATUS_LABELS[syncStatus]}
                       </span>
                     </div>
-                    <span className="font-mono font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                    <span className="font-mono font-semibold tabular-nums text-[#162342] dark:text-[#CFD661]">
                       %{pct}
                     </span>
                   </div>
@@ -406,7 +406,7 @@ export function StudioView({
                     onKeyUp={(e) => {
                       commitSeek(Number((e.target as HTMLInputElement).value));
                     }}
-                    className="w-full accent-teal-600 dark:accent-teal-500 cursor-pointer"
+                    className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
                   />
 
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -414,19 +414,19 @@ export function StudioView({
                       <button
                         type="button"
                         onClick={() => handleStepWatched(-15)}
-                        className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                        className="rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2 py-1 font-mono text-[11px] tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
                       >
                         -15 sn
                       </button>
                       <button
                         type="button"
                         onClick={() => handleStepWatched(15)}
-                        className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                        className="rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2 py-1 font-mono text-[11px] tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
                       >
                         +15 sn
                       </button>
                     </div>
-                    <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                    <span className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
                       Kaydırıcıyı sürükleyerek videoda istediğiniz saniyeye atlayabilirsiniz.
                     </span>
                   </div>
@@ -442,7 +442,7 @@ export function StudioView({
                     className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                       video.completed
                         ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                        : 'bg-teal-700 dark:bg-teal-600 text-white hover:bg-teal-800 dark:hover:bg-teal-500'
+                        : 'bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529]'
                     }`}
                   >
                     <Check className="h-4 w-4" aria-hidden="true" />
@@ -456,7 +456,7 @@ export function StudioView({
                     className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                       video.bookmarked
                         ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
-                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        : 'border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#223361]'
                     }`}
                   >
                     <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
@@ -469,7 +469,7 @@ export function StudioView({
                     href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtubeId)}&t=${Math.floor(watchedSec)}s`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-teal-700 dark:text-slate-400 dark:hover:text-teal-400 transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#5A6B91] hover:text-[#324E90] dark:text-[#96A9CA] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap"
                   >
                     <span>YouTube&apos;da aç</span>
                     <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -482,17 +482,17 @@ export function StudioView({
           {/* Compact Playlist Queue inside Studio */}
           <section
             aria-label="Ders akışı"
-            className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden"
+            className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] overflow-hidden"
           >
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
-              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#E2E6B8] dark:border-[#243766]">
+              <h2 className="font-display text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
                 Ders Akışı
               </h2>
-              <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+              <span className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
                 {course.videos.filter((v) => v.completed).length} / {course.videos.length} tamamlandı
               </span>
             </div>
-            <ul className="divide-y divide-slate-200 dark:divide-slate-800 max-h-64 overflow-y-auto">
+            <ul className="divide-y divide-[#E2E6B8] dark:divide-[#243766] max-h-64 overflow-y-auto">
               {course.videos.map((item, idx) => {
                 const isCurrent = item.id === video.id;
                 return (
@@ -503,25 +503,25 @@ export function StudioView({
                       aria-current={isCurrent ? 'true' : undefined}
                       className={`flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left text-xs transition-colors ${
                         isCurrent
-                          ? 'bg-teal-50/80 dark:bg-teal-950/40 text-teal-900 dark:text-teal-200 font-semibold'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          ? 'bg-[#CFD661]/30 dark:bg-[#1A284C] text-[#223668] dark:text-[#CFD661] font-semibold'
+                          : 'text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F9FAD8] dark:hover:bg-[#1A284C]/60'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="font-mono text-[11px] tabular-nums text-slate-400 w-5 shrink-0">
+                        <span className="font-mono text-[11px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA] w-5 shrink-0">
                           {String(idx + 1).padStart(2, '0')}
                         </span>
                         <span
                           className={`truncate ${
                             item.completed && !isCurrent
-                              ? 'line-through text-slate-400 dark:text-slate-500'
+                              ? 'line-through text-[#5A6B91] dark:text-[#96A9CA]/70'
                               : ''
                           }`}
                         >
                           {item.title}
                         </span>
                       </div>
-                      <span className="font-mono text-[11px] tabular-nums text-slate-400 shrink-0">
+                      <span className="font-mono text-[11px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA] shrink-0">
                         {formatDurationClock(item.durationSeconds)}
                       </span>
                     </button>
@@ -535,17 +535,17 @@ export function StudioView({
         {/* Right 5 Cols: Focus Timer & Video Study Notes */}
         <div className="lg:col-span-5 space-y-6">
           {/* Focus Timer */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-4">
+          <section className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="font-display text-base font-semibold text-[#162342] dark:text-[#FBFDD8]">
                 Odak Zamanlayıcı
               </h2>
-              <span className="text-xs text-slate-500 dark:text-slate-400">
+              <span className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
                 {timerRunning ? 'Çalışılıyor' : 'Hazır'}
               </span>
             </div>
 
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1">
+            <div className="flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1">
               {TIMER_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
@@ -554,8 +554,8 @@ export function StudioView({
                   aria-pressed={presetId === preset.id}
                   className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                     presetId === preset.id
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      ? 'bg-white dark:bg-[#131E3A] text-[#162342] dark:text-[#FBFDD8] shadow-xs font-semibold'
+                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
                   }`}
                 >
                   {preset.id === 'pomodoro' ? '25 dk' : preset.id === 'deep' ? '50 dk' : '5 dk mola'}
@@ -565,7 +565,7 @@ export function StudioView({
 
             <div
               data-testid="focus-timer-display"
-              className="py-3 text-center font-mono text-4xl font-semibold tabular-nums tracking-tight text-slate-900 dark:text-slate-100"
+              className="py-3 text-center font-mono text-4xl font-semibold tabular-nums tracking-tight text-[#162342] dark:text-[#FBFDD8]"
             >
               {formatDurationClock(timerSecondsLeft)}
             </div>
@@ -574,7 +574,7 @@ export function StudioView({
               <button
                 type="button"
                 onClick={() => setTimerRunning((r) => !r)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 py-2 text-xs font-semibold text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-200 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
               >
                 {timerRunning ? (
                   <>
@@ -592,7 +592,7 @@ export function StudioView({
                 type="button"
                 onClick={() => handleSelectPreset(presetId)}
                 aria-label="Zamanlayıcıyı sıfırla"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] px-3 py-2 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors whitespace-nowrap"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Sıfırla</span>
@@ -601,18 +601,18 @@ export function StudioView({
           </section>
 
           {/* Study Notes */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-3">
+          <section className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="video-study-notes"
-                className="font-display text-base font-semibold text-slate-900 dark:text-slate-100"
+                className="font-display text-base font-semibold text-[#162342] dark:text-[#FBFDD8]"
               >
                 Ders Notları
               </label>
               <button
                 type="button"
                 onClick={handleInsertTimestamp}
-                className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2.5 py-1 font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300 hover:border-teal-600 hover:text-teal-700 dark:hover:text-teal-400 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2.5 py-1 font-mono text-xs tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap"
               >
                 <Clock className="h-3 w-3" aria-hidden="true" />
                 <span>Zaman ekle ({formatDurationClock(watchedSec)})</span>
@@ -625,9 +625,9 @@ export function StudioView({
               value={video.notes}
               onChange={(e) => onUpdateNotes(video.id, e.target.value)}
               placeholder="Önemli formülleri, kavramları veya tekrar edeceğiniz dakikaları buraya not alın..."
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900 px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 focus:bg-white dark:focus:bg-slate-900 focus:outline-none resize-y"
+              className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] px-3.5 py-2.5 text-sm leading-relaxed text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:bg-white dark:focus:bg-[#1A284C] focus:outline-none resize-y"
             />
-            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+            <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
               Notlarınız Google hesabınızla Firebase veritabanına otomatik olarak kaydedilir.
             </p>
           </section>

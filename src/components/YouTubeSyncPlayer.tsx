@@ -325,20 +325,20 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
     if (!isValidYouTubeVideoId(videoId)) return null;
 
     return (
-      <div className="relative aspect-video w-full bg-slate-950">
+      <div className="relative aspect-video w-full bg-[#0D1529]">
         <div
           ref={containerRef}
           aria-label={`${title} video oynatıcısı`}
           className="h-full w-full"
         />
         {embedError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950 p-6 text-center text-slate-200">
-            <p className="max-w-md text-xs leading-relaxed text-slate-300">{embedError}</p>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#0D1529] p-6 text-center text-[#FBFDD8]">
+            <p className="max-w-md text-xs leading-relaxed text-[#CBD5EB]">{embedError}</p>
             <a
               href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-500 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#53A2C7] px-4 py-2 text-xs font-semibold text-[#0D1529] hover:bg-[#66B2D5] transition-colors"
             >
               <span>YouTube&apos;da İzle</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

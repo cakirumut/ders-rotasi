@@ -331,7 +331,7 @@ export function AddPlaylistModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0D1529]/60 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-playlist-title"
@@ -339,12 +339,12 @@ export function AddPlaylistModal({
         if (e.target === e.currentTarget) resetAndClose();
       }}
     >
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] shadow-xl overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] shadow-xl overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E6B8] dark:border-[#243766] shrink-0">
           <h2
             id="add-playlist-title"
-            className="font-display text-lg font-bold text-slate-900 dark:text-slate-100"
+            className="font-display text-lg font-bold text-[#162342] dark:text-[#FBFDD8]"
           >
             Yeni Oynatma Listesi ve Program Oluştur
           </h2>
@@ -352,7 +352,7 @@ export function AddPlaylistModal({
             type="button"
             onClick={resetAndClose}
             aria-label="Pencereyi kapat"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100 transition-colors"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#5A6B91] dark:text-[#96A9CA] hover:bg-[#F4F6D2] hover:text-[#162342] dark:hover:bg-[#1A284C] dark:hover:text-[#FBFDD8] transition-colors"
           >
             <X className="h-5 w-5" />
           </button>
@@ -362,23 +362,23 @@ export function AddPlaylistModal({
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           <div className="space-y-4">
             {/* YouTube Account Connection Strip for Katıl / Members-Only & Private Playlists */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-4 py-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] px-4 py-3">
               {googleUser && youtubeAccessToken ? (
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  <p className="text-xs font-semibold text-[#162342] dark:text-[#FBFDD8] truncate">
                     YouTube bağlı · {googleUser.email || googleUser.displayName}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] mt-0.5">
                     Katıl üyeliğine özel ve hesabınıza açık oynatma listeleri otomatik okunur.
                   </p>
                 </div>
               ) : googleUser ? (
                 <>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    <p className="text-xs font-semibold text-[#162342] dark:text-[#FBFDD8] truncate">
                       {googleUser.displayName} · YouTube erişimi kapalı
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] mt-0.5">
                       Katıl veya özel listeler için YouTube erişimini tek tıkla açın.
                     </p>
                   </div>
@@ -387,7 +387,7 @@ export function AddPlaylistModal({
                       type="button"
                       disabled={youtubeAuthLoading}
                       onClick={handleConnectOrRefreshInModal}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-700 dark:bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 disabled:opacity-60 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-3 py-1.5 text-xs font-semibold disabled:opacity-60 transition-colors whitespace-nowrap"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${youtubeAuthLoading ? 'animate-spin' : ''}`}
@@ -400,10 +400,10 @@ export function AddPlaylistModal({
               ) : (
                 <>
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    <p className="text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
                       Katıl videoları ve özel listeler için YouTube&apos;a bağlanın
                     </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] mt-0.5">
                       Herkese açık listeler giriş yapmadan da eklenebilir.
                     </p>
                   </div>
@@ -421,7 +421,7 @@ export function AddPlaylistModal({
             <form onSubmit={handleFetchYouTube} className="space-y-3">
               <label
                 htmlFor="youtube-playlist-url"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
               >
                 YouTube Oynatma Listesi Bağlantısı
               </label>
@@ -436,12 +436,12 @@ export function AddPlaylistModal({
                     setCategoryManuallyEdited(false);
                   }}
                   placeholder="https://www.youtube.com/playlist?list=PL..."
-                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                  className="flex-1 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3.5 py-2.5 text-sm text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={fetching}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 dark:bg-slate-100 px-4 py-2.5 text-xs font-semibold text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-200 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2.5 text-xs font-semibold disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
                 >
                   {fetching ? (
                     <>
@@ -481,11 +481,11 @@ export function AddPlaylistModal({
           </div>
 
           {/* Course Title & Category */}
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 pt-4 border-t border-[#E2E6B8] dark:border-[#243766]">
             <div className="sm:col-span-8">
               <label
                 htmlFor="modal-course-title"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB] mb-1.5"
               >
                 Ders / Program Adı
               </label>
@@ -499,14 +499,14 @@ export function AddPlaylistModal({
                   setTitleManuallyEdited(val.trim().length > 0);
                 }}
                 placeholder="Liste getirilince otomatik doldurulur"
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3.5 py-2 text-sm text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
               />
             </div>
             <div className="sm:col-span-4">
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <label
                   htmlFor="modal-course-category"
-                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
                 >
                   Kategori
                 </label>
@@ -516,7 +516,7 @@ export function AddPlaylistModal({
                     setManageCategoriesOpen((prev) => !prev);
                     setCategoryError('');
                   }}
-                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline whitespace-nowrap"
+                  className="text-[11px] font-semibold text-[#324E90] dark:text-[#53A2C7] hover:underline whitespace-nowrap"
                 >
                   {manageCategoriesOpen ? 'Kapat' : 'Ekle / Sil'}
                 </button>
@@ -528,7 +528,7 @@ export function AddPlaylistModal({
                   setCategory(e.target.value);
                   setCategoryManuallyEdited(true);
                 }}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3.5 py-2 text-sm text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
               >
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
@@ -541,7 +541,7 @@ export function AddPlaylistModal({
 
           {/* Inline Category Manager (Add & Delete) */}
           {manageCategoriesOpen && (
-            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
+            <div className="rounded-lg border border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] p-4 space-y-3">
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
@@ -559,12 +559,12 @@ export function AddPlaylistModal({
                   maxLength={40}
                   placeholder="Yeni kategori adı (ör. KPSS Tarih)"
                   aria-label="Yeni kategori adı"
-                  className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                  className="flex-1 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3 py-1.5 text-xs text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleAddCategorySubmit}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 dark:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Kategori Ekle</span>
@@ -586,8 +586,8 @@ export function AddPlaylistModal({
                       key={cat}
                       className={`inline-flex items-center gap-1 rounded-md border text-xs transition-colors ${
                         isSelected
-                          ? 'border-teal-600 bg-teal-50 text-teal-800 dark:border-teal-500 dark:bg-teal-950/60 dark:text-teal-300'
-                          : 'border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                          ? 'border-[#324E90] bg-[#CFD661]/35 text-[#223668] dark:border-[#53A2C7] dark:bg-[#1A284C] dark:text-[#CFD661]'
+                          : 'border-[#DCE0AC] bg-white text-[#3B4C75] dark:border-[#2A3F73] dark:bg-[#131E3A] dark:text-[#CBD5EB]'
                       }`}
                     >
                       <button
@@ -606,7 +606,7 @@ export function AddPlaylistModal({
                         onClick={() => handleRemoveCategory(cat)}
                         aria-label={`"${cat}" kategorisini sil`}
                         title={canDelete ? 'Kategoriyi sil' : 'En az bir kategori kalmalıdır'}
-                        className="pr-1.5 pl-0.5 py-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                        className="pr-1.5 pl-0.5 py-1 text-[#5A6B91] dark:text-[#96A9CA] hover:text-red-600 dark:hover:text-red-400 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -618,16 +618,16 @@ export function AddPlaylistModal({
           )}
 
           {/* Initial Schedule Preferences */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-4 border-t border-slate-200 dark:border-slate-800">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-4 border-t border-[#E2E6B8] dark:border-[#243766]">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label
                   htmlFor="modal-daily-minutes"
-                  className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                  className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
                 >
                   Günlük Çalışma Hedefi
                 </label>
-                <span className="font-mono text-xs font-semibold tabular-nums text-teal-700 dark:text-teal-400">
+                <span className="font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]">
                   {dailyMinutes} dk/gün
                 </span>
               </div>
@@ -639,15 +639,15 @@ export function AddPlaylistModal({
                 step={DAILY_MINUTES_STEP}
                 value={dailyMinutes}
                 onChange={(e) => setDailyMinutes(Number(e.target.value))}
-                className="w-full accent-teal-600 cursor-pointer"
+                className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
               />
             </div>
 
             <div className="space-y-2">
-              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
                 İzleme Hızı
               </span>
-              <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1">
+              <div className="flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1">
                 {SPEED_OPTIONS.map((spd) => (
                   <button
                     key={spd}
@@ -656,8 +656,8 @@ export function AddPlaylistModal({
                     aria-pressed={playbackSpeed === spd}
                     className={`flex-1 rounded-md py-1 font-mono text-xs tabular-nums transition-colors ${
                       playbackSpeed === spd
-                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
+                        ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                        : 'text-[#3B4C75] dark:text-[#96A9CA]'
                     }`}
                   >
                     {spd}x
@@ -667,7 +667,7 @@ export function AddPlaylistModal({
             </div>
 
             <div className="space-y-2">
-              <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
                 Çalışma Günleri
               </span>
               <div className="grid grid-cols-7 gap-1">
@@ -681,8 +681,8 @@ export function AddPlaylistModal({
                       aria-pressed={active}
                       className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
                         active
-                          ? 'bg-teal-600 text-white'
-                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                          ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                          : 'bg-[#EFF2C8] text-[#3B4C75] dark:bg-[#1A284C] dark:text-[#96A9CA]'
                       }`}
                     >
                       {TURKISH_DAY_SHORT[dayIdx]}
@@ -695,7 +695,7 @@ export function AddPlaylistModal({
             <div className="space-y-2">
               <label
                 htmlFor="modal-start-date"
-                className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
               >
                 Başlangıç Tarihi
               </label>
@@ -704,15 +704,15 @@ export function AddPlaylistModal({
                 type="date"
                 value={startDate}
                 onChange={(e) => e.target.value && setStartDate(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 font-mono text-xs tabular-nums text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-mono text-xs tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
               />
             </div>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-4 px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 shrink-0">
-          <span className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+        <div className="flex items-center justify-between gap-4 px-6 py-4 border-t border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] shrink-0">
+          <span className="text-xs text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums">
             {activeVideosCount > 0
               ? `${activeVideosCount} video · ${formatDurationTurkish(activeTotalSeconds)}`
               : 'YouTube oynatma listesi bekleniyor'}
@@ -721,14 +721,14 @@ export function AddPlaylistModal({
             <button
               type="button"
               onClick={resetAndClose}
-              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-4 py-2 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors whitespace-nowrap"
             >
               Vazgeç
             </button>
             <button
               type="button"
               onClick={handleCreate}
-              className="rounded-lg bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 transition-colors whitespace-nowrap"
+              className="rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
             >
               Programı Oluştur
             </button>

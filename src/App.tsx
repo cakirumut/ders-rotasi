@@ -76,8 +76,8 @@ type PendingConfirmAction =
 
 function ViewFallback() {
   return (
-    <div className="flex items-center justify-center py-20 text-xs text-slate-500 dark:text-slate-400 gap-2">
-      <Loader2 className="h-4 w-4 animate-spin text-teal-600" aria-hidden="true" />
+    <div className="flex items-center justify-center py-20 text-xs text-[#5A6B91] dark:text-[#96A9CA] gap-2">
+      <Loader2 className="h-4 w-4 animate-spin text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
       <span>Yükleniyor...</span>
     </div>
   );
@@ -861,8 +861,8 @@ export default function App() {
   // Auth restoring state — prevents flicker before Firebase restores persistent session
   if (!authInitialized) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-slate-50 dark:bg-[#0B1120] text-slate-600 dark:text-slate-300 px-4">
-        <Loader2 className="h-6 w-6 animate-spin text-teal-600 dark:text-teal-400" aria-hidden="true" />
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#FBFDD8] dark:bg-[#0D1529] text-[#3B4C75] dark:text-[#CBD5EB] px-4">
+        <Loader2 className="h-6 w-6 animate-spin text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
         <p className="text-sm font-medium">DersRotası hazırlanıyor...</p>
       </div>
     );
@@ -871,16 +871,16 @@ export default function App() {
   // Theme-consistent Sign-In Screen (matches main app layout, palette & typography)
   if (!googleUser) {
     return (
-      <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+      <div className="min-h-screen flex flex-col bg-[#FBFDD8] dark:bg-[#0D1529] text-[#162342] dark:text-[#FBFDD8]">
         {/* Top Utility Header matching workspace header */}
-        <header className="h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#111827]/95 border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <header className="h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#131E3A]/95 border-b border-[#E2E6B8] dark:border-[#243766] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/favicon.svg"
               alt="DersRotası"
               className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs"
             />
-            <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            <span className="font-display text-lg font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] whitespace-nowrap">
               DersRotası
             </span>
           </div>
@@ -891,16 +891,16 @@ export default function App() {
               type="button"
               onClick={handleToggleTheme}
               aria-label={state.theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
             >
               {state.theme === 'dark' ? (
                 <>
-                  <Sun className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <Sun className="h-3.5 w-3.5 text-[#CFD661]" aria-hidden="true" />
                   <span className="hidden sm:inline">Açık Tema</span>
                 </>
               ) : (
                 <>
-                  <Moon className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                  <Moon className="h-3.5 w-3.5 text-[#324E90]" aria-hidden="true" />
                   <span className="hidden sm:inline">Koyu Tema</span>
                 </>
               )}
@@ -914,53 +914,53 @@ export default function App() {
             {/* Left: Value Proposition & 3 Key Features */}
             <section className="lg:col-span-7 space-y-7">
               <div className="space-y-3">
-                <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
+                <p className="text-xs font-semibold text-[#324E90] dark:text-[#CFD661]">
                   Video Ders Planlayıcı · Bulut Eşitlemeli
                 </p>
-                <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-tight [text-wrap:balance]">
+                <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] leading-tight [text-wrap:balance]">
                   YouTube oynatma listelerini kişisel ders programına dönüştür.
                 </h1>
-                <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
+                <p className="text-sm sm:text-base text-[#3B4C75] dark:text-[#CBD5EB] leading-relaxed max-w-xl">
                   Günlük çalışma süreni ve izleme hızını belirle; DersRotası tüm derslerini günlere dağıtsın, ilerlemeni Google hesabınla bulutta güvenle saklasın.
                 </p>
               </div>
 
-              <ul className="divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
+              <ul className="divide-y divide-[#DCE0AC] dark:divide-[#243766] border-y border-[#DCE0AC] dark:border-[#243766]">
                 <li className="py-4 flex items-start gap-3.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 mt-0.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#CFD661]/35 dark:bg-[#53A2C7]/15 text-[#324E90] dark:text-[#CFD661] mt-0.5">
                     <CalendarDays className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="space-y-0.5">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h2 className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
                       Otomatik Çalışma Çizelgesi
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <p className="text-xs text-[#4C5E87] dark:text-[#96A9CA] leading-relaxed">
                       Seçtiğin çalışma günleri ve günlük dakika bütçene göre videoları dengeli biçimde günlere böler.
                     </p>
                   </div>
                 </li>
                 <li className="py-4 flex items-start gap-3.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 mt-0.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#53A2C7]/20 dark:bg-[#53A2C7]/15 text-[#324E90] dark:text-[#53A2C7] mt-0.5">
                     <BarChart3 className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="space-y-0.5">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h2 className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
                       Her Liste İçin Ayrı İstatistikler
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <p className="text-xs text-[#4C5E87] dark:text-[#96A9CA] leading-relaxed">
                       Her oynatma listesi için tamamlanma yüzdesini, kalan süreyi, tahmini bitiş tarihini ve serini takip et.
                     </p>
                   </div>
                 </li>
                 <li className="py-4 flex items-start gap-3.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 mt-0.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#CFD661]/35 dark:bg-[#53A2C7]/15 text-[#324E90] dark:text-[#CFD661] mt-0.5">
                     <Headphones className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="space-y-0.5">
-                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h2 className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
                       Odak Stüdyosu ve Zaman Damgalı Notlar
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                    <p className="text-xs text-[#4C5E87] dark:text-[#96A9CA] leading-relaxed">
                       Dikkatin dağılmadan video izle, anlık notlar al; tüm verilerin Firebase veritabanında her cihazdan erişilebilir kalsın.
                     </p>
                   </div>
@@ -970,7 +970,7 @@ export default function App() {
 
             {/* Right: Sign-In Card */}
             <section className="lg:col-span-5">
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 sm:p-8 shadow-sm space-y-6">
+              <div className="rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-6 sm:p-8 shadow-sm space-y-6">
                 <div className="flex items-center gap-3">
                   <img
                     src="/favicon.svg"
@@ -979,10 +979,10 @@ export default function App() {
                     className="h-10 w-10 rounded-xl shrink-0 shadow-xs"
                   />
                   <div>
-                    <h2 className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                    <h2 className="font-display text-xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8]">
                       Oturum Açın
                     </h2>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
                       Verileriniz Google hesabınızla bulutta saklanır
                     </p>
                   </div>
@@ -999,7 +999,7 @@ export default function App() {
                   />
                 </div>
 
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
+                <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] leading-relaxed text-center">
                   Kendi oynatma listelerinizi ve çalışma çizelgenizi bulutta güvenle saklamak için Google hesabınızla giriş yapın.
                 </p>
 
@@ -1013,7 +1013,7 @@ export default function App() {
           </div>
         </main>
 
-        <footer className="py-4 px-6 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+        <footer className="py-4 px-6 border-t border-[#E2E6B8] dark:border-[#243766] text-center text-xs text-[#5A6B91] dark:text-[#96A9CA]">
           DersRotası · Kişisel Video Ders ve Çalışma Takip Uygulaması
         </footer>
       </div>
@@ -1021,7 +1021,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen flex bg-[#FBFDD8] dark:bg-[#0D1529] text-[#162342] dark:text-[#FBFDD8]">
       <Sidebar
         courses={activeCourses}
         trashedCount={trashedCourses.length}
@@ -1040,29 +1040,29 @@ export default function App() {
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-xs border-b border-slate-200 dark:border-slate-800 shrink-0">
+        <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#131E3A]/95 backdrop-blur-xs border-b border-[#E2E6B8] dark:border-[#243766] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Menüyü aç"
-              className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition-colors shrink-0"
+              className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#3B4C75] hover:bg-[#F4F6D2] dark:text-[#CBD5EB] dark:hover:bg-[#1A284C] transition-colors shrink-0"
             >
               <Menu className="h-5 w-5" />
             </button>
             <nav aria-label="Konum" className="flex items-center gap-2 text-sm min-w-0">
-              <span className="font-semibold sm:font-medium text-slate-900 sm:text-slate-500 dark:text-slate-100 sm:dark:text-slate-400 whitespace-nowrap shrink-0">
+              <span className="font-semibold sm:font-medium text-[#162342] sm:text-[#5A6B91] dark:text-[#FBFDD8] sm:dark:text-[#96A9CA] whitespace-nowrap shrink-0">
                 {VIEW_LABELS[activeView]}
               </span>
               {activeCourse && activeView !== 'home' && (
                 <>
                   <span
                     aria-hidden="true"
-                    className="hidden sm:inline text-slate-300 dark:text-slate-700"
+                    className="hidden sm:inline text-[#C9D092] dark:text-[#324E90]"
                   >
                     /
                   </span>
-                  <span className="hidden sm:inline font-semibold text-slate-900 dark:text-slate-100 truncate">
+                  <span className="hidden sm:inline font-semibold text-[#162342] dark:text-[#FBFDD8] truncate">
                     {activeCourse.title}
                   </span>
                 </>
@@ -1114,7 +1114,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleReloadFromCloud}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#131E3A] px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors whitespace-nowrap"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Tekrar Dene</span>
@@ -1132,8 +1132,8 @@ export default function App() {
           )}
 
           {googleUser && !cloudReady && cloudStatus === 'loading' ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-24 text-slate-500 dark:text-slate-400">
-              <Loader2 className="h-6 w-6 animate-spin text-teal-600 dark:text-teal-400" aria-hidden="true" />
+            <div className="flex flex-col items-center justify-center gap-3 py-24 text-[#5A6B91] dark:text-[#96A9CA]">
+              <Loader2 className="h-6 w-6 animate-spin text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
               <p className="text-sm font-medium">Firebase verileriniz yükleniyor...</p>
             </div>
           ) : activeView === 'home' ? (
@@ -1154,18 +1154,18 @@ export default function App() {
               />
             </Suspense>
           ) : !activeCourse || !metrics ? (
-            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
-              <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
+            <section className="rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
+              <h1 className="font-display text-2xl font-bold text-[#162342] dark:text-[#FBFDD8]">
                 İlk Çalışma Programınızı Oluşturun
               </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+              <p className="text-sm text-[#5A6B91] dark:text-[#96A9CA] leading-relaxed">
                 Bir YouTube oynatma listesi bağlantısı yapıştırın; DersRotası sizin için günlük çalışma çizelgesini ve tahmini bitiş tarihini hemen oluştursun.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleOpenAddModal}
-                  className="inline-flex items-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 dark:hover:bg-teal-500 transition-colors"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#324E90] dark:bg-[#53A2C7] px-5 py-2.5 text-sm font-semibold text-[#FBFDD8] dark:text-[#0D1529] hover:bg-[#273E75] dark:hover:bg-[#66B2D5] transition-colors"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Oynatma Listesi Ekle</span>
@@ -1174,7 +1174,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleOpenTrash}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                    className="inline-flex items-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-4 py-2.5 text-sm font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
                   >
                     <span>Çöp Kutusunu Aç ({trashedCourses.length})</span>
                   </button>
@@ -1277,7 +1277,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-900 dark:bg-slate-100 px-4 py-2.5 text-xs font-medium text-white dark:text-slate-900 shadow-lg whitespace-nowrap max-w-[92vw] truncate"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-[#324E90] dark:border-[#53A2C7]/40 bg-[#324E90] dark:bg-[#FBFDD8] px-4 py-2.5 text-xs font-medium text-[#FBFDD8] dark:text-[#162342] shadow-lg whitespace-nowrap max-w-[92vw] truncate"
         >
           {feedback}
         </div>

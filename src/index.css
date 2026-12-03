@@ -5,6 +5,10 @@
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --color-brand-cream: #FBFDD8;
+  --color-brand-lime: #CFD661;
+  --color-brand-sky: #53A2C7;
+  --color-brand-navy: #324E90;
 }
 
 @layer base {

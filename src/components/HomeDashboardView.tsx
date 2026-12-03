@@ -226,12 +226,12 @@ export function HomeDashboardView({
   return (
     <div className="space-y-7">
       {/* Clean Editorial Workspace Header matching main theme */}
-      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-slate-200 dark:border-slate-800">
+      <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-[#E2E6B8] dark:border-[#243766]">
         <div className="space-y-2 max-w-2xl">
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 [text-wrap:balance]">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] [text-wrap:balance]">
             Oynatma Listeleri ve Ders İstatistikleri
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+          <p className="text-sm text-[#3B4C75] dark:text-[#CBD5EB] leading-relaxed">
             Her oynatma listesi için ilerleme oranını, kalan süreyi, tahmini bitiş tarihini ve haftalık yoğunluğu ayrı ayrı takip edin.
           </p>
         </div>
@@ -240,7 +240,7 @@ export function HomeDashboardView({
           <button
             type="button"
             onClick={onOpenAddModal}
-            className="inline-flex items-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-500 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-xs transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2.5 text-xs sm:text-sm font-semibold shadow-xs transition-colors whitespace-nowrap"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>Oynatma Listesi Ekle</span>
@@ -249,7 +249,7 @@ export function HomeDashboardView({
             <button
               type="button"
               onClick={onLoadSampleCourses}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] px-4 py-2.5 text-xs sm:text-sm font-medium text-[#162342] dark:text-[#FBFDD8] transition-colors whitespace-nowrap"
             >
               <span>Örnek Dersleri Yükle</span>
             </button>
@@ -258,9 +258,9 @@ export function HomeDashboardView({
             <button
               type="button"
               onClick={onOpenTrash}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] px-3.5 py-2.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
             >
-              <Trash2 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+              <Trash2 className="h-3.5 w-3.5 text-[#5A6B91] dark:text-[#96A9CA]" aria-hidden="true" />
               <span>Çöp Kutusu ({trashedCount})</span>
             </button>
           )}
@@ -271,25 +271,25 @@ export function HomeDashboardView({
       <section className="flex flex-col gap-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" aria-hidden="true" />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#5A6B91] dark:text-[#96A9CA]" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Oynatma listesi, kanal veya kategori ara..."
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] pl-10 pr-4 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] pl-10 pr-4 py-2 text-sm text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
             />
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <label htmlFor="home-sort-select" className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+            <label htmlFor="home-sort-select" className="text-xs font-medium text-[#5A6B91] dark:text-[#96A9CA] whitespace-nowrap">
               Sırala:
             </label>
             <select
               id="home-sort-select"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SortOption)}
-              className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 focus:border-teal-600 focus:outline-none"
+              className="rounded-lg border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
             >
               <option value="recent">Eklenme Sırası</option>
               <option value="progress">Tamamlanma (%)</option>
@@ -304,8 +304,8 @@ export function HomeDashboardView({
             onClick={() => setSelectedCategory('all')}
             className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
               selectedCategory === 'all'
-                ? 'bg-teal-700 text-white dark:bg-teal-600'
-                : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                : 'border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C]'
             }`}
           >
             Tümü ({courses.length})
@@ -320,8 +320,8 @@ export function HomeDashboardView({
                 onClick={() => setSelectedCategory(cat)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
                   selectedCategory === cat
-                    ? 'bg-teal-700 text-white dark:bg-teal-600'
-                    : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                    : 'border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C]'
                 }`}
               >
                 {cat} ({count})
@@ -334,15 +334,15 @@ export function HomeDashboardView({
       {/* Per-Playlist Statistics & Management Cards */}
       <section className="space-y-4">
         {filteredAndSortedCourses.length === 0 ? (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-12 text-center space-y-4">
-            <FolderOpen className="h-10 w-10 text-slate-400 mx-auto" aria-hidden="true" />
+          <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-12 text-center space-y-4">
+            <FolderOpen className="h-10 w-10 text-[#5A6B91] dark:text-[#96A9CA] mx-auto" aria-hidden="true" />
             <div className="space-y-1">
-              <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+              <p className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
                 {courses.length === 0
                   ? 'Henüz kayıtlı oynatma listeniz yok.'
                   : 'Aramanızla eşleşen oynatma listesi bulunamadı.'}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
                 {courses.length === 0
                   ? 'YouTube oynatma listesi bağlantısı ekleyerek veya örnek dersleri yükleyerek başlayabilirsiniz.'
                   : 'Farklı bir arama kelimesi veya kategori seçmeyi deneyin.'}
@@ -352,7 +352,7 @@ export function HomeDashboardView({
               <button
                 type="button"
                 onClick={onOpenAddModal}
-                className="inline-flex items-center gap-2 rounded-lg bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-4 py-2 text-xs font-semibold transition-colors"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Yeni Liste Ekle</span>
@@ -361,7 +361,7 @@ export function HomeDashboardView({
                 <button
                   type="button"
                   onClick={onLoadSampleCourses}
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-4 py-2 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
                 >
                   <span>Örnek Dersleri Yükle</span>
                 </button>
@@ -384,10 +384,10 @@ export function HomeDashboardView({
               return (
                 <article
                   key={course.id}
-                  className={`rounded-xl border bg-white dark:bg-[#111827] flex flex-col justify-between transition-colors ${
+                  className={`rounded-xl border bg-white dark:bg-[#131E3A] flex flex-col justify-between transition-colors ${
                     isActive
-                      ? 'border-teal-600/60 dark:border-teal-500/50'
-                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                      ? 'border-[#324E90] dark:border-[#53A2C7]'
+                      : 'border-[#E2E6B8] dark:border-[#243766] hover:border-[#53A2C7] dark:hover:border-[#3A5699]'
                   }`}
                 >
                   {/* Top Header: Metadata + Title / Inline Rename + Actions */}
@@ -395,7 +395,7 @@ export function HomeDashboardView({
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-2">
                         {/* Interactive Category Picker + Metadata Line */}
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-slate-500 dark:text-slate-400">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-[#5A6B91] dark:text-[#96A9CA]">
                           <div
                             className="relative"
                             ref={openCategoryCourseId === course.id ? categoryMenuRef : undefined}
@@ -410,8 +410,8 @@ export function HomeDashboardView({
                               title="Kategoriyi değiştir veya yeni kategori ekle"
                               className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                                 openCategoryCourseId === course.id
-                                  ? 'border-teal-600 bg-teal-50 text-teal-800 dark:border-teal-500 dark:bg-teal-950/70 dark:text-teal-300'
-                                  : 'border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-800/70 text-teal-700 dark:text-teal-300 hover:border-teal-600/60 hover:bg-teal-50/70 dark:hover:border-teal-500/60 dark:hover:bg-teal-950/40'
+                                  ? 'border-[#324E90] bg-[#CFD661]/35 text-[#223668] dark:border-[#53A2C7] dark:bg-[#53A2C7]/20 dark:text-[#CFD661]'
+                                  : 'border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F4F6D2] dark:bg-[#1A284C] text-[#324E90] dark:text-[#CFD661] hover:border-[#324E90]/60 hover:bg-[#CFD661]/30 dark:hover:border-[#53A2C7]/70 dark:hover:bg-[#223361]'
                               }`}
                             >
                               <Tag className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -428,13 +428,13 @@ export function HomeDashboardView({
                               <div
                                 role="listbox"
                                 aria-label={`"${course.title}" için kategori seç`}
-                                className="absolute left-0 top-full mt-1.5 z-30 w-64 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111827] shadow-lg overflow-hidden"
+                                className="absolute left-0 top-full mt-1.5 z-30 w-64 rounded-xl border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] shadow-lg overflow-hidden"
                               >
-                                <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                                  <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                <div className="px-3 py-2 border-b border-[#E2E6B8] dark:border-[#243766] flex items-center justify-between">
+                                  <span className="text-[11px] font-semibold text-[#5A6B91] dark:text-[#96A9CA]">
                                     Kategori Seç
                                   </span>
-                                  <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                                  <span className="font-mono text-[10px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums">
                                     {categories.length}/30
                                   </span>
                                 </div>
@@ -456,8 +456,8 @@ export function HomeDashboardView({
                                         key={cat}
                                         className={`flex items-center gap-1 rounded-lg transition-colors ${
                                           isCurrent
-                                            ? 'bg-teal-50 dark:bg-teal-950/60'
-                                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                                            ? 'bg-[#CFD661]/30 dark:bg-[#1A284C]'
+                                            : 'hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C]/80'
                                         }`}
                                       >
                                         <button
@@ -467,20 +467,20 @@ export function HomeDashboardView({
                                           onClick={() => handleSelectCourseCategory(course.id, cat)}
                                           className={`flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs ${
                                             isCurrent
-                                              ? 'font-semibold text-teal-800 dark:text-teal-300'
-                                              : 'font-medium text-slate-700 dark:text-slate-200'
+                                              ? 'font-semibold text-[#223668] dark:text-[#CFD661]'
+                                              : 'font-medium text-[#162342] dark:text-[#CBD5EB]'
                                           }`}
                                         >
                                           <span className="truncate">{cat}</span>
                                           <span className="inline-flex items-center gap-1.5 shrink-0">
                                             {usageCount > 0 && (
-                                              <span className="font-mono text-[10px] text-slate-400 tabular-nums">
+                                              <span className="font-mono text-[10px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums">
                                                 {usageCount}
                                               </span>
                                             )}
                                             {isCurrent && (
                                               <Check
-                                                className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400"
+                                                className="h-3.5 w-3.5 text-[#324E90] dark:text-[#53A2C7]"
                                                 aria-hidden="true"
                                               />
                                             )}
@@ -495,7 +495,7 @@ export function HomeDashboardView({
                                             }}
                                             aria-label={`"${cat}" kategorisini sil`}
                                             title="Kategoriyi sil"
-                                            className="mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400 transition-colors"
+                                            className="mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[#5A6B91] dark:text-[#96A9CA] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400 transition-colors"
                                           >
                                             <X className="h-3 w-3" aria-hidden="true" />
                                           </button>
@@ -507,7 +507,7 @@ export function HomeDashboardView({
 
                                 <form
                                   onSubmit={(e) => handleCreateAndAssignCategory(e, course.id)}
-                                  className="p-2 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-1.5"
+                                  className="p-2 border-t border-[#E2E6B8] dark:border-[#243766] bg-[#F9FAD8] dark:bg-[#0F1830] space-y-1.5"
                                 >
                                   <div className="flex items-center gap-1.5">
                                     <input
@@ -520,12 +520,12 @@ export function HomeDashboardView({
                                       maxLength={40}
                                       placeholder="Yeni kategori ekle..."
                                       aria-label="Yeni kategori adı"
-                                      className="flex-1 min-w-0 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+                                      className="flex-1 min-w-0 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-2.5 py-1 text-xs text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
                                     />
                                     <button
                                       type="submit"
                                       aria-label="Yeni kategoriyi ekle ve seç"
-                                      className="inline-flex items-center gap-1 rounded-md bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-500 px-2.5 py-1 text-xs font-semibold text-white transition-colors shrink-0"
+                                      className="inline-flex items-center gap-1 rounded-md bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-2.5 py-1 text-xs font-semibold transition-colors shrink-0"
                                     >
                                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                                       <span>Ekle</span>
@@ -575,12 +575,12 @@ export function HomeDashboardView({
                               maxLength={120}
                               autoFocus
                               aria-label="Yeni oynatma listesi adı"
-                              className="flex-1 min-w-0 rounded-lg border border-teal-600 bg-white dark:bg-slate-900 px-3 py-1.5 font-display text-base font-semibold text-slate-900 dark:text-slate-100 focus:outline-none"
+                              className="flex-1 min-w-0 rounded-lg border border-[#324E90] dark:border-[#53A2C7] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-display text-base font-semibold text-[#162342] dark:text-[#FBFDD8] focus:outline-none"
                             />
                             <button
                               type="submit"
                               aria-label="Yeni adı kaydet"
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-700 dark:bg-teal-600 text-white hover:bg-teal-800 transition-colors"
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] transition-colors"
                             >
                               <Check className="h-4 w-4" />
                             </button>
@@ -588,14 +588,14 @@ export function HomeDashboardView({
                               type="button"
                               onClick={cancelEditingTitle}
                               aria-label="Düzenlemeyi iptal et"
-                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] text-[#5A6B91] dark:text-[#96A9CA] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
                             >
                               <X className="h-4 w-4" />
                             </button>
                           </form>
                         ) : (
                           <div className="flex items-start gap-2">
-                            <h2 className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">
+                            <h2 className="font-display text-lg font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] leading-snug line-clamp-2">
                               {course.title}
                             </h2>
                           </div>
@@ -609,7 +609,7 @@ export function HomeDashboardView({
                             onClick={() => startEditingTitle(course)}
                             aria-label={`"${course.title}" adını değiştir`}
                             title="İsmi değiştir"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-teal-700 dark:hover:bg-slate-800 dark:hover:text-teal-400 transition-colors"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6B91] dark:text-[#96A9CA] hover:bg-[#F4F6D2] hover:text-[#324E90] dark:hover:bg-[#1A284C] dark:hover:text-[#53A2C7] transition-colors"
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
@@ -618,7 +618,7 @@ export function HomeDashboardView({
                             onClick={() => onDeleteCourse(course.id)}
                             aria-label={`"${course.title}" listesini çöp kutusuna taşı`}
                             title="Çöp kutusuna taşı"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400 transition-colors"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#5A6B91] dark:text-[#96A9CA] hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/50 dark:hover:text-red-400 transition-colors"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -628,35 +628,35 @@ export function HomeDashboardView({
 
                     {/* Per-Playlist Progress Bar */}
                     <div className="space-y-1.5">
-                      <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-[#E6E9BE] dark:bg-[#1E2E54] overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-teal-600 dark:bg-teal-500 transition-[width] duration-300"
+                          className="h-full rounded-full bg-gradient-to-r from-[#324E90] to-[#53A2C7] dark:from-[#53A2C7] dark:to-[#CFD661] transition-[width] duration-300"
                           style={{ width: `${metrics.completionPercent}%` }}
                         />
                       </div>
                     </div>
 
                     {/* Dedicated Per-Playlist 4-Stat Strip (hairline divided, single elevation) */}
-                    <div className="grid grid-cols-2 divide-x divide-y divide-slate-200 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <div className="grid grid-cols-2 divide-x divide-y divide-[#E2E6B8] dark:divide-[#243766] rounded-lg border border-[#E2E6B8] dark:border-[#243766] overflow-hidden">
                       <div className="p-3.5 space-y-1">
-                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
                           İlerleme
                         </span>
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="font-display text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                          <span className="font-display text-lg font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
                             %{metrics.completionPercent}
                           </span>
-                          <span className="font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                          <span className="font-mono text-[11px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
                             {metrics.completedVideos}/{metrics.totalVideos} video
                           </span>
                         </div>
                       </div>
 
                       <div className="p-3.5 space-y-1 border-t-0">
-                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
                           Kalan Süre ({course.plan.playbackSpeed}x)
                         </span>
-                        <div className="font-display text-lg font-bold tabular-nums text-slate-900 dark:text-slate-100 truncate">
+                        <div className="font-display text-lg font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8] truncate">
                           {metrics.remainingVideos === 0
                             ? '0 dk'
                             : formatDurationTurkish(metrics.effectiveRemainingSeconds)}
@@ -664,29 +664,29 @@ export function HomeDashboardView({
                       </div>
 
                       <div className="p-3.5 space-y-1">
-                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
                           Tahmini Bitiş
                         </span>
-                        <div className="font-display text-base font-bold tabular-nums text-slate-900 dark:text-slate-100 truncate">
+                        <div className="font-display text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8] truncate">
                           {metrics.remainingVideos === 0
                             ? 'Tamamlandı'
                             : metrics.estimatedFinishDate
                               ? formatTurkishDate(metrics.estimatedFinishDate)
                               : '—'}
                         </div>
-                        <span className="block text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span className="block text-[11px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums">
                           Günde {course.plan.dailyMinutes} dk · {metrics.totalStudyDays} gün
                         </span>
                       </div>
 
                       <div className="p-3.5 space-y-1">
-                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
                           Çalışma Serisi
                         </span>
-                        <div className="font-display text-base font-bold tabular-nums text-slate-900 dark:text-slate-100">
+                        <div className="font-display text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
                           {metrics.streakDays} gün
                         </div>
-                        <span className="block text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        <span className="block text-[11px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums">
                           İzlenen: {formatDurationTurkish(metrics.completedSeconds)}
                         </span>
                       </div>
@@ -695,7 +695,7 @@ export function HomeDashboardView({
                     {/* Compact 7-Day Workload Distribution + Next Video / Overdue Status */}
                     {chartDays.length > 0 && (
                       <div className="pt-1 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                        <div className="flex items-center justify-between text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
                           <span>İlk {chartDays.length} gün yoğunluğu</span>
                           {metrics.overdueVideos.length > 0 ? (
                             <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
@@ -737,13 +737,13 @@ export function HomeDashboardView({
                                   <div
                                     className={`relative w-full rounded-t-sm overflow-hidden ${
                                       day.isToday
-                                        ? 'bg-teal-100 dark:bg-teal-950/80 ring-1 ring-teal-600/40'
-                                        : 'bg-slate-100 dark:bg-slate-800'
+                                        ? 'bg-[#CFD661]/35 ring-1 ring-[#324E90]/50 dark:bg-[#324E90]/40 dark:ring-[#CFD661]/60'
+                                        : 'bg-[#E7EBC2] dark:bg-[#1E2E54]'
                                     }`}
                                     style={{ height: `${barHeightPct}%` }}
                                   >
                                     <div
-                                      className="absolute inset-x-0 bottom-0 bg-teal-600 dark:bg-teal-500"
+                                      className="absolute inset-x-0 bottom-0 bg-[#324E90] dark:bg-[#53A2C7]"
                                       style={{ height: `${doneHeightPct}%` }}
                                     />
                                   </div>
@@ -751,8 +751,8 @@ export function HomeDashboardView({
                                 <span
                                   className={`text-[10px] leading-none tabular-nums truncate max-w-full ${
                                     day.isToday
-                                      ? 'font-semibold text-teal-700 dark:text-teal-400'
-                                      : 'text-slate-400 dark:text-slate-500'
+                                      ? 'font-semibold text-[#324E90] dark:text-[#CFD661]'
+                                      : 'text-[#5A6B91] dark:text-[#96A9CA]'
                                   }`}
                                 >
                                   {day.isToday ? 'Bugün' : formatTurkishShortDate(day.date)}
@@ -766,20 +766,20 @@ export function HomeDashboardView({
 
                     {/* Next video indicator */}
                     {nextVideoTitle && (
-                      <p className="text-xs text-slate-600 dark:text-slate-400 truncate">
-                        <span className="font-medium text-slate-500 dark:text-slate-400">Sıradaki: </span>
-                        <span className="font-medium text-slate-800 dark:text-slate-200">{nextVideoTitle}</span>
+                      <p className="text-xs text-[#3B4C75] dark:text-[#CBD5EB] truncate">
+                        <span className="font-medium text-[#5A6B91] dark:text-[#96A9CA]">Sıradaki: </span>
+                        <span className="font-medium text-[#162342] dark:text-[#FBFDD8]">{nextVideoTitle}</span>
                       </p>
                     )}
                   </div>
 
                   {/* Card Action Footer */}
-                  <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                  <div className="px-5 py-3.5 border-t border-[#E2E6B8] dark:border-[#243766] flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onSelectCourseView(course.id, 'schedule')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-500 dark:hover:text-teal-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] px-3 py-1.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
                       >
                         <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Çizelge</span>
@@ -787,7 +787,7 @@ export function HomeDashboardView({
                       <button
                         type="button"
                         onClick={() => onSelectCourseView(course.id, 'videos')}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-500 dark:hover:text-teal-300 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] px-3 py-1.5 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] transition-colors whitespace-nowrap"
                       >
                         <ListVideo className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Videolar</span>
@@ -803,7 +803,7 @@ export function HomeDashboardView({
                           nextVideoId
                         )
                       }
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 dark:bg-teal-600 hover:bg-teal-800 dark:hover:bg-teal-500 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
                     >
                       {nextVideoId ? (
                         <>

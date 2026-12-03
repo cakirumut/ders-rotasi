@@ -93,10 +93,10 @@ export function ScheduleView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8]">
             Çalışma Çizelgesi
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-sm text-[#5A6B91] dark:text-[#96A9CA] mt-1">
             Günlük çalışma sürenizi, aktif günleri veya izleme hızını değiştirin; çizelge anında yeniden hesaplanır.
           </p>
         </div>
@@ -106,7 +106,7 @@ export function ScheduleView({
             <button
               type="button"
               onClick={onClearManualOverrides}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Otomatik Sırala</span>
@@ -115,7 +115,7 @@ export function ScheduleView({
           <div
             role="group"
             aria-label="Çizelge görünümü"
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1"
+            className="inline-flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1"
           >
             <button
               type="button"
@@ -123,8 +123,8 @@ export function ScheduleView({
               aria-pressed={layoutMode === 'list'}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 layoutMode === 'list'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-white dark:bg-[#131E3A] text-[#162342] dark:text-[#FBFDD8] shadow-xs'
+                  : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
               }`}
             >
               Günlük Liste
@@ -135,8 +135,8 @@ export function ScheduleView({
               aria-pressed={layoutMode === 'grid'}
               className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 layoutMode === 'grid'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                  ? 'bg-white dark:bg-[#131E3A] text-[#162342] dark:text-[#FBFDD8] shadow-xs'
+                  : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
               }`}
             >
               Kompakt Izgara
@@ -148,7 +148,7 @@ export function ScheduleView({
       {/* Interactive Planner Controls Surface */}
       <section
         aria-label="Program ayarları"
-        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-5 space-y-5"
+        className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-5 space-y-5"
       >
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
           {/* Daily Minutes Budget */}
@@ -156,13 +156,13 @@ export function ScheduleView({
             <div className="flex items-center justify-between">
               <label
                 htmlFor="daily-minutes-slider"
-                className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
               >
                 Günlük Çalışma Süresi
               </label>
               <span
                 data-testid="daily-minutes-value"
-                className="font-mono text-xs font-semibold tabular-nums text-teal-700 dark:text-teal-400"
+                className="font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]"
               >
                 {clampedCurrentDaily} dk/gün
               </span>
@@ -175,9 +175,9 @@ export function ScheduleView({
               step={DAILY_MINUTES_STEP}
               value={clampedCurrentDaily}
               onChange={(e) => onUpdatePlan({ dailyMinutes: Number(e.target.value) })}
-              className="w-full accent-teal-600 dark:accent-teal-500 cursor-pointer"
+              className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
             />
-            <div className="flex justify-between text-[11px] font-mono tabular-nums text-slate-400">
+            <div className="flex justify-between text-[11px] font-mono tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
               <span>{MIN_DAILY_MINUTES} dk</span>
               <span>240 dk</span>
               <span>{MAX_DAILY_MINUTES} dk</span>
@@ -186,10 +186,10 @@ export function ScheduleView({
 
           {/* Playback Speed */}
           <div className="space-y-2">
-            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
               İzleme Hızı
             </span>
-            <div className="flex items-center gap-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 p-1">
+            <div className="flex items-center gap-1 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-1">
               {SPEED_OPTIONS.map((spd) => (
                 <button
                   key={spd}
@@ -198,8 +198,8 @@ export function ScheduleView({
                   aria-pressed={course.plan.playbackSpeed === spd}
                   className={`flex-1 rounded-md py-1.5 font-mono text-xs font-medium tabular-nums transition-colors ${
                     course.plan.playbackSpeed === spd
-                      ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-400 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
+                      : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
                   }`}
                 >
                   {spd}x
@@ -210,7 +210,7 @@ export function ScheduleView({
 
           {/* Study Days */}
           <div className="space-y-2">
-            <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <span className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]">
               Çalışma Günleri
             </span>
             <div className="grid grid-cols-7 gap-1">
@@ -224,8 +224,8 @@ export function ScheduleView({
                     aria-pressed={active}
                     className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
                       active
-                        ? 'bg-teal-600 text-white dark:bg-teal-500 dark:text-slate-950'
-                        : 'bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700'
+                        ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529] font-semibold'
+                        : 'bg-[#EFF2C8] text-[#3B4C75] hover:bg-[#E2E6B8] dark:bg-[#1A284C] dark:text-[#96A9CA] dark:hover:bg-[#223361]'
                     }`}
                   >
                     {TURKISH_DAY_SHORT[dayIdx]}
@@ -239,7 +239,7 @@ export function ScheduleView({
           <div className="space-y-2">
             <label
               htmlFor="plan-start-date"
-              className="block text-xs font-semibold text-slate-700 dark:text-slate-300"
+              className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
             >
               Başlangıç Tarihi
             </label>
@@ -250,25 +250,25 @@ export function ScheduleView({
               onChange={(e) => {
                 if (e.target.value) onUpdatePlan({ startDate: e.target.value });
               }}
-              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-mono tabular-nums text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+              className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 text-xs font-mono tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
             />
           </div>
         </div>
 
         {/* Bottom row: Live Finish Date & Study Duration Summary */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-slate-200 dark:border-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-[#E2E6B8] dark:border-[#243766]">
           <div className="flex items-center gap-2.5">
-            <Calendar className="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0" aria-hidden="true" />
-            <div className="text-xs text-slate-600 dark:text-slate-400">
+            <Calendar className="h-4 w-4 text-[#324E90] dark:text-[#53A2C7] shrink-0" aria-hidden="true" />
+            <div className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]">
               <span>Tahmini Bitiş Tarihi: </span>
               <span
                 data-testid="schedule-finish-date"
-                className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100"
+                className="font-mono font-semibold tabular-nums text-[#162342] dark:text-[#FBFDD8]"
               >
                 {summary.finishDate ? formatTurkishDate(summary.finishDate) : 'Tamamlandı'}
               </span>
               {summary.remainingStudyDays > 0 && (
-                <span className="text-slate-400 dark:text-slate-500">
+                <span className="text-[#5A6B91] dark:text-[#96A9CA]">
                   {' '}
                   · {summary.remainingStudyDays} çalışma günü
                 </span>
@@ -277,16 +277,16 @@ export function ScheduleView({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <Clock className="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0" aria-hidden="true" />
-            <div className="text-xs text-slate-600 dark:text-slate-400">
+            <Clock className="h-4 w-4 text-[#324E90] dark:text-[#53A2C7] shrink-0" aria-hidden="true" />
+            <div className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]">
               <span>Çalışma Süresi: </span>
               <span
                 data-testid="schedule-study-duration"
-                className="font-mono font-semibold tabular-nums text-slate-900 dark:text-slate-100"
+                className="font-mono font-semibold tabular-nums text-[#162342] dark:text-[#FBFDD8]"
               >
                 Günde {clampedCurrentDaily} dk
               </span>
-              <span className="text-slate-400 dark:text-slate-500 font-mono tabular-nums">
+              <span className="text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums">
                 {' '}
                 ·{' '}
                 {summary.remainingEffectiveSeconds > 0
@@ -300,8 +300,8 @@ export function ScheduleView({
 
       {/* Schedule Days Output */}
       {schedule.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-10 text-center">
-          <p className="text-sm text-slate-600 dark:text-slate-400">
+        <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-10 text-center">
+          <p className="text-sm text-[#3B4C75] dark:text-[#CBD5EB]">
             Bu listede planlanacak video bulunmuyor.
           </p>
         </div>
@@ -320,53 +320,53 @@ export function ScheduleView({
             const statusColor = day.isCompletedDay
               ? 'text-emerald-700 dark:text-emerald-400'
               : day.isToday
-                ? 'text-teal-700 dark:text-teal-400'
+                ? 'text-[#324E90] dark:text-[#CFD661] font-semibold'
                 : day.isPast
                   ? 'text-amber-700 dark:text-amber-400'
-                  : 'text-slate-500 dark:text-slate-400';
+                  : 'text-[#5A6B91] dark:text-[#96A9CA]';
 
             return (
               <article
                 key={day.date}
                 data-testid={`schedule-day-${day.date}`}
-                className={`rounded-xl border bg-white dark:bg-[#111827] overflow-hidden ${
+                className={`rounded-xl border bg-white dark:bg-[#131E3A] overflow-hidden ${
                   day.isToday
-                    ? 'border-teal-500/70 dark:border-teal-500/60'
-                    : 'border-slate-200 dark:border-slate-800'
+                    ? 'border-[#324E90] dark:border-[#53A2C7]'
+                    : 'border-[#E2E6B8] dark:border-[#243766]'
                 }`}
               >
-                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-slate-50/70 dark:bg-slate-900/50 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-[#F9FAD8] dark:bg-[#0F1830] border-b border-[#E2E6B8] dark:border-[#243766]">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <span className="font-mono text-xs tabular-nums text-slate-400 dark:text-slate-500">
+                    <span className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
                       {String(dayIndex + 1).padStart(2, '0')}. Gün
                     </span>
-                    <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h3 className="font-display text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
                       {formatTurkishDate(day.date)}
                     </h3>
-                    <span aria-hidden="true" className="text-slate-300 dark:text-slate-700">
+                    <span aria-hidden="true" className="text-[#DCE0AC] dark:text-[#2A3F73]">
                       ·
                     </span>
                     <span className={`text-xs font-medium ${statusColor}`}>{statusText}</span>
                   </div>
 
-                  <div className="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                  <div className="flex items-center gap-4 text-xs text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums">
                     <span>
                       {day.completedCount}/{day.videos.length} video
                     </span>
                     <span>
                       {formatDurationTurkish(day.effectiveTotalSeconds)}
                       {course.plan.playbackSpeed !== 1 && (
-                        <span className="text-slate-400 dark:text-slate-500">
+                        <span className="text-[#5A6B91]/80 dark:text-[#96A9CA]/80">
                           {' '}
                           (ham {formatDurationTurkish(day.rawTotalSeconds)})
                         </span>
                       )}
                     </span>
                     <div className="hidden sm:flex items-center gap-1.5">
-                      <div className="h-1.5 w-16 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                      <div className="h-1.5 w-16 rounded-full bg-[#E6E9BE] dark:bg-[#1E2E54] overflow-hidden">
                         <div
                           className={`h-full rounded-full ${
-                            day.isCompletedDay ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-teal-600 dark:bg-teal-500'
+                            day.isCompletedDay ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-[#324E90] dark:bg-[#53A2C7]'
                           }`}
                           style={{ width: `${loadPct}%` }}
                         />
@@ -375,13 +375,13 @@ export function ScheduleView({
                   </div>
                 </div>
 
-                <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                <ul className="divide-y divide-[#E2E6B8] dark:divide-[#243766]">
                   {day.videos.map((video) => {
                     const effSec = getEffectiveVideoSeconds(video.durationSeconds, course.plan);
                     return (
                       <li
                         key={video.id}
-                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 hover:bg-[#F9FAD8] dark:hover:bg-[#1A284C]/60 transition-colors"
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <button
@@ -396,7 +396,7 @@ export function ScheduleView({
                             className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
                               video.completed
                                 ? 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-500 dark:bg-emerald-500'
-                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 hover:border-teal-600'
+                                : 'border-[#C8CD8F] dark:border-[#3A5699] bg-white dark:bg-[#1A284C] hover:border-[#324E90] dark:hover:border-[#53A2C7]'
                             }`}
                           >
                             {video.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
@@ -405,13 +405,13 @@ export function ScheduleView({
                             <p
                               className={`text-sm font-medium truncate ${
                                 video.completed
-                                  ? 'line-through text-slate-400 dark:text-slate-500'
-                                  : 'text-slate-900 dark:text-slate-100'
+                                  ? 'line-through text-[#5A6B91] dark:text-[#96A9CA]/70'
+                                  : 'text-[#162342] dark:text-[#FBFDD8]'
                               }`}
                             >
                               {video.title}
                             </p>
-                            <div className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums flex items-center gap-2 mt-0.5">
+                            <div className="text-xs text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums flex items-center gap-2 mt-0.5">
                               <span>{formatDurationClock(video.durationSeconds)}</span>
                               {(course.plan.playbackSpeed !== 1 || course.plan.bufferMinutesPerVideo > 0) && (
                                 <>
@@ -430,7 +430,7 @@ export function ScheduleView({
                             onClick={() => onMoveVideoToDate(video.id, addDaysIso(day.date, -1))}
                             aria-label={`"${video.title}" videosunu bir gün öne al`}
                             title="Bir gün öne al"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
                           >
                             <ChevronLeft className="h-4 w-4" />
                           </button>
@@ -439,7 +439,7 @@ export function ScheduleView({
                             onClick={() => onMoveVideoToDate(video.id, addDaysIso(day.date, 1))}
                             aria-label={`"${video.title}" videosunu bir gün ertele`}
                             title="Bir gün ertele"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
                           >
                             <ChevronRight className="h-4 w-4" />
                           </button>
@@ -447,7 +447,7 @@ export function ScheduleView({
                             type="button"
                             onClick={() => onOpenInStudio(video.id)}
                             aria-label={`"${video.title}" videosunu stüdyoda aç`}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-500 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2.5 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap"
                           >
                             <Play className="h-3 w-3" aria-hidden="true" />
                             <span>Aç</span>
@@ -467,23 +467,23 @@ export function ScheduleView({
           {schedule.map((day, idx) => (
             <article
               key={day.date}
-              className={`rounded-xl border bg-white dark:bg-[#111827] p-4 flex flex-col justify-between gap-3 ${
+              className={`rounded-xl border bg-white dark:bg-[#131E3A] p-4 flex flex-col justify-between gap-3 ${
                 day.isToday
-                  ? 'border-teal-500/80 dark:border-teal-500/60'
-                  : 'border-slate-200 dark:border-slate-800'
+                  ? 'border-[#324E90] dark:border-[#53A2C7]'
+                  : 'border-[#E2E6B8] dark:border-[#243766]'
               }`}
             >
               <div className="space-y-3">
-                <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-[#E2E6B8] dark:border-[#243766]">
                   <div>
-                    <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                    <span className={`font-mono text-[11px] tabular-nums ${day.isToday ? 'text-[#324E90] dark:text-[#CFD661] font-semibold' : 'text-[#5A6B91] dark:text-[#96A9CA]'}`}>
                       {idx + 1}. Gün {day.isToday ? '· Bugün' : ''}
                     </span>
-                    <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <h3 className="font-display text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
                       {formatTurkishDate(day.date)}
                     </h3>
                   </div>
-                  <span className="font-mono text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                  <span className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
                     {formatDurationTurkish(day.effectiveTotalSeconds)}
                   </span>
                 </div>
@@ -499,7 +499,7 @@ export function ScheduleView({
                         className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
                           video.completed
                             ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-slate-300 dark:border-slate-600'
+                            : 'border-[#C8CD8F] dark:border-[#3A5699]'
                         }`}
                       >
                         {video.completed && <Check className="h-2.5 w-2.5 stroke-[2.5]" />}
@@ -507,14 +507,14 @@ export function ScheduleView({
                       <button
                         type="button"
                         onClick={() => onOpenInStudio(video.id)}
-                        className={`text-left leading-snug hover:text-teal-700 dark:hover:text-teal-400 transition-colors ${
+                        className={`text-left leading-snug hover:text-[#324E90] dark:hover:text-[#53A2C7] transition-colors ${
                           video.completed
-                            ? 'line-through text-slate-400 dark:text-slate-500'
-                            : 'text-slate-800 dark:text-slate-200'
+                            ? 'line-through text-[#5A6B91] dark:text-[#96A9CA]/70'
+                            : 'text-[#162342] dark:text-[#FBFDD8]'
                         }`}
                       >
                         {video.title}{' '}
-                        <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                        <span className="font-mono text-[11px] text-[#5A6B91] dark:text-[#96A9CA] tabular-nums">
                           ({formatDurationClock(video.durationSeconds)})
                         </span>
                       </button>
@@ -523,7 +523,7 @@ export function ScheduleView({
                 </ul>
               </div>
 
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              <div className="pt-2 border-t border-[#E2E6B8] dark:border-[#243766] flex items-center justify-between text-[11px] text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums">
                 <span>
                   {day.completedCount}/{day.videos.length} tamamlandı
                 </span>
