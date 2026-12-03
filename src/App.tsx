@@ -64,7 +64,7 @@ const TrashModal = lazy(() =>
 );
 
 const VIEW_LABELS: Record<ActiveView, string> = {
-  home: 'Bugün',
+  home: 'Ana Sayfa',
   schedule: 'Çalışma Çizelgesi',
   videos: 'Video Listesi',
   studio: 'Çalışma Ortamı',
