@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  FolderOpen,
   Loader2,
   Plus,
   RefreshCw,
@@ -17,8 +16,6 @@ import {
 import {
   YouTubeAuthError,
   fetchAuthenticatedYouTubePlaylist,
-  fetchMyYouTubePlaylists,
-  type UserYouTubePlaylistSummary,
 } from '../utils/youtubeApi';
 import {
   DAILY_MINUTES_STEP,
@@ -81,13 +78,11 @@ export function AddPlaylistModal({
   const [fetchError, setFetchError] = useState('');
   const [fetched, setFetched] = useState<FetchedPlaylistResponse | null>(null);
 
-  // User's own YouTube playlists (when signed in with Google)
-  const [myPlaylists, setMyPlaylists] = useState<UserYouTubePlaylistSummary[] | null>(null);
-  const [loadingMyLists, setLoadingMyLists] = useState(false);
-
   // Course & schedule settings
   const [courseTitle, setCourseTitle] = useState('');
+  const [titleManuallyEdited, setTitleManuallyEdited] = useState(false);
   const [category, setCategory] = useState<string>(() => categories[categories.length - 1] || 'Genel');
+  const [categoryManuallyEdited, setCategoryManuallyEdited] = useState(false);
   const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
   const [newCategoryInput, setNewCategoryInput] = useState('');
   const [categoryError, setCategoryError] = useState('');
@@ -116,6 +111,7 @@ export function AddPlaylistModal({
       return;
     }
     setCategory(added);
+    setCategoryManuallyEdited(true);
     setNewCategoryInput('');
     setCategoryError('');
   };
@@ -140,6 +136,16 @@ export function AddPlaylistModal({
     });
   };
 
+  const applyPlaylistMetadata = (data: FetchedPlaylistResponse) => {
+    const sampleTitles = data.videos.slice(0, 6).map((v) => v.title);
+    if (!titleManuallyEdited) {
+      setCourseTitle(data.title);
+    }
+    if (!categoryManuallyEdited) {
+      setCategory(detectCourseCategory(data.title, data.channel, categories, sampleTitles));
+    }
+  };
+
   const fetchByListId = async (listId: string, rawInputUrl: string, explicitToken?: string | null) => {
     setFetchError('');
     setFetched(null);
@@ -153,8 +159,7 @@ export function AddPlaylistModal({
         try {
           const authData = await fetchAuthenticatedYouTubePlaylist(listId, tokenToUse);
           setFetched(authData);
-          setCourseTitle((prev) => prev.trim() || authData.title);
-          setCategory(detectCourseCategory(authData.title, authData.channel, categories));
+          applyPlaylistMetadata(authData);
           return;
         } catch (err) {
           if (err instanceof YouTubeAuthError && err.status === 401) {
@@ -192,7 +197,7 @@ export function AddPlaylistModal({
       }
       const typed = data as FetchedPlaylistResponse;
       setFetched(typed);
-      setCourseTitle((prev) => prev.trim() || typed.title);
+      applyPlaylistMetadata(typed);
     } catch {
       setFetchError('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
     } finally {
@@ -225,38 +230,6 @@ export function AddPlaylistModal({
         await fetchByListId(listId, playlistUrl.trim(), token);
       }
     }
-  };
-
-  const handleLoadMyPlaylists = async () => {
-    setFetchError('');
-    let token = youtubeAccessToken;
-    if (!token) {
-      token = await onYouTubeSignIn(googleUser?.email || undefined);
-      if (!token) return;
-    }
-
-    setLoadingMyLists(true);
-    try {
-      const lists = await fetchMyYouTubePlaylists(token);
-      setMyPlaylists(lists);
-      if (lists.length === 0) {
-        setFetchError('YouTube hesabınızda kayıtlı oynatma listesi bulunamadı.');
-      }
-    } catch (err) {
-      if (err instanceof YouTubeAuthError && err.status === 401) {
-        onYouTubeTokenExpired();
-      }
-      setFetchError(err instanceof Error ? err.message : 'Kendi listeleriniz yüklenemedi.');
-    } finally {
-      setLoadingMyLists(false);
-    }
-  };
-
-  const handleSelectMyPlaylist = async (item: UserYouTubePlaylistSummary) => {
-    const url = `https://www.youtube.com/playlist?list=${item.id}`;
-    setPlaylistUrl(url);
-    setCourseTitle(item.title);
-    await fetchByListId(item.id, url);
   };
 
   const handleCreate = () => {
@@ -305,8 +278,9 @@ export function AddPlaylistModal({
     setPlaylistUrl('');
     setFetchError('');
     setFetched(null);
-    setMyPlaylists(null);
     setCourseTitle('');
+    setTitleManuallyEdited(false);
+    setCategoryManuallyEdited(false);
     setManageCategoriesOpen(false);
     setNewCategoryInput('');
     setCategoryError('');
@@ -348,29 +322,14 @@ export function AddPlaylistModal({
             {/* YouTube Account Connection Strip for Katıl / Members-Only & Private Playlists */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 px-4 py-3">
               {googleUser && youtubeAccessToken ? (
-                <>
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      YouTube bağlı · {googleUser.email || googleUser.displayName}
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      Katıl üyeliğine özel ve hesabınıza açık oynatma listeleri otomatik okunur.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={loadingMyLists}
-                    onClick={handleLoadMyPlaylists}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-500 dark:hover:text-teal-300 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {loadingMyLists ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    <span>YouTube Listelerim</span>
-                  </button>
-                </>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                    YouTube bağlı · {googleUser.email || googleUser.displayName}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Katıl üyeliğine özel ve hesabınıza açık oynatma listeleri otomatik okunur.
+                  </p>
+                </div>
               ) : googleUser ? (
                 <>
                   <div className="min-w-0">
@@ -393,19 +352,6 @@ export function AddPlaylistModal({
                         aria-hidden="true"
                       />
                       <span>YouTube Erişimini Aç</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={loadingMyLists || youtubeAuthLoading}
-                      onClick={handleLoadMyPlaylists}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-500 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
-                    >
-                      {loadingMyLists ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      ) : (
-                        <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>Listelerim</span>
                     </button>
                   </div>
                 </>
@@ -430,27 +376,6 @@ export function AddPlaylistModal({
               )}
             </div>
 
-            {/* User's own YouTube playlists picker (if loaded) */}
-            {myPlaylists && myPlaylists.length > 0 && (
-              <div className="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-200 dark:divide-slate-800 max-h-40 overflow-y-auto">
-                {myPlaylists.map((pl) => (
-                  <button
-                    key={pl.id}
-                    type="button"
-                    onClick={() => handleSelectMyPlaylist(pl)}
-                    className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
-                  >
-                    <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                      {pl.title}
-                    </span>
-                    <span className="font-mono text-[11px] tabular-nums text-slate-400 shrink-0">
-                      {pl.itemCount} video
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-
             <form onSubmit={handleFetchYouTube} className="space-y-3">
               <label
                 htmlFor="youtube-playlist-url"
@@ -463,7 +388,11 @@ export function AddPlaylistModal({
                   id="youtube-playlist-url"
                   type="url"
                   value={playlistUrl}
-                  onChange={(e) => setPlaylistUrl(e.target.value)}
+                  onChange={(e) => {
+                    setPlaylistUrl(e.target.value);
+                    setTitleManuallyEdited(false);
+                    setCategoryManuallyEdited(false);
+                  }}
                   placeholder="https://www.youtube.com/playlist?list=PL..."
                   className="flex-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
                 />
@@ -522,8 +451,12 @@ export function AddPlaylistModal({
                 id="modal-course-title"
                 type="text"
                 value={courseTitle}
-                onChange={(e) => setCourseTitle(e.target.value)}
-                placeholder="Örn: AYT Fizik Kampı 2026"
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCourseTitle(val);
+                  setTitleManuallyEdited(val.trim().length > 0);
+                }}
+                placeholder="Liste getirilince otomatik doldurulur"
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
               />
             </div>
@@ -549,7 +482,10 @@ export function AddPlaylistModal({
               <select
                 id="modal-course-category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => {
+                  setCategory(e.target.value);
+                  setCategoryManuallyEdited(true);
+                }}
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
               >
                 {categories.map((cat) => (
@@ -614,7 +550,10 @@ export function AddPlaylistModal({
                     >
                       <button
                         type="button"
-                        onClick={() => setCategory(cat)}
+                        onClick={() => {
+                          setCategory(cat);
+                          setCategoryManuallyEdited(true);
+                        }}
                         className="px-2.5 py-1 font-medium"
                       >
                         {cat}

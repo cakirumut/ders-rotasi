@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSeedState } from '../data/seedData';
 import {
+  FIRESTORE_DEBOUNCE_MS,
+  FIRESTORE_MAX_WAIT_MS,
   MAX_COURSE_DOC_BYTES,
   areStatesContentEqual,
   buildCourseDocData,
@@ -10,6 +12,12 @@ import {
   computeSyncFingerprint,
   parseCloudSnapshot,
 } from './firestoreSyncHelpers';
+import {
+  FirestoreSyncCoordinator,
+  type SyncCoordinatorStatus,
+  type SyncTimerApi,
+} from './firestoreSyncCoordinator';
+import type { StudyAppState } from '../types/study';
 
 test('computeDirtyChanges marks only the modified course dirty and skips unchanged docs', () => {
   const initial = createSeedState('2026-12-02');
@@ -171,3 +179,338 @@ test('soft-deleting and restoring a playlist syncs deletedAt cleanly and keeps a
     assert.equal(parsed.state.courses[1].deletedAt, undefined);
   }
 });
+
+function createFakeTimers() {
+  let now = 0;
+  let nextId = 1;
+  const tasks = new Map<number, { runAt: number; fn: () => void }>();
+
+  const api: SyncTimerApi = {
+    setTimeout(fn: () => void, delayMs: number) {
+      const id = nextId++;
+      tasks.set(id, { runAt: now + delayMs, fn });
+      return id as unknown as ReturnType<typeof globalThis.setTimeout>;
+    },
+    clearTimeout(id: ReturnType<typeof globalThis.setTimeout>) {
+      tasks.delete(id as unknown as number);
+    },
+  };
+
+  function advanceBy(ms: number) {
+    const target = now + ms;
+    while (true) {
+      let earliestId: number | null = null;
+      let earliestRunAt = Infinity;
+      for (const [id, task] of tasks.entries()) {
+        if (task.runAt <= target && task.runAt < earliestRunAt) {
+          earliestRunAt = task.runAt;
+          earliestId = id;
+        }
+      }
+      if (earliestId === null) break;
+      const task = tasks.get(earliestId)!;
+      tasks.delete(earliestId);
+      now = task.runAt;
+      task.fn();
+    }
+    now = target;
+  }
+
+  return { api, advanceBy };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function flushAsyncTurns(): Promise<void> {
+  return new Promise((resolve) => globalThis.setTimeout(resolve, 0));
+}
+
+test('flushNow snapshots state before await, prevents concurrent writes, and syncs in-flight edits in next round', async () => {
+  const initial = createSeedState('2026-12-02');
+  const TARGET_VIDEO_IDX = 4; // tm-5: incomplete video with empty notes
+  let currentState: StudyAppState = {
+    ...initial,
+    courses: initial.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) =>
+              vi === TARGET_VIDEO_IDX ? { ...v, watchedSeconds: 120 } : v
+            ),
+          }
+        : c
+    ),
+  };
+
+  const fakeTimers = createFakeTimers();
+  const statuses: SyncCoordinatorStatus[] = [];
+  const writtenWatchedSeconds: number[] = [];
+  const writtenNotes: string[] = [];
+  let activeWrites = 0;
+  let maxConcurrentWrites = 0;
+
+  const firstWriteDeferred = createDeferred<void>();
+  const secondWriteDeferred = createDeferred<void>();
+  let writeCallIndex = 0;
+
+  const coordinator = new FirestoreSyncCoordinator({
+    getState: () => currentState,
+    canSync: () => ({ uid: 'uid-1', ready: true }),
+    isOnline: () => true,
+    timers: fakeTimers.api,
+    onStatusChange: (s) => statuses.push(s),
+    writeToCloud: async (_uid, snapshot) => {
+      activeWrites += 1;
+      maxConcurrentWrites = Math.max(maxConcurrentWrites, activeWrites);
+      const callNum = ++writeCallIndex;
+      writtenWatchedSeconds.push(snapshot.courses[0].videos[TARGET_VIDEO_IDX].watchedSeconds);
+      writtenNotes.push(snapshot.courses[0].videos[TARGET_VIDEO_IDX].notes);
+
+      try {
+        if (callNum === 1) {
+          await firstWriteDeferred.promise;
+        } else if (callNum === 2) {
+          await secondWriteDeferred.promise;
+        }
+        return {
+          wroteCount: 1,
+          syncedAtIso: `2026-12-02T12:00:0${callNum}.000Z`,
+          hasProfileDoc: true,
+          knownCourseIds: new Set(snapshot.courses.map((c) => c.id)),
+        };
+      } finally {
+        activeWrites -= 1;
+      }
+    },
+  });
+
+  coordinator.setBaseline(initial, {
+    hasProfileDoc: true,
+    knownCourseIds: new Set(initial.courses.map((c) => c.id)),
+  });
+
+  // Start first flush with watchedSeconds = 120
+  const p1 = coordinator.flushNow(false);
+  assert.equal(writeCallIndex, 1);
+  assert.equal(activeWrites, 1);
+
+  // While first write is still in flight (awaiting), user updates video progress & notes
+  currentState = {
+    ...currentState,
+    courses: currentState.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) =>
+              vi === TARGET_VIDEO_IDX
+                ? { ...v, watchedSeconds: 245, notes: 'Kayıt sırasındaki not' }
+                : v
+            ),
+          }
+        : c
+    ),
+  };
+  coordinator.onStateChanged(currentState);
+
+  // Triggering a concurrent flushNow must NOT start a second parallel write
+  const p2 = coordinator.flushNow(true);
+  assert.equal(writeCallIndex, 1);
+  assert.equal(maxConcurrentWrites, 1);
+
+  // Complete first write; coordinator must immediately sequence round 2 for the updated snapshot
+  firstWriteDeferred.resolve();
+  await flushAsyncTurns();
+
+  assert.equal(writeCallIndex, 2);
+  assert.equal(maxConcurrentWrites, 1);
+
+  // Complete second write
+  secondWriteDeferred.resolve();
+  const [res1, res2] = await Promise.all([p1, p2]);
+  assert.equal(res1, true);
+  assert.equal(res2, true);
+
+  assert.deepEqual(writtenWatchedSeconds, [120, 245]);
+  assert.deepEqual(writtenNotes, ['', 'Kayıt sırasındaki not']);
+  assert.deepEqual(coordinator.getLastSyncedFingerprint(), computeSyncFingerprint(currentState));
+  assert.equal(statuses[statuses.length - 1], 'synced');
+});
+
+test('flushNow computes lastSyncedFingerprint strictly from pre-await snapshot so unqueued in-flight edits stay dirty for next round', async () => {
+  const initial = createSeedState('2026-12-02');
+  const TARGET_VIDEO_IDX = 4; // tm-5: incomplete video
+  const stateS1: StudyAppState = {
+    ...initial,
+    courses: initial.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) =>
+              vi === TARGET_VIDEO_IDX ? { ...v, watchedSeconds: 90 } : v
+            ),
+          }
+        : c
+    ),
+  };
+  let currentState = stateS1;
+  const fakeTimers = createFakeTimers();
+  const deferred1 = createDeferred<void>();
+  const statuses: SyncCoordinatorStatus[] = [];
+  const writes: number[] = [];
+
+  const coordinator = new FirestoreSyncCoordinator({
+    getState: () => currentState,
+    canSync: () => ({ uid: 'uid-1', ready: true }),
+    isOnline: () => true,
+    timers: fakeTimers.api,
+    onStatusChange: (s) => statuses.push(s),
+    writeToCloud: async (_uid, snapshot) => {
+      writes.push(snapshot.courses[0].videos[TARGET_VIDEO_IDX].watchedSeconds);
+      if (writes.length === 1) {
+        await deferred1.promise;
+      }
+      return {
+        wroteCount: 1,
+        syncedAtIso: '2026-12-02T12:00:00.000Z',
+        hasProfileDoc: true,
+        knownCourseIds: new Set(snapshot.courses.map((c) => c.id)),
+      };
+    },
+  });
+
+  coordinator.setBaseline(initial, {
+    hasProfileDoc: true,
+    knownCourseIds: new Set(initial.courses.map((c) => c.id)),
+  });
+
+  const flushPromise = coordinator.flushNow(false);
+
+  // Mutate state to S2 during await without calling flushNow a second time
+  const stateS2: StudyAppState = {
+    ...stateS1,
+    courses: stateS1.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) =>
+              vi === TARGET_VIDEO_IDX ? { ...v, watchedSeconds: 180 } : v
+            ),
+          }
+        : c
+    ),
+  };
+  currentState = stateS2;
+  coordinator.onStateChanged(currentState);
+
+  deferred1.resolve();
+  await flushPromise;
+
+  // Fingerprint MUST equal S1 (written snapshot), NOT S2!
+  assert.deepEqual(coordinator.getLastSyncedFingerprint(), computeSyncFingerprint(stateS1));
+  const remainingDiff = computeDirtyChanges(coordinator.getLastSyncedFingerprint(), stateS2);
+  assert.deepEqual(remainingDiff.dirtyCourseIds, ['course-tyt-mat']);
+  assert.equal(statuses[statuses.length - 1], 'pending');
+
+  // Advancing debounce timer flushes S2 in the next round
+  fakeTimers.advanceBy(FIRESTORE_DEBOUNCE_MS);
+  await flushAsyncTurns();
+
+  assert.deepEqual(writes, [90, 180]);
+  assert.deepEqual(coordinator.getLastSyncedFingerprint(), computeSyncFingerprint(stateS2));
+});
+
+test('continuous edits resetting 3s debounce still flush within 15s max-wait guarantee', async () => {
+  const initial = createSeedState('2026-12-02');
+  const TARGET_VIDEO_IDX = 4; // tm-5: incomplete video
+  let currentState = initial;
+  const fakeTimers = createFakeTimers();
+  const flushedWatchedSeconds: number[] = [];
+
+  const coordinator = new FirestoreSyncCoordinator({
+    getState: () => currentState,
+    canSync: () => ({ uid: 'uid-1', ready: true }),
+    isOnline: () => true,
+    timers: fakeTimers.api,
+    onStatusChange: () => {},
+    writeToCloud: async (_uid, snapshot) => {
+      flushedWatchedSeconds.push(snapshot.courses[0].videos[TARGET_VIDEO_IDX].watchedSeconds);
+      return {
+        wroteCount: 1,
+        syncedAtIso: '2026-12-02T12:00:15.000Z',
+        hasProfileDoc: true,
+        knownCourseIds: new Set(snapshot.courses.map((c) => c.id)),
+      };
+    },
+  });
+
+  coordinator.setBaseline(initial, {
+    hasProfileDoc: true,
+    knownCourseIds: new Set(initial.courses.map((c) => c.id)),
+  });
+
+  // Simulate continuous video playback ticking every 1 second (repeatedly resetting the 3s debounce)
+  for (let sec = 1; sec <= 14; sec += 1) {
+    currentState = {
+      ...currentState,
+      courses: currentState.courses.map((c, idx) =>
+        idx === 0
+          ? {
+              ...c,
+              videos: c.videos.map((v, vi) =>
+                vi === TARGET_VIDEO_IDX ? { ...v, watchedSeconds: sec * 10 } : v
+              ),
+            }
+          : c
+      ),
+    };
+    coordinator.onStateChanged(currentState);
+    if (sec < 14) {
+      fakeTimers.advanceBy(1_000);
+    }
+  }
+
+  // At t = 13s, debounce was reset every second so no flush has run yet
+  assert.deepEqual(flushedWatchedSeconds, []);
+
+  // Advance another 1s (t = 14s, 14s since first dirty change at t=0s) -> still < 15s
+  fakeTimers.advanceBy(1_000);
+  await flushAsyncTurns();
+  assert.deepEqual(flushedWatchedSeconds, []);
+
+  // Advance final 1s to hit t = 15s (FIRESTORE_MAX_WAIT_MS) -> guaranteed flush fires!
+  fakeTimers.advanceBy(FIRESTORE_MAX_WAIT_MS - 14_000);
+  await flushAsyncTurns();
+
+  assert.deepEqual(flushedWatchedSeconds, [140]);
+  assert.deepEqual(coordinator.getLastSyncedFingerprint(), computeSyncFingerprint(currentState));
+
+  // Verify normal 3s quiet debounce still works after max-wait flush
+  currentState = {
+    ...currentState,
+    courses: currentState.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) =>
+              vi === TARGET_VIDEO_IDX ? { ...v, watchedSeconds: 200 } : v
+            ),
+          }
+        : c
+    ),
+  };
+  coordinator.onStateChanged(currentState);
+  fakeTimers.advanceBy(FIRESTORE_DEBOUNCE_MS);
+  await flushAsyncTurns();
+
+  assert.deepEqual(flushedWatchedSeconds, [140, 200]);
+});
+
+

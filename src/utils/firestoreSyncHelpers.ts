@@ -4,6 +4,7 @@ import { sanitizeCourse, sanitizeCourseId } from './storage';
 /** Leave comfortable headroom under Firestore's hard 1,048,576-byte document limit. */
 export const MAX_COURSE_DOC_BYTES = 900_000;
 export const FIRESTORE_DEBOUNCE_MS = 3_000;
+export const FIRESTORE_MAX_WAIT_MS = 15_000;
 
 export interface SyncFingerprint {
   profileHash: string;
