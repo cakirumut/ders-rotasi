@@ -7,9 +7,13 @@ import {
   Clock,
   ListVideo,
   Play,
+  Plus,
   RotateCcw,
+  Tag,
 } from 'lucide-react';
 import type { CoursePlaylist, ScheduledDay, StudyGoalMode, StudyPlanSettings } from '../types/study';
+import { normalizeCourseCategory } from '../utils/courseOrganization';
+import { CategorySelect } from './CategorySelect';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
 import {
   DAILY_MINUTES_STEP,
@@ -29,7 +33,10 @@ import {
 interface ScheduleViewProps {
   course: CoursePlaylist;
   schedule: ScheduledDay[];
+  categories: string[];
   onUpdatePlan: (patch: Partial<StudyPlanSettings>) => void;
+  onUpdateCategory: (category: string) => void;
+  onAddCategory?: (name: string) => string | null;
   onMoveVideoToDate: (videoId: string, newDateIso: string) => void;
   onClearManualOverrides: () => void;
   onToggleComplete: (videoId: string) => void;
@@ -44,7 +51,10 @@ const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
 export const ScheduleView = React.memo(function ScheduleView({
   course,
   schedule,
+  categories,
   onUpdatePlan,
+  onUpdateCategory,
+  onAddCategory,
   onMoveVideoToDate,
   onClearManualOverrides,
   onToggleComplete,
@@ -52,6 +62,25 @@ export const ScheduleView = React.memo(function ScheduleView({
   onOpenVideos,
 }: ScheduleViewProps) {
   const [layoutMode, setLayoutMode] = useState<'list' | 'grid'>('list');
+  const [addingCategory, setAddingCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState('');
+
+  const currentCategory = normalizeCourseCategory(course.category);
+  const categoryOptions = useMemo(() => {
+    const merged = [currentCategory, ...categories.map((c) => normalizeCourseCategory(c))];
+    return Array.from(new Set(merged));
+  }, [categories, currentCategory]);
+
+  const handleCreateInlineCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddCategory) return;
+    const created = onAddCategory(newCategoryName);
+    if (created) {
+      onUpdateCategory(created);
+      setNewCategoryName('');
+      setAddingCategory(false);
+    }
+  };
 
   const summary = useMemo(() => {
     const incompleteDays = schedule.filter((d) => !d.isCompletedDay);
@@ -208,10 +237,68 @@ export const ScheduleView = React.memo(function ScheduleView({
           </div>
 
           <div className="pt-5 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <span className="text-xs font-medium text-ink-muted">
-              Bu dersi takvimli çalışma programına dönüştürmek ister misiniz?
-            </span>
             <div className="flex flex-wrap items-center gap-2">
+              <label
+                htmlFor="free-course-category-select"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-body"
+              >
+                <Tag className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+                <span>Kategori:</span>
+              </label>
+              <CategorySelect
+                id="free-course-category-select"
+                ariaLabel="Kategori"
+                value={currentCategory}
+                options={categoryOptions}
+                onChange={onUpdateCategory}
+              />
+              {onAddCategory && !addingCategory && (
+                <button
+                  type="button"
+                  onClick={() => setAddingCategory(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Yeni</span>
+                </button>
+              )}
+              {onAddCategory && addingCategory && (
+                <form onSubmit={handleCreateInlineCategory} className="inline-flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newCategoryName}
+                    onChange={(e) => setNewCategoryName(e.target.value)}
+                    placeholder="Kategori adı"
+                    maxLength={40}
+                    autoFocus
+                    aria-label="Yeni kategori adı"
+                    className="w-36 rounded-lg border border-primary bg-surface px-2.5 py-1 text-xs text-ink focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newCategoryName.trim()}
+                    className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary disabled:opacity-40"
+                  >
+                    Ekle
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddingCategory(false);
+                      setNewCategoryName('');
+                    }}
+                    className="rounded-lg border border-line-strong px-2 py-1 text-xs text-ink-muted hover:text-ink"
+                  >
+                    İptal
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-ink-muted mr-1">
+                Takvimli programa çevir:
+              </span>
               <button
                 type="button"
                 onClick={() => handleSelectGoalMode('days')}
@@ -579,45 +666,106 @@ export const ScheduleView = React.memo(function ScheduleView({
           </div>
         </div>
 
-        {/* Bottom row: Live Finish Date & Smart Pace Summary */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-4 border-t border-line">
-          <div className="flex items-center gap-2.5">
-            <Calendar className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-            <div className="text-xs text-ink-body">
-              <span>Tahmini Bitiş Tarihi: </span>
-              <span
-                data-testid="schedule-finish-date"
-                className="font-mono font-semibold tabular-nums text-ink"
-              >
-                {summary.finishDate ? formatTurkishDate(summary.finishDate) : 'Tamamlandı'}
-              </span>
-              {summary.remainingStudyDays > 0 && (
-                <span className="text-ink-muted">
-                  {' '}
-                  · {summary.remainingStudyDays} çalışma günü
+        {/* Bottom row: Category, Live Finish Date & Smart Pace Summary */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-4 border-t border-line">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex items-center gap-2.5">
+              <Calendar className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+              <div className="text-xs text-ink-body">
+                <span>Tahmini Bitiş Tarihi: </span>
+                <span
+                  data-testid="schedule-finish-date"
+                  className="font-mono font-semibold tabular-nums text-ink"
+                >
+                  {summary.finishDate ? formatTurkishDate(summary.finishDate) : 'Tamamlandı'}
                 </span>
-              )}
+                {summary.remainingStudyDays > 0 && (
+                  <span className="text-ink-muted">
+                    {' '}
+                    · {summary.remainingStudyDays} çalışma günü
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <Clock className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+              <div className="text-xs text-ink-body">
+                <span>Günlük Tempo: </span>
+                <span
+                  data-testid="schedule-study-duration"
+                  className="font-mono font-semibold tabular-nums text-ink"
+                >
+                  {paceSummary.paceLabel}
+                </span>
+                <span className="text-ink-muted font-mono tabular-nums">
+                  {' '}
+                  ·{' '}
+                  {summary.remainingEffectiveSeconds > 0
+                    ? `Kalan ${formatDurationTurkish(summary.remainingEffectiveSeconds)}`
+                    : `Toplam ${formatDurationTurkish(summary.totalEffectiveSeconds)}`}
+                </span>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <Clock className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-            <div className="text-xs text-ink-body">
-              <span>Günlük Tempo: </span>
-              <span
-                data-testid="schedule-study-duration"
-                className="font-mono font-semibold tabular-nums text-ink"
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <label
+              htmlFor="course-category-select"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-body"
+            >
+              <Tag className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
+              <span>Kategori:</span>
+            </label>
+            <CategorySelect
+              id="course-category-select"
+              ariaLabel="Kategori"
+              align="right"
+              value={currentCategory}
+              options={categoryOptions}
+              onChange={onUpdateCategory}
+            />
+            {onAddCategory && !addingCategory && (
+              <button
+                type="button"
+                onClick={() => setAddingCategory(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
               >
-                {paceSummary.paceLabel}
-              </span>
-              <span className="text-ink-muted font-mono tabular-nums">
-                {' '}
-                ·{' '}
-                {summary.remainingEffectiveSeconds > 0
-                  ? `Kalan ${formatDurationTurkish(summary.remainingEffectiveSeconds)}`
-                  : `Toplam ${formatDurationTurkish(summary.totalEffectiveSeconds)}`}
-              </span>
-            </div>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Yeni</span>
+              </button>
+            )}
+            {onAddCategory && addingCategory && (
+              <form onSubmit={handleCreateInlineCategory} className="inline-flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={newCategoryName}
+                  onChange={(e) => setNewCategoryName(e.target.value)}
+                  placeholder="Kategori adı"
+                  maxLength={40}
+                  autoFocus
+                  aria-label="Yeni kategori adı"
+                  className="w-36 rounded-lg border border-primary bg-surface px-2.5 py-1 text-xs text-ink focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!newCategoryName.trim()}
+                  className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary disabled:opacity-40"
+                >
+                  Ekle
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddingCategory(false);
+                    setNewCategoryName('');
+                  }}
+                  className="rounded-lg border border-line-strong px-2 py-1 text-xs text-ink-muted hover:text-ink"
+                >
+                  İptal
+                </button>
+              </form>
+            )}
           </div>
         </div>
       </section>

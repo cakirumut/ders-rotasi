@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { RotateCcw, Trash2, X } from 'lucide-react';
 import type { CoursePlaylist } from '../types/study';
 import { formatCloudTimeTurkish } from '../utils/firestoreSyncHelpers';

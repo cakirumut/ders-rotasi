@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -34,6 +34,7 @@ import {
   generateStudySchedule,
   getTodayIso,
 } from './utils/scheduler';
+import { moveCourseInList, normalizeCourseCategory } from './utils/courseOrganization';
 import { computeManualCompletionMinutes } from './utils/studyStats';
 import { applyWatchedSecondsUpdate } from './utils/videoProgress';
 import {
@@ -849,6 +850,50 @@ export default function App() {
     setFeedback('Oynatma listesi adı güncellendi.');
   }, []);
 
+  const handleMoveCourse = useCallback(
+    (courseId: string, direction: 'up' | 'down', scopeIds: string[]) => {
+      setState((prev) => {
+        const nextCourses = moveCourseInList(prev.courses, courseId, direction, scopeIds);
+        if (nextCourses === prev.courses) return prev;
+        return {
+          ...prev,
+          courses: nextCourses,
+        };
+      });
+    },
+    []
+  );
+
+  const handleUpdateCourseCategory = useCallback((courseId: string, newCategory: string) => {
+    const cleaned = normalizeCourseCategory(newCategory);
+    setState((prev) => {
+      const target = prev.courses.find((c) => c.id === courseId);
+      if (!target || normalizeCourseCategory(target.category) === cleaned) return prev;
+      const hasCategory = prev.categories.some(
+        (c) => c.toLocaleLowerCase('tr-TR') === cleaned.toLocaleLowerCase('tr-TR')
+      );
+      return {
+        ...prev,
+        categories:
+          hasCategory || prev.categories.length >= 30
+            ? prev.categories
+            : [...prev.categories, cleaned],
+        courses: prev.courses.map((c) =>
+          c.id === courseId ? { ...c, category: cleaned } : c
+        ),
+      };
+    });
+    setFeedback(`Liste kategorisi "${cleaned}" olarak güncellendi.`);
+  }, []);
+
+  const handleUpdateActiveCourseCategory = useCallback(
+    (newCategory: string) => {
+      if (!activeCourse) return;
+      handleUpdateCourseCategory(activeCourse.id, newCategory);
+    },
+    [activeCourse, handleUpdateCourseCategory]
+  );
+
   const handleRequestDeleteCourse = useCallback(
     (courseId: string) => {
       const target = activeCourses.find((c) => c.id === courseId);
@@ -1306,6 +1351,7 @@ export default function App() {
     <div className="min-h-screen flex bg-page text-ink">
       <Sidebar
         courses={activeCourses}
+        categories={state.categories}
         trashedCount={trashedCourses.length}
         activeCourseId={activeCourse?.id ?? null}
         activeView={activeView}
@@ -1318,6 +1364,7 @@ export default function App() {
         onToggleTools={handleToggleTools}
         onSelectCourse={handleSelectCourse}
         onRenameCourse={handleRenameCourse}
+        onMoveCourse={handleMoveCourse}
         onDeleteCourse={handleRequestDeleteCourse}
         onOpenTrash={handleOpenTrash}
         onOpenAddModal={handleOpenAddModal}
@@ -1534,7 +1581,10 @@ export default function App() {
                 <ScheduleView
                   course={activeCourse}
                   schedule={schedule}
+                  categories={state.categories}
                   onUpdatePlan={handleUpdatePlan}
+                  onUpdateCategory={handleUpdateActiveCourseCategory}
+                  onAddCategory={handleAddCategory}
                   onMoveVideoToDate={handleMoveVideoToDate}
                   onClearManualOverrides={handleClearManualOverrides}
                   onToggleComplete={handleToggleComplete}
@@ -1547,6 +1597,8 @@ export default function App() {
                 <VideoListView
                   course={activeCourse}
                   schedule={schedule}
+                  categories={state.categories}
+                  onUpdateCategory={handleUpdateActiveCourseCategory}
                   onToggleComplete={handleToggleComplete}
                   onToggleBookmark={handleToggleBookmark}
                   onDeleteVideo={handleRequestDeleteVideo}

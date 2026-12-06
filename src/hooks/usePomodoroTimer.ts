@@ -215,9 +215,14 @@ export function usePomodoroTimer({
     if (!state.running || state.endsAt === null) {
       return;
     }
+    const targetEndsAt = state.endsAt;
     const tick = () => {
       const now = Date.now();
-      setNowMs(now);
+      setNowMs((prevNow) => {
+        const prevSec = Math.ceil(Math.max(0, targetEndsAt - prevNow) / 1000);
+        const nextSec = Math.ceil(Math.max(0, targetEndsAt - now) / 1000);
+        return prevSec === nextSec ? prevNow : now;
+      });
       reconcileClock(now, true);
     };
     tick();

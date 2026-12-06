@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { CalendarDays, Clock, GraduationCap, Timer, X } from 'lucide-react';
 import {
   AGS_2027_MILESTONES,

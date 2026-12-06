@@ -23,11 +23,9 @@ export const TURKISH_MONTH_SHORT = [
   'Ara',
 ] as const;
 
-export const MIN_TARGET_DAYS = 1;
-export const MAX_TARGET_DAYS = 180;
 export const DEFAULT_TARGET_DAYS = 14;
 
-export function toIsoDate(date: Date): string {
+function toIsoDate(date: Date): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
@@ -77,7 +75,7 @@ export function getEffectiveVideoSeconds(
 /**
  * Finds the next valid study date on or after `fromIso` matching `studyDays`.
  */
-export function nextValidStudyDate(fromIso: string, studyDays: number[]): string {
+function nextValidStudyDate(fromIso: string, studyDays: number[]): string {
   const allowed = studyDays.length > 0 ? new Set(studyDays) : new Set([0, 1, 2, 3, 4, 5, 6]);
   let cursor = fromIso;
   for (let i = 0; i < 14; i++) {
@@ -116,7 +114,7 @@ export function countStudyDaysBetween(
 /**
  * Returns `count` consecutive active study dates starting on or after `startIso`.
  */
-export function getStudyDatesSequence(
+function getStudyDatesSequence(
   startIso: string,
   studyDays: number[],
   count: number

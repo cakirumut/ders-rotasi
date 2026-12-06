@@ -2,17 +2,17 @@ import { DEFAULT_CATEGORIES, type CoursePlaylist, type StudyAppState } from '../
 import { getTodayIso } from './scheduler';
 import { sanitizeCourse } from './storage';
 
-export const BACKUP_FORMAT_VERSION = 1;
+const BACKUP_FORMAT_VERSION = 1;
 export const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 
-export interface DersRotasiBackupPayload {
+interface DersRotasiBackupPayload {
   app: 'DersRotası';
   version: number;
   exportedAt: string;
   state: StudyAppState;
 }
 
-export interface BackupRestoreStats {
+interface BackupRestoreStats {
   totalCourses: number;
   activeCourses: number;
   trashedCourses: number;
@@ -28,12 +28,12 @@ export interface ParseBackupSuccess {
   exportedAt: string | null;
 }
 
-export interface ParseBackupError {
+interface ParseBackupError {
   ok: false;
   error: string;
 }
 
-export type ParseBackupResult = ParseBackupSuccess | ParseBackupError;
+type ParseBackupResult = ParseBackupSuccess | ParseBackupError;
 
 function normalizeBackupCategories(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [...DEFAULT_CATEGORIES];
@@ -135,7 +135,7 @@ function sanitizeStateForBackup(rawState: Record<string, unknown>): {
   };
 }
 
-export function createBackupPayload(
+function createBackupPayload(
   state: StudyAppState,
   nowIso: string = new Date().toISOString()
 ): DersRotasiBackupPayload {

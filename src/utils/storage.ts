@@ -12,7 +12,7 @@ export function sanitizeCourseId(raw: unknown, fallbackPrefix = 'course'): strin
   return `${fallbackPrefix}-${Date.now()}`;
 }
 
-export function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
+function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const v = raw as Record<string, unknown>;
   const title = typeof v.title === 'string' ? v.title.trim().slice(0, 240) : '';

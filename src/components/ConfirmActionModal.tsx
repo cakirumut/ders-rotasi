@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { memo, useEffect } from 'react';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 
 interface ConfirmActionModalProps {
@@ -12,7 +12,7 @@ interface ConfirmActionModalProps {
   onCancel: () => void;
 }
 
-export function ConfirmActionModal({
+export const ConfirmActionModal = memo(function ConfirmActionModal({
   open,
   title,
   description,
@@ -107,4 +107,4 @@ export function ConfirmActionModal({
       </div>
     </div>
   );
-}
+});

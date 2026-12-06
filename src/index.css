@@ -106,8 +106,13 @@
 
 @layer base {
   html {
+    color-scheme: light;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   h1, h2, h3, .font-display {

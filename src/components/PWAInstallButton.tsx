@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import { memo, useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-export const PWAInstallButton: React.FC = () => {
+export const PWAInstallButton = memo(function PWAInstallButton() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
@@ -73,4 +73,4 @@ export const PWAInstallButton: React.FC = () => {
   }
 
   return null;
-};
+});

@@ -34,6 +34,7 @@ import {
   generateStudySchedule,
   getTodayIso,
 } from '../utils/scheduler';
+import { CategorySelect } from './CategorySelect';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { detectCourseCategory } from '../utils/categoryDetector';
 import { cleanPlaylistVideoTitles } from '../utils/titleCleaner';
@@ -685,21 +686,18 @@ export function AddPlaylistModal({
                   {manageCategoriesOpen ? 'Kapat' : 'Ekle / Sil'}
                 </button>
               </div>
-              <select
+              <CategorySelect
                 id="modal-course-category"
+                ariaLabel="Kategori"
+                fullWidth
+                align="right"
                 value={category}
-                onChange={(e) => {
-                  setCategory(e.target.value);
+                options={categories}
+                onChange={(val) => {
+                  setCategory(val);
                   setCategoryManuallyEdited(true);
                 }}
-                className="w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-2 text-sm text-ink focus:border-primary focus:outline-none"
-              >
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+              />
             </div>
           </div>
 

@@ -9,6 +9,8 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { CoursePlaylist, ScheduledDay } from '../types/study';
+import { normalizeCourseCategory } from '../utils/courseOrganization';
+import { CategorySelect } from './CategorySelect';
 import {
   formatDurationClock,
   formatDurationTurkish,
@@ -19,6 +21,8 @@ import { formatTurkishShortDate, getEffectiveVideoSeconds } from '../utils/sched
 interface VideoListViewProps {
   course: CoursePlaylist;
   schedule: ScheduledDay[];
+  categories?: string[];
+  onUpdateCategory?: (category: string) => void;
   onToggleComplete: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
   onDeleteVideo: (videoId: string) => void;
@@ -31,6 +35,8 @@ type StatusFilter = 'all' | 'pending' | 'completed' | 'bookmarked';
 export const VideoListView = React.memo(function VideoListView({
   course,
   schedule,
+  categories,
+  onUpdateCategory,
   onToggleComplete,
   onToggleBookmark,
   onDeleteVideo,
@@ -151,6 +157,16 @@ export const VideoListView = React.memo(function VideoListView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {categories && onUpdateCategory && (
+            <CategorySelect
+              ariaLabel="Liste kategorisi"
+              showTagIcon
+              align="right"
+              value={normalizeCourseCategory(course.category)}
+              options={categories.map((c) => normalizeCourseCategory(c))}
+              onChange={onUpdateCategory}
+            />
+          )}
           {isFreeMode && resumeVideo && (
             <button
               type="button"

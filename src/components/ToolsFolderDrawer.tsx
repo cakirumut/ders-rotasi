@@ -1,37 +1,13 @@
-import React, { memo, useEffect } from 'react';
-import {
-  Calculator,
-  Clock,
-  FileText,
-  FolderOpen,
-  LayoutGrid,
-  SlidersHorizontal,
-  Timer,
-  X,
-} from 'lucide-react';
+import { memo, useEffect, type ComponentType } from 'react';
+import { FolderOpen, X } from 'lucide-react';
 
 export interface ToolAppItem {
   id: string;
   name: string;
   description?: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: ComponentType<{ className?: string }>;
   onOpen: () => void;
 }
-
-/**
- * Future mini-apps and study utilities can be registered here
- * to appear automatically as tiles inside the Tools app folder.
- */
-export const TOOLS_FOLDER_ITEMS: ToolAppItem[] = [];
-
-const EMPTY_SLOT_ICONS = [
-  Timer,
-  FileText,
-  Calculator,
-  Clock,
-  SlidersHorizontal,
-  LayoutGrid,
-];
 
 interface ToolsFolderDrawerProps {
   open: boolean;
@@ -44,7 +20,7 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
   open,
   sidebarOpen,
   onClose,
-  tools = TOOLS_FOLDER_ITEMS,
+  tools = [],
 }: ToolsFolderDrawerProps) {
   useEffect(() => {
     if (!open) return;
@@ -135,27 +111,14 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
             })}
           </div>
         ) : (
-          <div className="space-y-4">
-            {/* Empty app-folder grid slots (visual folder preview) */}
-            <div aria-hidden="true" className="grid grid-cols-3 gap-2.5 pt-1">
-              {EMPTY_SLOT_ICONS.map((SlotIcon, index) => (
-                <div
-                  key={index}
-                  className="aspect-square rounded-2xl border border-dashed border-line-strong bg-page/60 flex items-center justify-center text-ink-muted/45 dark:text-ink-muted/40"
-                >
-                  <SlotIcon className="h-5 w-5" />
-                </div>
-              ))}
-            </div>
-
-            <div className="text-center space-y-1 px-1">
-              <p className="text-xs font-semibold text-ink">
-                Araç klasörü hazır
-              </p>
-              <p className="text-[11px] text-ink-muted leading-relaxed">
-                Ekleyeceğiniz çalışma araçları ve mini uygulamalar bu klasörde simge düzeninde yer alacak.
-              </p>
-            </div>
+          <div className="rounded-xl border border-dashed border-line-strong bg-page/60 px-4 py-6 text-center space-y-1.5">
+            <FolderOpen className="h-6 w-6 text-ink-muted mx-auto" aria-hidden="true" />
+            <p className="text-xs font-semibold text-ink">
+              Araç klasörü hazır
+            </p>
+            <p className="text-[11px] text-ink-muted leading-relaxed">
+              Ekleyeceğiniz çalışma araçları ve mini uygulamalar burada yer alacak.
+            </p>
           </div>
         )}
       </aside>

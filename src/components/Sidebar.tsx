@@ -1,8 +1,12 @@
 import React, { memo } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarCheck,
   CalendarDays,
   Check,
+  CheckCircle2,
+  ChevronDown,
   ChevronRight,
   LayoutGrid,
   ListVideo,
@@ -15,9 +19,16 @@ import {
   X,
 } from 'lucide-react';
 import type { ActiveView, CoursePlaylist } from '../types/study';
+import {
+  getCourseCompletionPercent,
+  getSidebarCategoryChips,
+  normalizeCourseCategory,
+  partitionCoursesByCompletion,
+} from '../utils/courseOrganization';
 
 interface SidebarProps {
   courses: CoursePlaylist[];
+  categories: string[];
   trashedCount: number;
   activeCourseId: string | null;
   activeView: ActiveView;
@@ -30,6 +41,7 @@ interface SidebarProps {
   onToggleTools: () => void;
   onSelectCourse: (courseId: string) => void;
   onRenameCourse: (courseId: string, newTitle: string) => void;
+  onMoveCourse: (courseId: string, direction: 'up' | 'down', scopeIds: string[]) => void;
   onDeleteCourse: (courseId: string) => void;
   onOpenTrash: () => void;
   onOpenAddModal: () => void;
@@ -43,18 +55,9 @@ const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ cl
   { id: 'studio', label: 'Çalışma Ortamı', icon: MonitorPlay },
 ];
 
-function getCoursePercent(course: CoursePlaylist): number {
-  let total = 0;
-  let done = 0;
-  for (const v of course.videos) {
-    total += v.durationSeconds;
-    done += v.completed ? v.durationSeconds : Math.min(v.durationSeconds, v.watchedSeconds || 0);
-  }
-  return total === 0 ? 0 : Math.min(100, Math.round((done / total) * 100));
-}
-
 export const Sidebar = memo(function Sidebar({
   courses,
+  categories,
   trashedCount,
   activeCourseId,
   activeView,
@@ -67,6 +70,7 @@ export const Sidebar = memo(function Sidebar({
   onToggleTools,
   onSelectCourse,
   onRenameCourse,
+  onMoveCourse,
   onDeleteCourse,
   onOpenTrash,
   onOpenAddModal,
@@ -74,6 +78,34 @@ export const Sidebar = memo(function Sidebar({
 }: SidebarProps) {
   const [editingCourseId, setEditingCourseId] = React.useState<string | null>(null);
   const [editingTitle, setEditingTitle] = React.useState('');
+  const [selectedCategory, setSelectedCategory] = React.useState<string>('ALL');
+  const [completedExpanded, setCompletedExpanded] = React.useState<boolean>(true);
+
+  const categoryChips = React.useMemo(
+    () => getSidebarCategoryChips(courses, categories),
+    [courses, categories]
+  );
+
+  React.useEffect(() => {
+    if (
+      selectedCategory !== 'ALL' &&
+      !categoryChips.some((chip) => chip.category === selectedCategory)
+    ) {
+      setSelectedCategory('ALL');
+    }
+  }, [categoryChips, selectedCategory]);
+
+  const filteredCourses = React.useMemo(() => {
+    if (selectedCategory === 'ALL') return courses;
+    return courses.filter(
+      (course) => normalizeCourseCategory(course.category) === selectedCategory
+    );
+  }, [courses, selectedCategory]);
+
+  const { inProgress: inProgressCourses, completed: completedCourses } = React.useMemo(
+    () => partitionCoursesByCompletion(filteredCourses),
+    [filteredCourses]
+  );
 
   React.useEffect(() => {
     if (editingCourseId && !courses.some((c) => c.id === editingCourseId)) {
@@ -99,6 +131,157 @@ export const Sidebar = memo(function Sidebar({
     onRenameCourse(courseId, cleaned);
     setEditingCourseId(null);
     setEditingTitle('');
+  };
+
+  const renderCourseList = (list: CoursePlaylist[], isCompletedGroup: boolean) => {
+    const scopeIds = list.map((c) => c.id);
+
+    return (
+      <ul className="space-y-1.5">
+        {list.map((course, idx) => {
+          const isSelected = course.id === activeCourseId;
+          const isEditing = editingCourseId === course.id;
+          const pct = getCourseCompletionPercent(course);
+          const categoryLabel = normalizeCourseCategory(course.category);
+          const isFirst = idx === 0;
+          const isLast = idx === list.length - 1;
+
+          if (isEditing) {
+            return (
+              <li key={course.id}>
+                <form
+                  onSubmit={(e) => submitEditing(e, course.id)}
+                  className="flex items-center gap-1 rounded-lg bg-surface-hover px-2 py-1.5"
+                >
+                  <input
+                    type="text"
+                    value={editingTitle}
+                    onChange={(e) => setEditingTitle(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') cancelEditing();
+                    }}
+                    maxLength={120}
+                    autoFocus
+                    aria-label="Yeni oynatma listesi adı"
+                    className="flex-1 min-w-0 rounded-md border border-primary bg-surface px-2 py-1 text-xs font-medium text-ink focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!editingTitle.trim()}
+                    aria-label="Yeni adı kaydet"
+                    title="Kaydet"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary hover:bg-primary-hover text-on-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelEditing}
+                    aria-label="Düzenlemeyi iptal et"
+                    title="İptal"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface/70 transition-colors"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </form>
+              </li>
+            );
+          }
+
+          return (
+            <li
+              key={course.id}
+              data-testid={`sidebar-course-${course.id}`}
+              className={`rounded-lg transition-colors ${
+                isSelected
+                  ? 'bg-primary/10 dark:bg-primary/15'
+                  : 'hover:bg-surface-hover/70'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectCourse(course.id);
+                  onCloseMobile();
+                }}
+                className={`flex w-full items-center justify-between gap-2 rounded-t-lg px-2.5 pt-2 pb-1 text-left text-sm transition-colors ${
+                  isSelected
+                    ? 'font-semibold text-primary dark:text-ink'
+                    : 'text-ink-body hover:text-ink'
+                }`}
+              >
+                <span className="truncate">{course.title}</span>
+                <span
+                  className={`font-mono text-xs tabular-nums shrink-0 ${
+                    isCompletedGroup
+                      ? 'text-success-ink font-semibold'
+                      : isSelected
+                        ? 'text-primary dark:text-accent'
+                        : 'text-ink-muted'
+                  }`}
+                >
+                  %{pct}
+                </span>
+              </button>
+
+              <div className="flex items-center justify-between gap-1 px-2 pb-1.5">
+                <span
+                  title={categoryLabel}
+                  className={`inline-flex items-center max-w-[104px] truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${
+                    isSelected
+                      ? 'bg-surface/80 text-primary dark:text-accent'
+                      : 'bg-surface-tint text-ink-muted'
+                  }`}
+                >
+                  {categoryLabel}
+                </span>
+
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={isFirst}
+                    onClick={() => onMoveCourse(course.id, 'up', scopeIds)}
+                    aria-label={`"${course.title}" listesini yukarı taşı`}
+                    title="Yukarı taşı"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-surface-hover hover:text-ink hover:opacity-100 disabled:opacity-25 disabled:pointer-events-none transition-colors"
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isLast}
+                    onClick={() => onMoveCourse(course.id, 'down', scopeIds)}
+                    aria-label={`"${course.title}" listesini aşağı taşı`}
+                    title="Aşağı taşı"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-surface-hover hover:text-ink hover:opacity-100 disabled:opacity-25 disabled:pointer-events-none transition-colors"
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startEditing(course)}
+                    aria-label={`"${course.title}" listesinin adını düzenle`}
+                    title="İsmi düzenle"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-surface-hover hover:text-primary hover:opacity-100 transition-colors"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteCourse(course.id)}
+                    aria-label={`"${course.title}" listesini çöp kutusuna taşı`}
+                    title="Çöp kutusuna taşı"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-danger-soft hover:text-danger-ink hover:opacity-100 transition-colors"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    );
   };
 
   const sidebarContent = (
@@ -194,106 +377,84 @@ export const Sidebar = memo(function Sidebar({
           </button>
         </div>
 
+        {/* Category filter chips */}
+        {courses.length > 0 && categoryChips.length > 0 && (
+          <div
+            role="group"
+            aria-label="Kategori filtresi"
+            className="flex flex-wrap items-center gap-1 px-1 mb-3"
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('ALL')}
+              aria-pressed={selectedCategory === 'ALL'}
+              className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors ${
+                selectedCategory === 'ALL'
+                  ? 'bg-primary text-on-primary font-semibold'
+                  : 'bg-surface-tint text-ink-body hover:bg-surface-hover hover:text-ink'
+              }`}
+            >
+              Tümü ({courses.length})
+            </button>
+            {categoryChips.map((chip) => {
+              const isChipActive = selectedCategory === chip.category;
+              return (
+                <button
+                  key={chip.category}
+                  type="button"
+                  onClick={() => setSelectedCategory(chip.category)}
+                  aria-pressed={isChipActive}
+                  className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors max-w-full truncate ${
+                    isChipActive
+                      ? 'bg-primary text-on-primary font-semibold'
+                      : 'bg-surface-tint text-ink-body hover:bg-surface-hover hover:text-ink'
+                  }`}
+                >
+                  {chip.category} ({chip.count})
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {courses.length === 0 ? (
           <p className="px-3 py-4 text-xs text-ink-muted">
             Henüz kayıtlı oynatma listeniz yok.
           </p>
         ) : (
-          <ul className="space-y-1">
-            {courses.map((course) => {
-              const isSelected = course.id === activeCourseId;
-              const isEditing = editingCourseId === course.id;
-              const pct = getCoursePercent(course);
+          <div className="space-y-3">
+            {inProgressCourses.length > 0 && renderCourseList(inProgressCourses, false)}
 
-              if (isEditing) {
-                return (
-                  <li key={course.id}>
-                    <form
-                      onSubmit={(e) => submitEditing(e, course.id)}
-                      className="flex items-center gap-1 rounded-lg bg-surface-hover px-2 py-1.5"
-                    >
-                      <input
-                        type="text"
-                        value={editingTitle}
-                        onChange={(e) => setEditingTitle(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') cancelEditing();
-                        }}
-                        maxLength={120}
-                        autoFocus
-                        aria-label="Yeni oynatma listesi adı"
-                        className="flex-1 min-w-0 rounded-md border border-primary bg-surface px-2 py-1 text-xs font-medium text-ink focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={!editingTitle.trim()}
-                        aria-label="Yeni adı kaydet"
-                        title="Kaydet"
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary hover:bg-primary-hover text-on-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={cancelEditing}
-                        aria-label="Düzenlemeyi iptal et"
-                        title="İptal"
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface/70 transition-colors"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </form>
-                  </li>
-                );
-              }
-
-              return (
-                <li key={course.id} className="group flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSelectCourse(course.id);
-                      onCloseMobile();
-                    }}
-                    className={`flex flex-1 min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
-                      isSelected
-                        ? 'bg-primary/10 dark:bg-primary/15 font-semibold text-primary dark:text-ink'
-                        : 'text-ink-body hover:bg-surface-hover hover:text-ink'
-                    }`}
-                  >
-                    <span className="truncate">{course.title}</span>
-                    <span
-                      className={`font-mono text-xs tabular-nums shrink-0 ${
-                        isSelected
-                          ? 'text-primary dark:text-accent'
-                          : 'text-ink-muted'
-                      }`}
-                    >
-                      %{pct}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => startEditing(course)}
-                    aria-label={`"${course.title}" listesinin adını düzenle`}
-                    title="İsmi düzenle"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 hover:bg-surface-hover hover:text-primary hover:opacity-100 transition-colors"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteCourse(course.id)}
-                    aria-label={`"${course.title}" listesini çöp kutusuna taşı`}
-                    title="Çöp kutusuna taşı"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 hover:bg-danger-soft hover:text-danger-ink hover:opacity-100 transition-colors"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+            {completedCourses.length > 0 && (
+              <div
+                data-testid="sidebar-completed-group"
+                className={inProgressCourses.length > 0 ? 'pt-3 border-t border-line' : ''}
+              >
+                <button
+                  type="button"
+                  onClick={() => setCompletedExpanded((prev) => !prev)}
+                  aria-expanded={completedExpanded}
+                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs font-semibold text-success-ink hover:bg-surface-hover transition-colors"
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    {completedExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    )}
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">Tamamlananlar</span>
+                  </span>
+                  <span className="font-mono text-xs tabular-nums shrink-0">
+                    {completedCourses.length}
+                  </span>
+                </button>
+                {completedExpanded && (
+                  <div className="mt-1.5">{renderCourseList(completedCourses, true)}</div>
+                )}
+              </div>
+            )}
+          </div>
         )}
 
         {/* Playlist Trash Can Trigger */}
