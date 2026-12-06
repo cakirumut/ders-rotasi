@@ -12,6 +12,7 @@ import {
   Plus,
   RefreshCw,
   Sun,
+  Timer,
   X,
 } from 'lucide-react';
 import type {
@@ -22,6 +23,13 @@ import type {
 } from './types/study';
 import { testFirestoreConnection } from './firebase';
 import { createEmptySafeState } from './utils/storage';
+import {
+  MAX_BACKUP_FILE_BYTES,
+  buildBackupFilename,
+  parseBackupJson,
+  serializeBackupJson,
+  type ParseBackupSuccess,
+} from './utils/backupJson';
 import {
   generateStudySchedule,
   getTodayIso,
@@ -70,6 +78,9 @@ const AddPlaylistModal = lazy(() =>
 const TrashModal = lazy(() =>
   import('./components/TrashModal').then((m) => ({ default: m.TrashModal }))
 );
+const AgsCounterModal = lazy(() =>
+  import('./components/AgsCounterModal').then((m) => ({ default: m.AgsCounterModal }))
+);
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   home: 'Ana Sayfa',
@@ -82,7 +93,8 @@ type PendingConfirmAction =
   | { kind: 'trash-course'; course: CoursePlaylist }
   | { kind: 'permanent-delete-course'; course: CoursePlaylist }
   | { kind: 'empty-trash'; count: number }
-  | { kind: 'delete-video'; videoId: string; title: string };
+  | { kind: 'delete-video'; videoId: string; title: string }
+  | { kind: 'restore-backup'; parsed: ParseBackupSuccess; fileName: string };
 
 function ViewFallback() {
   return (
@@ -129,6 +141,8 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [toolsFolderOpen, setToolsFolderOpen] = useState(false);
+  const [agsCounterOpen, setAgsCounterOpen] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -280,6 +294,9 @@ export default function App() {
         setActiveVideoId(null);
         setAddModalOpen(false);
         setTrashModalOpen(false);
+        setToolsFolderOpen(false);
+        setAgsCounterOpen(false);
+        setIsRestoringBackup(false);
         setPendingConfirm(null);
         setCloudReady(false);
         setCloudStatus('idle');
@@ -491,6 +508,77 @@ export default function App() {
     clearPendingDebounce();
     void loadFromFirebase(googleUser.uid, true);
   }, [googleUser, clearPendingDebounce, loadFromFirebase]);
+
+  const applyRestoredBackup = useCallback((parsed: ParseBackupSuccess) => {
+    setState(parsed.state);
+    setActiveVideoId(null);
+    setActiveView('home');
+    setAddModalOpen(false);
+    setTrashModalOpen(false);
+    setToolsFolderOpen(false);
+    setAgsCounterOpen(false);
+    const skippedNote =
+      parsed.stats.skippedCourses > 0
+        ? ` (${parsed.stats.skippedCourses} geçersiz kayıt atlandı)`
+        : '';
+    setFeedback(
+      `Yedek geri yüklendi: ${parsed.stats.activeCourses} aktif ders, ${parsed.stats.totalVideos} video.${skippedNote}`
+    );
+  }, []);
+
+  const handleExportBackup = useCallback(() => {
+    try {
+      const json = serializeBackupJson(stateRef.current);
+      const filename = buildBackupFilename(getTodayIso());
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setFeedback(`JSON yedeği indirildi (${filename}).`);
+    } catch {
+      setFeedback('JSON yedek dosyası oluşturulamadı. Lütfen tekrar deneyin.');
+    }
+  }, []);
+
+  const handleSelectBackupFile = useCallback(
+    async (file: File) => {
+      setIsRestoringBackup(true);
+      try {
+        if (file.size > MAX_BACKUP_FILE_BYTES) {
+          setFeedback('Yedek dosyası 10 MB sınırını aşıyor. Lütfen geçerli bir DersRotası yedeği seçin.');
+          return;
+        }
+        const text = await file.text();
+        const parsed = parseBackupJson(text);
+        if (!parsed.ok) {
+          setFeedback(parsed.error);
+          return;
+        }
+        const current = stateRef.current;
+        const hasExistingData =
+          current.courses.length > 0 || Object.keys(current.dailyLog).length > 0;
+        if (!hasExistingData) {
+          applyRestoredBackup(parsed);
+          return;
+        }
+        setPendingConfirm({
+          kind: 'restore-backup',
+          parsed,
+          fileName: file.name || 'yedek.json',
+        });
+      } catch {
+        setFeedback('Yedek dosyası okunurken bir hata oluştu.');
+      } finally {
+        setIsRestoringBackup(false);
+      }
+    },
+    [applyRestoredBackup]
+  );
 
   const handleToggleCompleteInCourse = useCallback((courseId: string, videoId: string) => {
     const today = getTodayIso();
@@ -834,6 +922,9 @@ export default function App() {
       case 'delete-video':
         handleConfirmDeleteVideo(action.videoId);
         break;
+      case 'restore-backup':
+        applyRestoredBackup(action.parsed);
+        break;
     }
   }, [
     pendingConfirm,
@@ -841,6 +932,7 @@ export default function App() {
     handleConfirmPermanentDeleteCourse,
     handleConfirmEmptyTrash,
     handleConfirmDeleteVideo,
+    applyRestoredBackup,
   ]);
 
   const confirmDialogConfig = useMemo(() => {
@@ -873,6 +965,17 @@ export default function App() {
           description: `"${pendingConfirm.title}" videosu ve bu videoya ait notlar listeden kaldırılacak. Çalışma çizelgesi kalan videolara göre güncellenir.`,
           confirmLabel: 'Videoyu Sil',
           tone: 'danger' as const,
+        };
+      case 'restore-backup':
+        return {
+          title: 'JSON yedeği geri yüklensin mi?',
+          description: `"${pendingConfirm.fileName}" dosyasından ${pendingConfirm.parsed.stats.activeCourses} aktif ders${
+            pendingConfirm.parsed.stats.trashedCourses > 0
+              ? `, ${pendingConfirm.parsed.stats.trashedCourses} çöp kutusu dersi`
+              : ''
+          } (${pendingConfirm.parsed.stats.totalVideos} video) ve ${pendingConfirm.parsed.stats.dailyLogDays} günlük kayıt yüklenecek. Mevcut çalışma verilerinizin yerini alacaktır.`,
+          confirmLabel: 'Yedeği Geri Yükle',
+          tone: 'warning' as const,
         };
     }
   }, [pendingConfirm]);
@@ -952,6 +1055,27 @@ export default function App() {
   const handleCloseTools = useCallback(() => {
     setToolsFolderOpen(false);
   }, []);
+
+  const handleOpenAgsCounter = useCallback(() => {
+    setAgsCounterOpen(true);
+  }, []);
+
+  const handleCloseAgsCounter = useCallback(() => {
+    setAgsCounterOpen(false);
+  }, []);
+
+  const folderTools = useMemo(
+    () => [
+      {
+        id: 'ags-oabt-counter',
+        name: 'AGS & ÖABT Sayacı',
+        description: '2027 MEB-AGS ve ÖABT sınavlarına kalan süreyi canlı takip et',
+        icon: Timer,
+        onOpen: handleOpenAgsCounter,
+      },
+    ],
+    [handleOpenAgsCounter]
+  );
 
   const handleSelectCourseView = useCallback(
     (id: string, view: 'schedule' | 'videos' | 'studio', videoId?: string) => {
@@ -1171,6 +1295,7 @@ export default function App() {
             open
             sidebarOpen={desktopSidebarOpen}
             onClose={handleCloseTools}
+            tools={folderTools}
           />
         </Suspense>
       )}
@@ -1236,9 +1361,12 @@ export default function App() {
               cloudLastSyncedAt={cloudLastSyncedAt}
               cloudError={cloudError}
               isOnline={isOnline}
+              isRestoringBackup={isRestoringBackup}
               onGoogleSignOut={handleGoogleSignOut}
               onSyncNow={handleManualSyncNow}
               onReloadFromCloud={handleReloadFromCloud}
+              onExportBackup={handleExportBackup}
+              onSelectBackupFile={handleSelectBackupFile}
             />
           </div>
         </header>
@@ -1412,6 +1540,12 @@ export default function App() {
               setPendingConfirm({ kind: 'empty-trash', count: trashedCourses.length })
             }
           />
+        </Suspense>
+      )}
+
+      {agsCounterOpen && (
+        <Suspense fallback={null}>
+          <AgsCounterModal open={agsCounterOpen} onClose={handleCloseAgsCounter} />
         </Suspense>
       )}
 

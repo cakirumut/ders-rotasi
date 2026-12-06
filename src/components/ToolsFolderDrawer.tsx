@@ -124,10 +124,10 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
                   title={tool.description ?? tool.name}
                   className="group flex flex-col items-center gap-1.5 rounded-xl p-2 text-center hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
                 >
-                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#E2E6B8] dark:border-[#2A3F73] bg-[#FBFDD8] dark:bg-[#0D1529] text-[#324E90] dark:text-[#53A2C7] group-hover:scale-105 transition-transform">
+                  <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#E2E6B8] dark:border-[#2A3F73] bg-[#FBFDD8] dark:bg-[#0D1529] text-[#324E90] dark:text-[#53A2C7] group-hover:scale-105 transition-transform shadow-xs">
                     <Icon className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  <span className="w-full truncate text-[11px] font-medium text-[#162342] dark:text-[#FBFDD8]">
+                  <span className="w-full line-clamp-2 text-[11px] font-semibold leading-tight text-[#162342] dark:text-[#FBFDD8]">
                     {tool.name}
                   </span>
                 </button>

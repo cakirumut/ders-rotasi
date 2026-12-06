@@ -3,9 +3,12 @@ import {
   ChevronDown,
   Cloud,
   CloudOff,
+  Download,
+  FileJson,
   Loader2,
   LogOut,
   RefreshCw,
+  Upload,
 } from 'lucide-react';
 import type { GoogleAccountProfile } from '../utils/googleAuth';
 import { formatCloudTimeTurkish } from '../utils/firestoreSyncHelpers';
@@ -25,9 +28,12 @@ interface UserProfileMenuProps {
   cloudLastSyncedAt: string | null;
   cloudError: string | null;
   isOnline: boolean;
+  isRestoringBackup?: boolean;
   onGoogleSignOut: () => Promise<void>;
   onSyncNow: () => void;
   onReloadFromCloud: () => void;
+  onExportBackup: () => void;
+  onSelectBackupFile: (file: File) => void | Promise<void>;
 }
 
 export const UserProfileMenu = memo(function UserProfileMenu({
@@ -36,12 +42,16 @@ export const UserProfileMenu = memo(function UserProfileMenu({
   cloudLastSyncedAt,
   cloudError,
   isOnline,
+  isRestoringBackup = false,
   onGoogleSignOut,
   onSyncNow,
   onReloadFromCloud,
+  onExportBackup,
+  onSelectBackupFile,
 }: UserProfileMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -66,6 +76,16 @@ export const UserProfileMenu = memo(function UserProfileMenu({
   }, [open]);
 
   const initial = (googleUser.displayName || googleUser.email || 'G').slice(0, 1).toUpperCase();
+  const isProfileBusy =
+    cloudStatus === 'loading' || cloudStatus === 'syncing' || isRestoringBackup;
+
+  const busyLabel = isRestoringBackup
+    ? 'JSON yedeği yükleniyor...'
+    : cloudStatus === 'loading'
+      ? 'Firebase verileri yükleniyor...'
+      : cloudStatus === 'syncing'
+        ? 'Değişiklikler Firebase’e yazılıyor...'
+        : null;
 
   const renderStatusText = () => {
     if (!isOnline) {
@@ -87,6 +107,13 @@ export const UserProfileMenu = memo(function UserProfileMenu({
     }
   };
 
+  const handleBackupFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    void onSelectBackupFile(file);
+  };
+
   return (
     <div ref={containerRef} className="relative shrink-0">
       <button
@@ -94,7 +121,14 @@ export const UserProfileMenu = memo(function UserProfileMenu({
         onClick={() => setOpen((prev) => !prev)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label="Kullanıcı profili menüsünü aç"
+        aria-busy={isProfileBusy}
+        aria-label={
+          busyLabel
+            ? `Kullanıcı profili menüsünü aç (${busyLabel})`
+            : 'Kullanıcı profili menüsünü aç'
+        }
+        title={busyLabel ?? googleUser.displayName}
+        data-testid="user-profile-trigger"
         className="inline-flex items-center gap-2.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] pl-1.5 pr-2.5 py-1.5 text-left hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
       >
         {googleUser.photoURL ? (
@@ -113,6 +147,15 @@ export const UserProfileMenu = memo(function UserProfileMenu({
         <span className="hidden sm:block max-w-[140px] truncate text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
           {googleUser.displayName}
         </span>
+
+        {isProfileBusy && (
+          <Loader2
+            data-testid="profile-loading-indicator"
+            className="h-3.5 w-3.5 animate-spin text-[#324E90] dark:text-[#53A2C7] shrink-0"
+            aria-hidden="true"
+          />
+        )}
+
         <ChevronDown
           className={`h-3.5 w-3.5 text-[#5A6B91] dark:text-[#96A9CA] transition-transform ${open ? 'rotate-180' : ''}`}
           aria-hidden="true"
@@ -123,6 +166,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
         <div
           role="dialog"
           aria-label="Kullanıcı Profili"
+          data-testid="user-profile-popover"
           className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] shadow-lg overflow-hidden z-50"
         >
           {/* Profile Identity Section */}
@@ -163,7 +207,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
               ) : (
                 <CloudOff className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
               )}
-              <span>Firebase Veritabanı ve Yedekleme</span>
+              <span>Firebase Veritabanı ve Eşitleme</span>
             </div>
 
             <div className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] space-y-1">
@@ -209,6 +253,61 @@ export const UserProfileMenu = memo(function UserProfileMenu({
             </div>
           </div>
 
+          {/* Local JSON Backup & Restore Section */}
+          <div className="p-3.5 border-b border-[#E2E6B8] dark:border-[#243766] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                <FileJson className="h-3.5 w-3.5 text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
+                <span>Yerel Yedek (JSON)</span>
+              </div>
+              {isRestoringBackup && (
+                <Loader2
+                  className="h-3.5 w-3.5 animate-spin text-[#324E90] dark:text-[#53A2C7] shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+            </div>
+
+            <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] leading-relaxed">
+              İnternet veya bulut erişimi olmadığında verilerinizi tek bir JSON dosyasıyla saklayıp geri yükleyin.
+            </p>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleBackupFileChange}
+              aria-label="JSON yedek dosyası seç"
+              className="sr-only"
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={isRestoringBackup}
+                onClick={onExportBackup}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Yedek Al</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isRestoringBackup}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                {isRestoringBackup ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{isRestoringBackup ? 'Yükleniyor...' : 'Geri Yükle'}</span>
+              </button>
+            </div>
+          </div>
+
           {/* Sign Out Action */}
           <div className="p-3.5">
             <button
@@ -228,3 +327,4 @@ export const UserProfileMenu = memo(function UserProfileMenu({
     </div>
   );
 });
+
