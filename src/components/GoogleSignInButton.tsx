@@ -21,12 +21,12 @@ export function GoogleSignInButton({
       type="button"
       onClick={onClick}
       disabled={loading}
-      className={`inline-flex items-center justify-center gap-2.5 rounded-lg border border-[#C9D092] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#324E90] dark:focus-visible:outline-[#53A2C7] disabled:opacity-60 transition-colors font-medium whitespace-nowrap ${
+      className={`inline-flex items-center justify-center gap-2.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover text-ink hover:bg-surface-hover dark:hover:bg-line focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60 transition-colors font-medium whitespace-nowrap ${
         compact ? 'px-3 py-2 text-xs' : 'px-4 py-2.5 text-xs sm:text-sm'
       } ${className}`}
     >
       {loading ? (
-        <Loader2 className="h-4 w-4 animate-spin text-[#324E90] dark:text-[#53A2C7] shrink-0" aria-hidden="true" />
+        <Loader2 className="h-4 w-4 animate-spin text-primary shrink-0" aria-hidden="true" />
       ) : (
         <svg
           version="1.1"

@@ -129,35 +129,35 @@ export const UserProfileMenu = memo(function UserProfileMenu({
         }
         title={busyLabel ?? googleUser.displayName}
         data-testid="user-profile-trigger"
-        className="inline-flex items-center gap-2.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] pl-1.5 pr-2.5 py-1.5 text-left hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
+        className="inline-flex items-center gap-2.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover pl-1.5 pr-2.5 py-1.5 text-left hover:bg-surface-hover dark:hover:bg-line transition-colors"
       >
         {googleUser.photoURL ? (
           <img
             src={googleUser.photoURL}
             alt={googleUser.displayName}
             referrerPolicy="no-referrer"
-            className="h-7 w-7 rounded-full object-cover shrink-0 bg-[#E2E6B8] dark:bg-[#243766]"
+            className="h-7 w-7 rounded-full object-cover shrink-0 bg-line"
           />
         ) : (
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#324E90] dark:bg-[#53A2C7] text-xs font-semibold text-[#FBFDD8] dark:text-[#0D1529] shrink-0">
+          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-semibold text-on-primary shrink-0">
             {initial}
           </span>
         )}
 
-        <span className="hidden sm:block max-w-[140px] truncate text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
+        <span className="hidden sm:block max-w-[140px] truncate text-xs font-semibold text-ink">
           {googleUser.displayName}
         </span>
 
         {isProfileBusy && (
           <Loader2
             data-testid="profile-loading-indicator"
-            className="h-3.5 w-3.5 animate-spin text-[#324E90] dark:text-[#53A2C7] shrink-0"
+            className="h-3.5 w-3.5 animate-spin text-primary shrink-0"
             aria-hidden="true"
           />
         )}
 
         <ChevronDown
-          className={`h-3.5 w-3.5 text-[#5A6B91] dark:text-[#96A9CA] transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`h-3.5 w-3.5 text-ink-muted transition-transform ${open ? 'rotate-180' : ''}`}
           aria-hidden="true"
         />
       </button>
@@ -167,32 +167,32 @@ export const UserProfileMenu = memo(function UserProfileMenu({
           role="dialog"
           aria-label="Kullanıcı Profili"
           data-testid="user-profile-popover"
-          className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] shadow-lg overflow-hidden z-50"
+          className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-line-strong dark:border-line bg-surface shadow-lg overflow-hidden z-50"
         >
           {/* Profile Identity Section */}
-          <div className="p-4 border-b border-[#E2E6B8] dark:border-[#243766]">
+          <div className="p-4 border-b border-line">
             <div className="flex items-center gap-3">
               {googleUser.photoURL ? (
                 <img
                   src={googleUser.photoURL}
                   alt={googleUser.displayName}
                   referrerPolicy="no-referrer"
-                  className="h-10 w-10 rounded-full object-cover shrink-0 bg-[#E2E6B8] dark:bg-[#243766]"
+                  className="h-10 w-10 rounded-full object-cover shrink-0 bg-line"
                 />
               ) : (
-                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[#324E90] dark:bg-[#53A2C7] text-sm font-semibold text-[#FBFDD8] dark:text-[#0D1529] shrink-0">
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-semibold text-on-primary shrink-0">
                   {initial}
                 </span>
               )}
 
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8] truncate">
+                <p className="text-sm font-semibold text-ink truncate">
                   {googleUser.displayName}
                 </p>
-                <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA] truncate">
+                <p className="text-xs text-ink-muted truncate">
                   {googleUser.email}
                 </p>
-                <p className="mt-1 text-[11px] font-medium text-emerald-700 dark:text-[#CFD661]">
+                <p className="mt-1 text-[11px] font-medium text-success-ink dark:text-accent">
                   Firebase veritabanı aktif
                 </p>
               </div>
@@ -200,26 +200,26 @@ export const UserProfileMenu = memo(function UserProfileMenu({
           </div>
 
           {/* Firebase Cloud Sync Section */}
-          <div className="p-3.5 border-b border-[#E2E6B8] dark:border-[#243766] space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
+          <div className="p-3.5 border-b border-line space-y-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
               {isOnline ? (
-                <Cloud className="h-3.5 w-3.5 text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
+                <Cloud className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
               ) : (
-                <CloudOff className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                <CloudOff className="h-3.5 w-3.5 text-warning-ink" aria-hidden="true" />
               )}
               <span>Firebase Veritabanı ve Eşitleme</span>
             </div>
 
-            <div className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] space-y-1">
+            <div className="text-[11px] text-ink-muted space-y-1">
               <p className="flex items-center gap-1.5 font-mono tabular-nums">
                 {(cloudStatus === 'loading' || cloudStatus === 'syncing') && (
-                  <Loader2 className="h-3 w-3 animate-spin text-[#324E90] dark:text-[#53A2C7] shrink-0" aria-hidden="true" />
+                  <Loader2 className="h-3 w-3 animate-spin text-primary shrink-0" aria-hidden="true" />
                 )}
                 <span>{renderStatusText()}</span>
               </p>
 
               {cloudError && (
-                <p role="alert" className="text-red-600 dark:text-red-400 leading-snug">
+                <p role="alert" className="text-danger-ink leading-snug">
                   {cloudError}
                 </p>
               )}
@@ -230,7 +230,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={cloudStatus === 'loading' || cloudStatus === 'syncing'}
                 onClick={onSyncNow}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#324E90] dark:bg-[#53A2C7] px-2.5 py-1.5 text-xs font-semibold text-[#FBFDD8] dark:text-[#0D1529] hover:bg-[#273E75] dark:hover:bg-[#66B2D5] disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -242,7 +242,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={cloudStatus === 'loading' || cloudStatus === 'syncing'}
                 onClick={onReloadFromCloud}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${cloudStatus === 'loading' ? 'animate-spin' : ''}`}
@@ -254,21 +254,21 @@ export const UserProfileMenu = memo(function UserProfileMenu({
           </div>
 
           {/* Local JSON Backup & Restore Section */}
-          <div className="p-3.5 border-b border-[#E2E6B8] dark:border-[#243766] space-y-2.5">
+          <div className="p-3.5 border-b border-line space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
-                <FileJson className="h-3.5 w-3.5 text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                <FileJson className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 <span>Yerel Yedek (JSON)</span>
               </div>
               {isRestoringBackup && (
                 <Loader2
-                  className="h-3.5 w-3.5 animate-spin text-[#324E90] dark:text-[#53A2C7] shrink-0"
+                  className="h-3.5 w-3.5 animate-spin text-primary shrink-0"
                   aria-hidden="true"
                 />
               )}
             </div>
 
-            <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] leading-relaxed">
+            <p className="text-[11px] text-ink-muted leading-relaxed">
               İnternet veya bulut erişimi olmadığında verilerinizi tek bir JSON dosyasıyla saklayıp geri yükleyin.
             </p>
 
@@ -286,7 +286,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={isRestoringBackup}
                 onClick={onExportBackup}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Yedek Al</span>
@@ -296,7 +296,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={isRestoringBackup}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 {isRestoringBackup ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -316,7 +316,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 setOpen(false);
                 void onGoogleSignOut();
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3.5 py-2 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:border-red-300 hover:bg-red-50 hover:text-red-700 dark:hover:border-red-900/70 dark:hover:bg-red-950/30 dark:hover:text-red-400 transition-colors whitespace-nowrap"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-2 text-xs font-medium text-ink-body hover:border-danger-line hover:bg-danger-soft hover:text-danger-ink transition-colors whitespace-nowrap"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Oturumu Kapat</span>

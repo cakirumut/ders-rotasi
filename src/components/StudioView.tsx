@@ -306,8 +306,8 @@ export const StudioView = React.memo(function StudioView({
 
   if (!video) {
     return (
-      <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-12 text-center">
-        <p className="text-sm text-[#3B4C75] dark:text-[#CBD5EB]">
+      <div className="rounded-xl border border-line bg-surface p-12 text-center">
+        <p className="text-sm text-ink-body">
           Çalışmak için oynatma listenizde en az bir video bulunmalıdır.
         </p>
       </div>
@@ -385,7 +385,7 @@ export const StudioView = React.memo(function StudioView({
       {/* Studio Top Strip: Lesson Info, Layout Mode & Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5A6B91] dark:text-[#96A9CA] font-mono tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted font-mono tabular-nums">
             <span>
               Video {activeIndex + 1} / {course.videos.length}
             </span>
@@ -404,7 +404,7 @@ export const StudioView = React.memo(function StudioView({
               Liste: {completedTotalCount}/{course.videos.length} bitti
             </span>
           </div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] mt-1 truncate">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink mt-1 truncate">
             {video.title}
           </h1>
         </div>
@@ -415,7 +415,7 @@ export const StudioView = React.memo(function StudioView({
             onClick={() => setTheaterMode((m) => !m)}
             aria-pressed={theaterMode}
             title={theaterMode ? 'Standart görünüme geç' : 'Geniş görünüme geç'}
-            className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors whitespace-nowrap"
+            className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
           >
             {theaterMode ? (
               <>
@@ -435,7 +435,7 @@ export const StudioView = React.memo(function StudioView({
             disabled={!prevVideo}
             onClick={() => prevVideo && onSelectVideo(prevVideo.id)}
             aria-label="Önceki video"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             <span>Önceki</span>
@@ -445,7 +445,7 @@ export const StudioView = React.memo(function StudioView({
             disabled={!nextVideo}
             onClick={() => nextVideo && onSelectVideo(nextVideo.id)}
             aria-label="Sonraki video"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#131E3A] px-3 py-2 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <span>Sonraki</span>
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -457,7 +457,7 @@ export const StudioView = React.memo(function StudioView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Video Player / Progress Scrubber */}
         <section
-          className={`${playerColClass} rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] overflow-hidden`}
+          className={`${playerColClass} rounded-xl border border-line bg-surface overflow-hidden`}
         >
           {hasYouTubePlayer && video.youtubeId ? (
             <YouTubeSyncPlayer
@@ -529,29 +529,29 @@ export const StudioView = React.memo(function StudioView({
           {/* Action Bar & Live-Synced Progress Slider */}
           <div className="p-5 space-y-4">
             {hasYouTubePlayer && (
-              <div className="space-y-2.5 pb-4 border-b border-[#E2E6B8] dark:border-[#243766]">
+              <div className="space-y-2.5 pb-4 border-b border-line">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-semibold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
+                    <span className="font-mono font-semibold tabular-nums text-ink">
                       {formatDurationClock(watchedSec)}
                     </span>
-                    <span className="text-[#5A6B91] dark:text-[#96A9CA]" aria-hidden="true">
+                    <span className="text-ink-muted" aria-hidden="true">
                       /
                     </span>
-                    <span className="font-mono tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+                    <span className="font-mono tabular-nums text-ink-muted">
                       {formatDurationClock(displayDuration)}
                     </span>
-                    <span className="text-[#DCE0AC] dark:text-[#2A3F73]" aria-hidden="true">
+                    <span className="text-line-strong" aria-hidden="true">
                       ·
                     </span>
                     <span
                       data-testid="player-sync-status"
-                      className="text-[#324E90] dark:text-[#53A2C7] font-medium"
+                      className="text-primary font-medium"
                     >
                       {SYNC_STATUS_LABELS[syncStatus]}
                     </span>
                   </div>
-                  <span className="font-mono font-semibold tabular-nums text-[#162342] dark:text-[#CFD661]">
+                  <span className="font-mono font-semibold tabular-nums text-ink dark:text-accent">
                     %{pct}
                   </span>
                 </div>
@@ -584,7 +584,7 @@ export const StudioView = React.memo(function StudioView({
                   onKeyUp={(e) => {
                     commitSeek(Number((e.target as HTMLInputElement).value));
                   }}
-                  className="w-full accent-[#324E90] dark:accent-[#53A2C7] cursor-pointer"
+                  className="w-full accent-primary cursor-pointer"
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -592,14 +592,14 @@ export const StudioView = React.memo(function StudioView({
                     <button
                       type="button"
                       onClick={() => handleStepWatched(-15)}
-                      className="rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2 py-1 font-mono text-[11px] tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
+                      className="rounded-md border border-line-strong px-2 py-1 font-mono text-[11px] tabular-nums text-ink-body hover:bg-surface-hover transition-colors"
                     >
                       -15 sn
                     </button>
                     <button
                       type="button"
                       onClick={() => handleStepWatched(15)}
-                      className="rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2 py-1 font-mono text-[11px] tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
+                      className="rounded-md border border-line-strong px-2 py-1 font-mono text-[11px] tabular-nums text-ink-body hover:bg-surface-hover transition-colors"
                     >
                       +15 sn
                     </button>
@@ -609,7 +609,7 @@ export const StudioView = React.memo(function StudioView({
                     <div
                       role="group"
                       aria-label="Oynatma hızı"
-                      className="flex items-center gap-1 rounded-md bg-[#EFF2C8] dark:bg-[#1A284C] p-0.5"
+                      className="flex items-center gap-1 rounded-md bg-surface-tint p-0.5"
                     >
                       {SPEED_OPTIONS.map((speed) => {
                         const active = course.plan.playbackSpeed === speed;
@@ -621,8 +621,8 @@ export const StudioView = React.memo(function StudioView({
                             aria-pressed={active}
                             className={`rounded-sm px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition-colors ${
                               active
-                                ? 'bg-white dark:bg-[#131E3A] text-[#162342] dark:text-[#CFD661] font-semibold shadow-xs'
-                                : 'text-[#5A6B91] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                                ? 'bg-surface text-ink dark:text-accent font-semibold shadow-xs'
+                                : 'text-ink-muted hover:text-ink'
                             }`}
                           >
                             {speed}x
@@ -643,8 +643,8 @@ export const StudioView = React.memo(function StudioView({
                   aria-pressed={video.completed}
                   className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                     video.completed
-                      ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                      : 'bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529]'
+                      ? 'bg-success text-white hover:bg-success-hover'
+                      : 'bg-primary hover:bg-primary-hover text-on-primary'
                   }`}
                 >
                   <Check className="h-4 w-4" aria-hidden="true" />
@@ -655,7 +655,7 @@ export const StudioView = React.memo(function StudioView({
                   <button
                     type="button"
                     onClick={handleCompleteAndNext}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#324E90]/30 dark:border-[#53A2C7]/40 bg-[#EFF2C8] dark:bg-[#1A284C] px-3 py-2 text-xs font-semibold text-[#162342] dark:text-[#CFD661] hover:bg-[#CFD661]/40 dark:hover:bg-[#243766] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 dark:border-primary/40 bg-surface-tint px-3 py-2 text-xs font-semibold text-ink dark:text-accent hover:bg-accent/40 dark:hover:bg-line transition-colors whitespace-nowrap"
                   >
                     <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Tamamla ve Sonraki</span>
@@ -668,8 +668,8 @@ export const StudioView = React.memo(function StudioView({
                   aria-pressed={Boolean(video.bookmarked)}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     video.bookmarked
-                      ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
-                      : 'border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#223361]'
+                      ? 'border-warning-line bg-warning-soft text-warning-ink'
+                      : 'border-line-strong bg-surface dark:bg-surface-hover text-ink-body hover:bg-surface-hover dark:hover:bg-line'
                   }`}
                 >
                   <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
@@ -682,7 +682,7 @@ export const StudioView = React.memo(function StudioView({
                   href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtubeId)}&t=${Math.floor(watchedSec)}s`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#5A6B91] hover:text-[#324E90] dark:text-[#96A9CA] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-primary transition-colors whitespace-nowrap"
                 >
                   <span>YouTube&apos;da aç</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -694,12 +694,12 @@ export const StudioView = React.memo(function StudioView({
 
         {/* Enhanced Study Notes Panel */}
         <section
-          className={`${notesColClass} rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-5 space-y-3.5`}
+          className={`${notesColClass} rounded-xl border border-line bg-surface p-5 space-y-3.5`}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="video-study-notes"
-              className="font-display text-base font-semibold text-[#162342] dark:text-[#FBFDD8]"
+              className="font-display text-base font-semibold text-ink"
             >
               Ders Notları
             </label>
@@ -708,7 +708,7 @@ export const StudioView = React.memo(function StudioView({
                 <button
                   type="button"
                   onClick={() => void handleCopyNotes()}
-                  className="inline-flex items-center gap-1 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2.5 py-1 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 rounded-md border border-line-strong px-2.5 py-1 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
                 >
                   <Copy className="h-3 w-3" aria-hidden="true" />
                   <span>{notesCopied ? 'Kopyalandı' : 'Kopyala'}</span>
@@ -717,7 +717,7 @@ export const StudioView = React.memo(function StudioView({
               <button
                 type="button"
                 onClick={handleInsertTimestamp}
-                className="inline-flex items-center gap-1 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] px-2.5 py-1 font-mono text-xs tabular-nums text-[#3B4C75] dark:text-[#CBD5EB] hover:border-[#324E90] hover:text-[#324E90] dark:hover:border-[#53A2C7] dark:hover:text-[#53A2C7] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 rounded-md border border-line-strong px-2.5 py-1 font-mono text-xs tabular-nums text-ink-body hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
               >
                 <Clock className="h-3 w-3" aria-hidden="true" />
                 <span>Zaman ekle ({formatDurationClock(watchedSec)})</span>
@@ -732,13 +732,13 @@ export const StudioView = React.memo(function StudioView({
             value={video.notes}
             onChange={(e) => onUpdateNotes(video.id, e.target.value)}
             placeholder="Önemli formülleri, kavramları veya tekrar edeceğiniz dakikaları ([04:15] gibi) buraya not alın..."
-            className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] px-3.5 py-2.5 text-sm leading-relaxed text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:bg-white dark:focus:bg-[#1A284C] focus:outline-none resize-y"
+            className="w-full rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-primary focus:bg-surface dark:focus:bg-surface-hover focus:outline-none resize-y"
           />
 
           {/* Clickable Timestamp Jump Shortcuts extracted from notes */}
           {noteTimestamps.length > 0 && (
             <div className="space-y-1.5 pt-1">
-              <p className="text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
+              <p className="text-[11px] font-medium text-ink-muted">
                 Notlardaki dakikalara hızlı atla:
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -748,13 +748,13 @@ export const StudioView = React.memo(function StudioView({
                     type="button"
                     onClick={() => commitSeek(ts.seconds)}
                     title={ts.snippet || `${ts.label} saniyesine git`}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#EFF2C8] dark:bg-[#1A284C] px-2 py-1 text-[11px] text-[#162342] dark:text-[#FBFDD8] hover:border-[#324E90] dark:hover:border-[#53A2C7] transition-colors max-w-full"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface-tint px-2 py-1 text-[11px] text-ink hover:border-primary transition-colors max-w-full"
                   >
-                    <span className="font-mono font-semibold tabular-nums text-[#324E90] dark:text-[#53A2C7]">
+                    <span className="font-mono font-semibold tabular-nums text-primary">
                       {ts.label}
                     </span>
                     {ts.snippet && (
-                      <span className="truncate text-[#3B4C75] dark:text-[#CBD5EB] max-w-[160px]">
+                      <span className="truncate text-ink-body max-w-[160px]">
                         {ts.snippet}
                       </span>
                     )}
@@ -764,7 +764,7 @@ export const StudioView = React.memo(function StudioView({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-2 text-[11px] text-[#5A6B91] dark:text-[#96A9CA]">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
             <span>Notlarınız buluta otomatik kaydedilir.</span>
             <span className="font-mono tabular-nums">{video.notes.length} / 4000</span>
           </div>
@@ -773,14 +773,14 @@ export const StudioView = React.memo(function StudioView({
         {/* Enhanced Filterable Course Queue */}
         <section
           aria-label="Ders akışı"
-          className={`${queueColClass} rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] overflow-hidden`}
+          className={`${queueColClass} rounded-xl border border-line bg-surface overflow-hidden`}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 border-b border-[#E2E6B8] dark:border-[#243766]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 border-b border-line">
             <div className="flex items-center gap-3">
-              <h2 className="font-display text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
+              <h2 className="font-display text-sm font-semibold text-ink">
                 Ders Akışı
               </h2>
-              <span className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+              <span className="font-mono text-xs tabular-nums text-ink-muted">
                 {completedTotalCount} / {course.videos.length} tamamlandı
               </span>
             </div>
@@ -789,7 +789,7 @@ export const StudioView = React.memo(function StudioView({
               {course.videos.length > 6 && (
                 <div className="relative">
                   <Search
-                    className="h-3.5 w-3.5 text-[#5A6B91] dark:text-[#96A9CA] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="h-3.5 w-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
                   />
                   <input
@@ -798,20 +798,20 @@ export const StudioView = React.memo(function StudioView({
                     onChange={(e) => setQueueSearch(e.target.value)}
                     placeholder="Derste ara..."
                     aria-label="Ders akışında ara"
-                    className="w-40 rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8] dark:bg-[#1A284C] pl-8 pr-2.5 py-1 text-xs text-[#162342] dark:text-[#FBFDD8] placeholder:text-[#5A6B91] dark:placeholder:text-[#96A9CA] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
+                    className="w-40 rounded-md border border-line-strong bg-surface-hover/55 dark:bg-surface-hover pl-8 pr-2.5 py-1 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
                   />
                 </div>
               )}
 
-              <div className="flex items-center gap-1 rounded-md bg-[#EFF2C8] dark:bg-[#1A284C] p-0.5 text-[11px]">
+              <div className="flex items-center gap-1 rounded-md bg-surface-tint p-0.5 text-[11px]">
                 <button
                   type="button"
                   onClick={() => setQueueFilter('all')}
                   aria-pressed={queueFilter === 'all'}
                   className={`rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
                     queueFilter === 'all'
-                      ? 'bg-white dark:bg-[#131E3A] text-[#162342] dark:text-[#FBFDD8] font-semibold shadow-xs'
-                      : 'text-[#5A6B91] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                      ? 'bg-surface text-ink font-semibold shadow-xs'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   Tümü ({course.videos.length})
@@ -822,8 +822,8 @@ export const StudioView = React.memo(function StudioView({
                   aria-pressed={queueFilter === 'remaining'}
                   className={`rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
                     queueFilter === 'remaining'
-                      ? 'bg-white dark:bg-[#131E3A] text-[#162342] dark:text-[#FBFDD8] font-semibold shadow-xs'
-                      : 'text-[#5A6B91] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                      ? 'bg-surface text-ink font-semibold shadow-xs'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   Kalan ({remainingTotalCount})
@@ -834,8 +834,8 @@ export const StudioView = React.memo(function StudioView({
                   aria-pressed={queueFilter === 'bookmarked'}
                   className={`rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
                     queueFilter === 'bookmarked'
-                      ? 'bg-white dark:bg-[#131E3A] text-[#162342] dark:text-[#FBFDD8] font-semibold shadow-xs'
-                      : 'text-[#5A6B91] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                      ? 'bg-surface text-ink font-semibold shadow-xs'
+                      : 'text-ink-muted hover:text-ink'
                   }`}
                 >
                   İşaretli ({bookmarkedTotalCount})
@@ -845,11 +845,11 @@ export const StudioView = React.memo(function StudioView({
           </div>
 
           {filteredQueueVideos.length === 0 ? (
-            <p className="px-5 py-8 text-center text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+            <p className="px-5 py-8 text-center text-xs text-ink-muted">
               Seçili filtreyle eşleşen ders videosu bulunamadı.
             </p>
           ) : (
-            <ul className="divide-y divide-[#E2E6B8] dark:divide-[#243766] max-h-72 overflow-y-auto">
+            <ul className="divide-y divide-line max-h-72 overflow-y-auto">
               {filteredQueueVideos.map(({ item, idx }) => {
                 const isCurrent = item.id === video.id;
                 const hasNotes = item.notes.trim().length > 0;
@@ -866,24 +866,24 @@ export const StudioView = React.memo(function StudioView({
                       aria-current={isCurrent ? 'true' : undefined}
                       className={`flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left text-xs transition-colors ${
                         isCurrent
-                          ? 'bg-[#CFD661]/30 dark:bg-[#1A284C] text-[#223668] dark:text-[#CFD661] font-semibold'
-                          : 'text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F9FAD8] dark:hover:bg-[#1A284C]/60'
+                          ? 'bg-accent/30 dark:bg-surface-hover text-ink dark:text-accent font-semibold'
+                          : 'text-ink-body hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         {item.completed ? (
-                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-emerald-600/15 text-emerald-700 dark:text-emerald-400">
+                          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-success-soft text-success-ink">
                             <Check className="h-3 w-3" aria-hidden="true" />
                           </span>
                         ) : (
-                          <span className="font-mono text-[11px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA] w-5 text-center shrink-0">
+                          <span className="font-mono text-[11px] tabular-nums text-ink-muted w-5 text-center shrink-0">
                             {String(idx + 1).padStart(2, '0')}
                           </span>
                         )}
                         <span
                           className={`truncate ${
                             item.completed && !isCurrent
-                              ? 'line-through text-[#5A6B91] dark:text-[#96A9CA]/70'
+                              ? 'line-through text-ink-muted dark:text-ink-muted/70'
                               : ''
                           }`}
                         >
@@ -894,22 +894,22 @@ export const StudioView = React.memo(function StudioView({
                       <div className="flex items-center gap-2 shrink-0">
                         {hasNotes && (
                           <FileText
-                            className="h-3.5 w-3.5 text-[#324E90] dark:text-[#53A2C7]"
+                            className="h-3.5 w-3.5 text-primary"
                             aria-label="Not içeriyor"
                           />
                         )}
                         {item.bookmarked && (
                           <Bookmark
-                            className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400"
+                            className="h-3.5 w-3.5 text-warning-ink"
                             aria-label="İşaretli"
                           />
                         )}
                         {partialPct > 0 && (
-                          <span className="font-mono text-[10px] tabular-nums text-[#324E90] dark:text-[#53A2C7]">
+                          <span className="font-mono text-[10px] tabular-nums text-primary">
                             %{partialPct}
                           </span>
                         )}
-                        <span className="font-mono text-[11px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+                        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
                           {formatDurationClock(item.durationSeconds)}
                         </span>
                       </div>

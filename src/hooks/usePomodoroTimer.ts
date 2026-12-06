@@ -1,0 +1,535 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  POMODORO_STORAGE_KEY,
+  clampSettings,
+  computeEarlyFinishFreeMinutes,
+  createDefaultPomodoroState,
+  formatClock,
+  getPhaseTotalMs,
+  isLongBreakDue,
+  planFocusBlocks,
+  resolveExpiredTimerState,
+  sanitizePomodoroState,
+  type PomodoroEndedReason,
+  type PomodoroMode,
+  type PomodoroPersistedState,
+  type PomodoroPhase,
+  type PomodoroSettings,
+  type PomodoroTarget,
+} from '../utils/pomodoro';
+
+export interface UsePomodoroTimerOptions {
+  onLogStudyMinutes: (minutes: number) => void;
+}
+
+export interface UsePomodoroTimerResult {
+  phase: PomodoroPhase;
+  running: boolean;
+  endsAt: number | null;
+  remainingMs: number | null;
+  blockMinutes: number[];
+  blockIndex: number;
+  completedBlocks: number;
+  mode: PomodoroMode;
+  target: PomodoroTarget | null;
+  settings: PomodoroSettings;
+  loggedCurrentBlock: boolean;
+  displayMs: number;
+  totalPhaseMs: number;
+  progressRatio: number;
+  phaseEnded: boolean;
+  endedReason: PomodoroEndedReason;
+  breakKind: 'short' | 'long';
+  startFree: () => void;
+  startVideo: (target: PomodoroTarget, totalEffectiveSeconds: number) => void;
+  pause: () => void;
+  resume: () => void;
+  startNextPhase: () => void;
+  skip: () => void;
+  reset: () => void;
+  updateSettings: (partial: Partial<PomodoroSettings>) => void;
+}
+
+function readPersistedState(): PomodoroPersistedState {
+  if (typeof window === 'undefined') {
+    return createDefaultPomodoroState();
+  }
+  try {
+    const raw = window.localStorage.getItem(POMODORO_STORAGE_KEY);
+    if (!raw) return createDefaultPomodoroState();
+    const parsed: unknown = JSON.parse(raw);
+    return sanitizePomodoroState(parsed);
+  } catch {
+    return createDefaultPomodoroState();
+  }
+}
+
+function writePersistedState(state: PomodoroPersistedState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(POMODORO_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+function playCompletionBeep(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioContextCtor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextCtor) return;
+
+    const ctx = new AudioContextCtor();
+    const now = ctx.currentTime;
+
+    const notes = [
+      { freq: 587.33, start: 0, duration: 0.16 },
+      { freq: 880, start: 0.18, duration: 0.24 },
+    ];
+
+    for (const note of notes) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+      gain.gain.setValueAtTime(0.0001, now + note.start);
+      gain.gain.exponentialRampToValueAtTime(0.14, now + note.start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + note.start);
+      osc.stop(now + note.start + note.duration + 0.02);
+    }
+
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 700);
+  } catch {
+    // Ignore Web Audio failures on restricted browsers
+  }
+}
+
+export function usePomodoroTimer({
+  onLogStudyMinutes,
+}: UsePomodoroTimerOptions): UsePomodoroTimerResult {
+  const initialRef = useRef<PomodoroPersistedState | null>(null);
+  if (initialRef.current === null) {
+    initialRef.current = readPersistedState();
+  }
+
+  const [state, setState] = useState<PomodoroPersistedState>(() => initialRef.current!);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [endedReason, setEndedReason] = useState<PomodoroEndedReason>(() => {
+    const initial = initialRef.current!;
+    if (!initial.running && (initial.phase === 'focus' || initial.phase === 'break') && initial.remainingMs === 0) {
+      return 'natural';
+    }
+    return null;
+  });
+
+  const stateRef = useRef<PomodoroPersistedState>(state);
+  stateRef.current = state;
+
+  const logMinutesRef = useRef(onLogStudyMinutes);
+  logMinutesRef.current = onLogStudyMinutes;
+
+  const originalTitleRef = useRef<string>(
+    typeof document !== 'undefined' ? document.title : 'DersRotası'
+  );
+  const titleOverriddenRef = useRef<boolean>(false);
+
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+
+  const commitState = useCallback((nextState: PomodoroPersistedState) => {
+    stateRef.current = nextState;
+    setState(nextState);
+    writePersistedState(nextState);
+  }, []);
+
+  const releaseWakeLock = useCallback(() => {
+    const sentinel = wakeLockRef.current;
+    wakeLockRef.current = null;
+    if (sentinel) {
+      void sentinel.release().catch(() => {});
+    }
+  }, []);
+
+  const acquireWakeLock = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    if (wakeLockRef.current && !wakeLockRef.current.released) return;
+    try {
+      const sentinel = await navigator.wakeLock.request('screen');
+      if (!stateRef.current.running) {
+        void sentinel.release().catch(() => {});
+        return;
+      }
+      wakeLockRef.current = sentinel;
+      sentinel.addEventListener(
+        'release',
+        () => {
+          if (wakeLockRef.current === sentinel) {
+            wakeLockRef.current = null;
+          }
+        },
+        { once: true }
+      );
+    } catch {
+      // Ignore unsupported or denied wake lock requests
+    }
+  }, []);
+
+  const reconcileClock = useCallback(
+    (timestampMs: number, allowBeep: boolean) => {
+      const current = stateRef.current;
+      const resolution = resolveExpiredTimerState(current, timestampMs);
+      if (!resolution) return;
+
+      commitState(resolution.nextState);
+      setEndedReason(resolution.endedReason);
+      releaseWakeLock();
+
+      if (resolution.minutesToLog > 0) {
+        logMinutesRef.current(resolution.minutesToLog);
+      }
+      if (allowBeep && resolution.endedReason === 'natural') {
+        playCompletionBeep();
+      }
+    },
+    [commitState, releaseWakeLock]
+  );
+
+  // Check expiration immediately on mount (handles page reload while expired)
+  useEffect(() => {
+    const now = Date.now();
+    setNowMs(now);
+    reconcileClock(now, false);
+  }, [reconcileClock]);
+
+  // 500ms interval tick strictly while running, always deriving remaining time from endsAt - Date.now()
+  useEffect(() => {
+    if (!state.running || state.endsAt === null) {
+      return;
+    }
+    const tick = () => {
+      const now = Date.now();
+      setNowMs(now);
+      reconcileClock(now, true);
+    };
+    tick();
+    const intervalId = window.setInterval(tick, 500);
+    return () => window.clearInterval(intervalId);
+  }, [state.running, state.endsAt, reconcileClock]);
+
+  // Wake Lock lifecycle + visibilitychange recovery
+  useEffect(() => {
+    if (state.running && (state.phase === 'focus' || state.phase === 'break')) {
+      void acquireWakeLock();
+    } else {
+      releaseWakeLock();
+    }
+  }, [state.running, state.phase, acquireWakeLock, releaseWakeLock]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      setNowMs(now);
+      reconcileClock(now, true);
+      if (stateRef.current.running) {
+        void acquireWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [reconcileClock, acquireWakeLock]);
+
+  // Release Wake Lock & restore document.title on unmount
+  useEffect(() => {
+    return () => {
+      releaseWakeLock();
+      if (typeof document !== 'undefined' && titleOverriddenRef.current) {
+        document.title = originalTitleRef.current;
+        titleOverriddenRef.current = false;
+      }
+    };
+  }, [releaseWakeLock]);
+
+  const displayMs = (() => {
+    if (state.phase === 'idle') {
+      return state.settings.focusMinutes * 60_000;
+    }
+    if (state.running && state.endsAt !== null) {
+      return Math.max(0, state.endsAt - nowMs);
+    }
+    return Math.max(0, state.remainingMs ?? 0);
+  })();
+
+  // Sync document.title while running, restore original title when stopped/idle
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (state.running && (state.phase === 'focus' || state.phase === 'break')) {
+      if (!titleOverriddenRef.current) {
+        originalTitleRef.current = document.title;
+        titleOverriddenRef.current = true;
+      }
+      const label = state.phase === 'focus' ? 'Odak' : 'Mola';
+      document.title = `${formatClock(displayMs)} · ${label}`;
+    } else if (titleOverriddenRef.current) {
+      document.title = originalTitleRef.current;
+      titleOverriddenRef.current = false;
+    }
+  }, [state.running, state.phase, displayMs]);
+
+  const startFree = useCallback(() => {
+    const current = stateRef.current;
+    const focusMins = current.settings.focusMinutes;
+    const now = Date.now();
+    setNowMs(now);
+    setEndedReason(null);
+    commitState({
+      ...current,
+      phase: 'focus',
+      running: true,
+      endsAt: now + focusMins * 60_000,
+      remainingMs: null,
+      blockMinutes: [focusMins],
+      blockIndex: 0,
+      mode: 'free',
+      target: null,
+      loggedCurrentBlock: false,
+    });
+  }, [commitState]);
+
+  const startVideo = useCallback(
+    (target: PomodoroTarget, totalEffectiveSeconds: number) => {
+      const current = stateRef.current;
+      const planned = planFocusBlocks(totalEffectiveSeconds, current.settings.focusMinutes);
+      const blockMinutes = planned.length > 0 ? planned : [current.settings.focusMinutes];
+      const firstBlockMins = blockMinutes[0];
+      const now = Date.now();
+      setNowMs(now);
+      setEndedReason(null);
+      commitState({
+        ...current,
+        phase: 'focus',
+        running: true,
+        endsAt: now + firstBlockMins * 60_000,
+        remainingMs: null,
+        blockMinutes,
+        blockIndex: 0,
+        mode: 'video',
+        target,
+        loggedCurrentBlock: false,
+      });
+    },
+    [commitState]
+  );
+
+  const pause = useCallback(() => {
+    const current = stateRef.current;
+    if (!current.running || current.endsAt === null || current.phase === 'idle') return;
+    const now = Date.now();
+    setNowMs(now);
+    const remaining = Math.max(0, current.endsAt - now);
+    if (remaining === 0) {
+      reconcileClock(now, true);
+      return;
+    }
+    commitState({
+      ...current,
+      running: false,
+      endsAt: null,
+      remainingMs: remaining,
+    });
+  }, [commitState, reconcileClock]);
+
+  const resume = useCallback(() => {
+    const current = stateRef.current;
+    if (current.running || current.phase === 'idle') return;
+    const remaining = current.remainingMs ?? 0;
+    if (remaining <= 0) return;
+    const now = Date.now();
+    setNowMs(now);
+    setEndedReason(null);
+    commitState({
+      ...current,
+      running: true,
+      endsAt: now + remaining,
+      remainingMs: null,
+    });
+  }, [commitState]);
+
+  const advanceToNextPhase = useCallback(
+    (current: PomodoroPersistedState, now: number) => {
+      setEndedReason(null);
+      if (current.phase === 'focus') {
+        const useLong = isLongBreakDue(current.completedBlocks, current.settings.longBreakEvery);
+        const breakMins = useLong
+          ? current.settings.longBreakMinutes
+          : current.settings.shortBreakMinutes;
+        commitState({
+          ...current,
+          phase: 'break',
+          running: true,
+          endsAt: now + breakMins * 60_000,
+          remainingMs: null,
+          loggedCurrentBlock: false,
+        });
+        return;
+      }
+
+      if (current.phase === 'break') {
+        if (current.mode === 'video') {
+          const nextBlockIndex = current.blockIndex + 1;
+          if (nextBlockIndex >= current.blockMinutes.length) {
+            commitState({
+              ...current,
+              phase: 'idle',
+              running: false,
+              endsAt: null,
+              remainingMs: null,
+              blockIndex: 0,
+              loggedCurrentBlock: false,
+            });
+            return;
+          }
+          const nextMins = current.blockMinutes[nextBlockIndex];
+          commitState({
+            ...current,
+            phase: 'focus',
+            running: true,
+            endsAt: now + nextMins * 60_000,
+            remainingMs: null,
+            blockIndex: nextBlockIndex,
+            loggedCurrentBlock: false,
+          });
+          return;
+        }
+
+        const focusMins = current.settings.focusMinutes;
+        commitState({
+          ...current,
+          phase: 'focus',
+          running: true,
+          endsAt: now + focusMins * 60_000,
+          remainingMs: null,
+          blockMinutes: [focusMins],
+          blockIndex: 0,
+          loggedCurrentBlock: false,
+        });
+      }
+    },
+    [commitState]
+  );
+
+  const startNextPhase = useCallback(() => {
+    const current = stateRef.current;
+    if (current.phase === 'idle') return;
+    const now = Date.now();
+    setNowMs(now);
+    advanceToNextPhase(current, now);
+  }, [advanceToNextPhase]);
+
+  const skip = useCallback(() => {
+    const current = stateRef.current;
+    if (current.phase === 'idle') return;
+    const now = Date.now();
+    setNowMs(now);
+
+    // If phase has already ended naturally/stale, "skip" behaves like advancing to next phase
+    if (!current.running && current.remainingMs === 0) {
+      advanceToNextPhase(current, now);
+      return;
+    }
+
+    // In free mode focus only, log full elapsed minutes >= 1 when ending early
+    const earlyMinutes = computeEarlyFinishFreeMinutes(current, now);
+    if (earlyMinutes > 0) {
+      logMinutesRef.current(earlyMinutes);
+    }
+
+    advanceToNextPhase(
+      {
+        ...current,
+        loggedCurrentBlock: true,
+      },
+      now
+    );
+  }, [advanceToNextPhase]);
+
+  const reset = useCallback(() => {
+    const current = stateRef.current;
+    setEndedReason(null);
+    setNowMs(Date.now());
+    commitState({
+      ...createDefaultPomodoroState(current.settings),
+      mode: current.mode,
+    });
+  }, [commitState]);
+
+  const updateSettings = useCallback(
+    (partial: Partial<PomodoroSettings>) => {
+      const current = stateRef.current;
+      const nextSettings = clampSettings({ ...current.settings, ...partial });
+      commitState({
+        ...current,
+        settings: nextSettings,
+        blockMinutes:
+          current.phase === 'idle' && current.mode === 'free'
+            ? [nextSettings.focusMinutes]
+            : current.blockMinutes,
+      });
+    },
+    [commitState]
+  );
+
+  const totalPhaseMs = getPhaseTotalMs(state);
+  const progressRatio =
+    state.phase === 'idle' || totalPhaseMs <= 0
+      ? 0
+      : Math.max(0, Math.min(1, 1 - displayMs / totalPhaseMs));
+
+  const phaseEnded =
+    !state.running &&
+    (state.phase === 'focus' || state.phase === 'break') &&
+    state.remainingMs === 0;
+
+  const breakKind = isLongBreakDue(state.completedBlocks, state.settings.longBreakEvery)
+    ? 'long'
+    : 'short';
+
+  return {
+    phase: state.phase,
+    running: state.running,
+    endsAt: state.endsAt,
+    remainingMs: state.remainingMs,
+    blockMinutes: state.blockMinutes,
+    blockIndex: state.blockIndex,
+    completedBlocks: state.completedBlocks,
+    mode: state.mode,
+    target: state.target,
+    settings: state.settings,
+    loggedCurrentBlock: state.loggedCurrentBlock,
+    displayMs,
+    totalPhaseMs,
+    progressRatio,
+    phaseEnded,
+    endedReason,
+    breakKind,
+    startFree,
+    startVideo,
+    pause,
+    resume,
+    startNextPhase,
+    skip,
+    reset,
+    updateSettings,
+  };
+}

@@ -1,6 +1,68 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --page: #FBFDD8;
+  --surface: #FFFFFF;
+  --surface-hover: #F4F6D2;
+  --surface-tint: #EFF2C8;
+  --line: #E2E6B8;
+  --line-strong: #DCE0AC;
+  --ink: #162342;
+  --ink-body: #3B4C75;
+  --ink-muted: #5A6B91;
+  --primary: #324E90;
+  --primary-hover: #273E75;
+  --on-primary: #FBFDD8;
+  --accent: #CFD661;
+  --success: #059669;
+  --success-hover: #047857;
+  --success-ink: #047857;
+  --success-soft: #ECFDF5;
+  --success-line: #A7F3D0;
+  --warning: #D97706;
+  --warning-hover: #B45309;
+  --warning-ink: #B45309;
+  --warning-soft: #FFFBEB;
+  --warning-line: #FDE68A;
+  --danger: #DC2626;
+  --danger-hover: #B91C1C;
+  --danger-ink: #DC2626;
+  --danger-soft: #FEF2F2;
+  --danger-line: #FECACA;
+}
+
+.dark {
+  --page: #0D1529;
+  --surface: #131E3A;
+  --surface-hover: #1A284C;
+  --surface-tint: #1A284C;
+  --line: #243766;
+  --line-strong: #2A3F73;
+  --ink: #FBFDD8;
+  --ink-body: #CBD5EB;
+  --ink-muted: #96A9CA;
+  --primary: #53A2C7;
+  --primary-hover: #66B2D5;
+  --on-primary: #0D1529;
+  --accent: #CFD661;
+  --success: #10B981;
+  --success-hover: #059669;
+  --success-ink: #34D399;
+  --success-soft: rgba(6, 78, 59, 0.3);
+  --success-line: rgba(6, 95, 70, 0.65);
+  --warning: #D97706;
+  --warning-hover: #F59E0B;
+  --warning-ink: #FBBF24;
+  --warning-soft: rgba(69, 26, 3, 0.3);
+  --warning-line: rgba(120, 53, 15, 0.6);
+  --danger: #DC2626;
+  --danger-hover: #EF4444;
+  --danger-ink: #F87171;
+  --danger-soft: rgba(69, 10, 10, 0.35);
+  --danger-line: rgba(127, 29, 29, 0.65);
+}
+
 @theme {
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -9,6 +71,37 @@
   --color-brand-lime: #CFD661;
   --color-brand-sky: #53A2C7;
   --color-brand-navy: #324E90;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+  --color-surface-tint: var(--surface-tint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-body: var(--ink-body);
+  --color-ink-muted: var(--ink-muted);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
+  --color-accent: var(--accent);
+  --color-success: var(--success);
+  --color-success-hover: var(--success-hover);
+  --color-success-ink: var(--success-ink);
+  --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
+  --color-warning: var(--warning);
+  --color-warning-hover: var(--warning-hover);
+  --color-warning-ink: var(--warning-ink);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-line: var(--warning-line);
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
 }
 
 @layer base {

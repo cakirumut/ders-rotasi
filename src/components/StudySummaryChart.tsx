@@ -36,23 +36,23 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
     <section
       aria-labelledby="study-summary-heading"
       data-testid="study-summary-chart"
-      className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-5 sm:p-6 space-y-5"
+      className="rounded-xl border border-line bg-surface p-5 sm:p-6 space-y-5"
     >
       {/* Header + Segmented Range Toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <BarChart3
-            className="h-4 w-4 text-[#324E90] dark:text-[#53A2C7] shrink-0"
+            className="h-4 w-4 text-primary shrink-0"
             aria-hidden="true"
           />
           <div className="min-w-0">
             <h2
               id="study-summary-heading"
-              className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]"
+              className="font-display text-base font-bold text-ink"
             >
               Çalışma Özeti
             </h2>
-            <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+            <p className="text-xs text-ink-muted">
               {rangeDays === 7 ? 'Son 7 günlük' : 'Son 30 günlük'} çalışma süresi ve tamamlanan videolar
             </p>
           </div>
@@ -60,8 +60,8 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
 
         <div className="flex items-center gap-3">
           {summary.streakDays > 0 && (
-            <div className="inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-[#324E90] dark:text-[#CFD661]">
-              <Flame className="h-3.5 w-3.5 text-amber-600 dark:text-[#CFD661]" aria-hidden="true" />
+            <div className="inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-primary dark:text-accent">
+              <Flame className="h-3.5 w-3.5 text-warning-ink dark:text-accent" aria-hidden="true" />
               <span>{summary.streakDays} gün seri</span>
             </div>
           )}
@@ -69,7 +69,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
           <div
             role="group"
             aria-label="Özet zaman aralığı"
-            className="inline-flex items-center gap-0.5 rounded-lg bg-[#EFF2C8] dark:bg-[#1A284C] p-0.5"
+            className="inline-flex items-center gap-0.5 rounded-lg bg-surface-tint p-0.5"
           >
             <button
               type="button"
@@ -80,8 +80,8 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
               aria-pressed={rangeDays === 7}
               className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                 rangeDays === 7
-                  ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
-                  : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                  ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                  : 'text-ink-body dark:text-ink-muted hover:text-ink'
               }`}
             >
               Haftalık
@@ -95,8 +95,8 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
               aria-pressed={rangeDays === 30}
               className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                 rangeDays === 30
-                  ? 'bg-white dark:bg-[#131E3A] text-[#324E90] dark:text-[#CFD661] shadow-xs font-semibold'
-                  : 'text-[#3B4C75] dark:text-[#96A9CA] hover:text-[#162342] dark:hover:text-[#FBFDD8]'
+                  ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                  : 'text-ink-body dark:text-ink-muted hover:text-ink'
               }`}
             >
               Aylık
@@ -106,45 +106,45 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
       </div>
 
       {/* Compact Tabular KPI Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 pb-4 border-b border-[#E2E6B8] dark:border-[#243766]">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 pb-4 border-b border-line">
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
+          <span className="block text-[11px] font-medium text-ink-muted">
             Toplam Süre
           </span>
           <span
             data-testid="summary-total-minutes"
-            className="block font-mono text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]"
+            className="block font-mono text-base font-bold tabular-nums text-ink"
           >
             {summary.totalMinutes > 0 ? formatDurationTurkish(summary.totalMinutes * 60) : '0 dk'}
           </span>
         </div>
 
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
+          <span className="block text-[11px] font-medium text-ink-muted">
             Tamamlanan
           </span>
           <span
             data-testid="summary-total-videos"
-            className="block font-mono text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]"
+            className="block font-mono text-base font-bold tabular-nums text-ink"
           >
             {summary.totalCompletedVideos} video
           </span>
         </div>
 
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
+          <span className="block text-[11px] font-medium text-ink-muted">
             Günlük Ortalama
           </span>
-          <span className="block font-mono text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
+          <span className="block font-mono text-base font-bold tabular-nums text-ink">
             {summary.avgMinutesPerDay} dk/gün
           </span>
         </div>
 
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-[#5A6B91] dark:text-[#96A9CA]">
+          <span className="block text-[11px] font-medium text-ink-muted">
             Aktif Çalışma Günü
           </span>
-          <span className="block font-mono text-base font-bold tabular-nums text-[#162342] dark:text-[#FBFDD8]">
+          <span className="block font-mono text-base font-bold tabular-nums text-ink">
             {summary.activeDays}/{rangeDays} gün
           </span>
         </div>
@@ -152,11 +152,11 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
 
       {/* Interactive Bar Chart */}
       {!hasAnyData ? (
-        <div className="rounded-lg border border-dashed border-[#DCE0AC] dark:border-[#2A3F73] bg-[#F9FAD8]/60 dark:bg-[#0F1830] px-4 py-8 text-center space-y-1">
-          <p className="text-xs font-semibold text-[#162342] dark:text-[#FBFDD8]">
+        <div className="rounded-lg border border-dashed border-line-strong bg-surface-hover/40 dark:bg-page/45 px-4 py-8 text-center space-y-1">
+          <p className="text-xs font-semibold text-ink">
             Bu dönem için henüz çalışma kaydı yok
           </p>
-          <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+          <p className="text-xs text-ink-muted">
             Çalışma Ortamında video izledikçe veya ders tamamladıkça günlük grafiğiniz burada oluşur.
           </p>
         </div>
@@ -164,8 +164,8 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
         <div className="space-y-3">
           {/* Selected / Peak Day Readout */}
           {activePoint && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-[#3B4C75] dark:text-[#CBD5EB]">
-              <span className="font-sans font-medium text-[#162342] dark:text-[#FBFDD8]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-ink-body">
+              <span className="font-sans font-medium text-ink">
                 {activePoint.tooltipDate}
                 {activePoint.isToday ? ' (Bugün)' : ''}
               </span>
@@ -178,7 +178,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
           {/* Chart Canvas */}
           <div className="flex gap-2 sm:gap-2.5 items-stretch">
             {/* Y-Axis Labels */}
-            <div className="w-8 sm:w-9 shrink-0 flex flex-col justify-between text-right font-mono text-[10px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA] pb-5">
+            <div className="w-8 sm:w-9 shrink-0 flex flex-col justify-between text-right font-mono text-[10px] tabular-nums text-ink-muted pb-5">
               <span>{yAxisMax}dk</span>
               <span>{midAxis}dk</span>
               <span>0</span>
@@ -187,18 +187,18 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
             {/* Bars Grid */}
             <div className="flex-1 min-w-0 flex flex-col">
               <div
-                className={`relative h-36 border-b border-[#DCE0AC] dark:border-[#243766] flex items-end ${
+                className={`relative h-36 border-b border-line-strong dark:border-line flex items-end ${
                   rangeDays === 30 ? 'gap-[2px] sm:gap-1' : 'gap-1 sm:gap-1.5'
                 }`}
               >
                 {/* Horizontal Reference Hairlines */}
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-[#E2E6B8] dark:border-[#243766]"
+                  className="pointer-events-none absolute inset-x-0 top-0 border-t border-dashed border-line"
                 />
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-[#E2E6B8] dark:border-[#243766]"
+                  className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed border-line"
                 />
 
                 {summary.days.map((day) => {
@@ -224,18 +224,18 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                           style={{ height: `${pct}%` }}
                           className={`w-full rounded-t-sm transition-colors ${
                             day.isToday
-                              ? 'bg-[#324E90] dark:bg-[#CFD661]'
+                              ? 'bg-primary dark:bg-accent'
                               : isSelected
-                                ? 'bg-[#53A2C7] dark:bg-[#66B2D5]'
-                                : 'bg-[#324E90]/75 group-hover:bg-[#324E90] dark:bg-[#53A2C7]/75 dark:group-hover:bg-[#53A2C7]'
+                                ? 'bg-brand-sky dark:bg-primary-hover'
+                                : 'bg-primary/75 group-hover:bg-primary'
                           }`}
                         />
                       ) : (
                         <span
                           className={`w-full h-[2px] rounded-full transition-colors ${
                             day.isToday
-                              ? 'bg-[#324E90]/50 dark:bg-[#CFD661]/50'
-                              : 'bg-[#DCE0AC]/70 dark:bg-[#243766]'
+                              ? 'bg-primary/50 dark:bg-accent/50'
+                              : 'bg-line-strong/70 dark:bg-line'
                           }`}
                         />
                       )}
@@ -252,8 +252,8 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                       key={day.date}
                       className={`flex-1 text-center font-mono text-[9px] sm:text-[10px] tabular-nums whitespace-nowrap tracking-tight ${
                         day.isToday
-                          ? 'font-semibold text-[#324E90] dark:text-[#CFD661]'
-                          : 'text-[#5A6B91] dark:text-[#96A9CA]'
+                          ? 'font-semibold text-primary dark:text-accent'
+                          : 'text-ink-muted'
                       }`}
                     >
                       {day.shortLabel}
@@ -261,7 +261,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                   ))}
                 </div>
               ) : (
-                <div className="flex items-center justify-between pt-1.5 font-mono text-[10px] tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+                <div className="flex items-center justify-between pt-1.5 font-mono text-[10px] tabular-nums text-ink-muted">
                   {[0, 7, 14, 21, summary.days.length - 1]
                     .filter((idx, pos, arr) => summary.days[idx] && arr.indexOf(idx) === pos)
                     .map((idx) => {
@@ -271,7 +271,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                           key={day.date}
                           className={`whitespace-nowrap ${
                             day.isToday
-                              ? 'font-semibold text-[#324E90] dark:text-[#CFD661]'
+                              ? 'font-semibold text-primary dark:text-accent'
                               : ''
                           }`}
                         >

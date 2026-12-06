@@ -102,12 +102,12 @@ export const Sidebar = memo(function Sidebar({
   };
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-white dark:bg-[#131E3A] border-r border-[#E2E6B8] dark:border-[#243766]">
+    <div className="flex h-full flex-col bg-surface border-r border-line">
       {/* Brand header */}
-      <div className="flex h-16 items-center justify-between px-5 border-b border-[#E2E6B8] dark:border-[#243766] shrink-0">
+      <div className="flex h-16 items-center justify-between px-5 border-b border-line shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <img src="/favicon.svg" alt="DersRotası" className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs" />
-          <span className="font-display text-lg font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] whitespace-nowrap">
+          <span className="font-display text-lg font-bold tracking-tight text-ink whitespace-nowrap">
             DersRotası
           </span>
         </div>
@@ -115,14 +115,14 @@ export const Sidebar = memo(function Sidebar({
           type="button"
           onClick={onCloseMobile}
           aria-label="Menüyü kapat"
-          className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#5A6B91] hover:bg-[#F4F6D2] hover:text-[#162342] dark:text-[#96A9CA] dark:hover:bg-[#1A284C] dark:hover:text-[#FBFDD8] transition-colors"
+          className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
         >
           <X className="h-5 w-5" />
         </button>
       </div>
 
       {/* Primary Views */}
-      <nav aria-label="Ana menü" className="px-3 py-4 space-y-1 border-b border-[#E2E6B8] dark:border-[#243766]">
+      <nav aria-label="Ana menü" className="px-3 py-4 space-y-1 border-b border-line">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -137,8 +137,8 @@ export const Sidebar = memo(function Sidebar({
               aria-current={isActive ? 'page' : undefined}
               className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
                 isActive
-                  ? 'bg-[#324E90] text-[#FBFDD8] dark:bg-[#53A2C7] dark:text-[#0D1529]'
-                  : 'text-[#3B4C75] hover:bg-[#F4F6D2] hover:text-[#162342] dark:text-[#CBD5EB] dark:hover:bg-[#1A284C] dark:hover:text-[#FBFDD8]'
+                  ? 'bg-primary text-on-primary'
+                  : 'text-ink-body hover:bg-surface-hover hover:text-ink'
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -158,8 +158,8 @@ export const Sidebar = memo(function Sidebar({
           aria-controls="tools-folder-drawer"
           className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
             toolsOpen
-              ? 'bg-[#EFF2C8] text-[#324E90] font-semibold dark:bg-[#1A284C] dark:text-[#CFD661]'
-              : 'text-[#3B4C75] hover:bg-[#F4F6D2] hover:text-[#162342] dark:text-[#CBD5EB] dark:hover:bg-[#1A284C] dark:hover:text-[#FBFDD8]'
+              ? 'bg-surface-tint text-primary dark:text-accent font-semibold'
+              : 'text-ink-body hover:bg-surface-hover hover:text-ink'
           }`}
         >
           <span className="inline-flex items-center gap-3 min-w-0">
@@ -178,7 +178,7 @@ export const Sidebar = memo(function Sidebar({
       {/* Saved Playlists */}
       <div className="flex-1 overflow-y-auto px-3 py-4">
         <div className="flex items-center justify-between px-2 mb-2.5">
-          <h2 className="text-xs font-semibold text-[#5A6B91] dark:text-[#96A9CA]">
+          <h2 className="text-xs font-semibold text-ink-muted">
             Oynatma Listelerim
           </h2>
           <button
@@ -187,7 +187,7 @@ export const Sidebar = memo(function Sidebar({
               onOpenAddModal();
               onCloseMobile();
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-[#CFD661]/35 dark:bg-[#CFD661]/15 px-2 py-1 text-[11px] font-semibold text-[#223668] dark:text-[#CFD661] hover:bg-[#CFD661]/55 dark:hover:bg-[#CFD661]/25 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1 rounded-md bg-accent/35 dark:bg-accent/15 px-2 py-1 text-[11px] font-semibold text-primary dark:text-accent hover:bg-accent/55 dark:hover:bg-accent/25 transition-colors whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Liste Ekle</span>
@@ -195,7 +195,7 @@ export const Sidebar = memo(function Sidebar({
         </div>
 
         {courses.length === 0 ? (
-          <p className="px-3 py-4 text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+          <p className="px-3 py-4 text-xs text-ink-muted">
             Henüz kayıtlı oynatma listeniz yok.
           </p>
         ) : (
@@ -210,7 +210,7 @@ export const Sidebar = memo(function Sidebar({
                   <li key={course.id}>
                     <form
                       onSubmit={(e) => submitEditing(e, course.id)}
-                      className="flex items-center gap-1 rounded-lg bg-[#F4F6D2] dark:bg-[#1A284C] px-2 py-1.5"
+                      className="flex items-center gap-1 rounded-lg bg-surface-hover px-2 py-1.5"
                     >
                       <input
                         type="text"
@@ -222,14 +222,14 @@ export const Sidebar = memo(function Sidebar({
                         maxLength={120}
                         autoFocus
                         aria-label="Yeni oynatma listesi adı"
-                        className="flex-1 min-w-0 rounded-md border border-[#324E90] dark:border-[#53A2C7] bg-white dark:bg-[#131E3A] px-2 py-1 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] focus:outline-none"
+                        className="flex-1 min-w-0 rounded-md border border-primary bg-surface px-2 py-1 text-xs font-medium text-ink focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={!editingTitle.trim()}
                         aria-label="Yeni adı kaydet"
                         title="Kaydet"
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary hover:bg-primary-hover text-on-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                       >
                         <Check className="h-3.5 w-3.5" />
                       </button>
@@ -238,7 +238,7 @@ export const Sidebar = memo(function Sidebar({
                         onClick={cancelEditing}
                         aria-label="Düzenlemeyi iptal et"
                         title="İptal"
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#5A6B91] dark:text-[#96A9CA] hover:bg-white/70 dark:hover:bg-[#131E3A] transition-colors"
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface/70 transition-colors"
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -257,16 +257,16 @@ export const Sidebar = memo(function Sidebar({
                     }}
                     className={`flex flex-1 min-w-0 items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
                       isSelected
-                        ? 'bg-[#324E90]/10 font-semibold text-[#324E90] dark:bg-[#53A2C7]/15 dark:text-[#FBFDD8]'
-                        : 'text-[#3B4C75] hover:bg-[#F4F6D2] hover:text-[#162342] dark:text-[#CBD5EB] dark:hover:bg-[#1A284C] dark:hover:text-[#FBFDD8]'
+                        ? 'bg-primary/10 dark:bg-primary/15 font-semibold text-primary dark:text-ink'
+                        : 'text-ink-body hover:bg-surface-hover hover:text-ink'
                     }`}
                   >
                     <span className="truncate">{course.title}</span>
                     <span
                       className={`font-mono text-xs tabular-nums shrink-0 ${
                         isSelected
-                          ? 'text-[#324E90] dark:text-[#CFD661]'
-                          : 'text-[#5A6B91] dark:text-[#96A9CA]'
+                          ? 'text-primary dark:text-accent'
+                          : 'text-ink-muted'
                       }`}
                     >
                       %{pct}
@@ -277,7 +277,7 @@ export const Sidebar = memo(function Sidebar({
                     onClick={() => startEditing(course)}
                     aria-label={`"${course.title}" listesinin adını düzenle`}
                     title="İsmi düzenle"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#5A6B91] dark:text-[#96A9CA] opacity-70 hover:bg-[#F4F6D2] hover:text-[#324E90] hover:opacity-100 dark:hover:bg-[#1A284C] dark:hover:text-[#53A2C7] transition-colors"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 hover:bg-surface-hover hover:text-primary hover:opacity-100 transition-colors"
                   >
                     <Pencil className="h-3.5 w-3.5" />
                   </button>
@@ -286,7 +286,7 @@ export const Sidebar = memo(function Sidebar({
                     onClick={() => onDeleteCourse(course.id)}
                     aria-label={`"${course.title}" listesini çöp kutusuna taşı`}
                     title="Çöp kutusuna taşı"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[#5A6B91] dark:text-[#96A9CA] opacity-70 hover:bg-red-50 hover:text-red-600 hover:opacity-100 dark:hover:bg-red-950/50 dark:hover:text-red-400 transition-colors"
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-70 hover:bg-danger-soft hover:text-danger-ink hover:opacity-100 transition-colors"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -297,21 +297,21 @@ export const Sidebar = memo(function Sidebar({
         )}
 
         {/* Playlist Trash Can Trigger */}
-        <div className="mt-4 pt-3 border-t border-[#E2E6B8] dark:border-[#243766]">
+        <div className="mt-4 pt-3 border-t border-line">
           <button
             type="button"
             onClick={() => {
               onOpenTrash();
               onCloseMobile();
             }}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] hover:text-[#162342] dark:hover:bg-[#1A284C] dark:hover:text-[#FBFDD8] transition-colors"
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink transition-colors"
           >
             <span className="inline-flex items-center gap-2">
               <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Çöp Kutusu</span>
             </span>
             {trashedCount > 0 && (
-              <span className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA]">
+              <span className="font-mono text-xs tabular-nums text-ink-muted">
                 {trashedCount}
               </span>
             )}
@@ -320,17 +320,17 @@ export const Sidebar = memo(function Sidebar({
       </div>
 
       {/* Bottom theme utility */}
-      <div className="border-t border-[#E2E6B8] dark:border-[#243766] p-3 shrink-0">
+      <div className="border-t border-line p-3 shrink-0">
         <button
           type="button"
           onClick={onToggleTheme}
-          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-[#3B4C75] dark:text-[#CBD5EB] hover:bg-[#F4F6D2] dark:hover:bg-[#1A284C] transition-colors"
+          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors"
         >
           <span>{theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}</span>
           {theme === 'dark' ? (
-            <Sun className="h-4 w-4 text-[#CFD661]" aria-hidden="true" />
+            <Sun className="h-4 w-4 text-accent" aria-hidden="true" />
           ) : (
-            <Moon className="h-4 w-4 text-[#324E90]" aria-hidden="true" />
+            <Moon className="h-4 w-4 text-primary" aria-hidden="true" />
           )}
         </button>
       </div>
@@ -350,7 +350,7 @@ export const Sidebar = memo(function Sidebar({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-[#0D1529]/50 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-ink/50 dark:bg-page/50 backdrop-blur-[1px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />

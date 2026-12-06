@@ -50,6 +50,8 @@ import {
   flushDirtyStateToCloud,
   loadUserCloudSnapshot,
 } from './utils/firestoreSync';
+import { formatClock } from './utils/pomodoro';
+import { usePomodoroTimer } from './hooks/usePomodoroTimer';
 import { Sidebar } from './components/Sidebar';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
@@ -81,6 +83,9 @@ const TrashModal = lazy(() =>
 const AgsCounterModal = lazy(() =>
   import('./components/AgsCounterModal').then((m) => ({ default: m.AgsCounterModal }))
 );
+const PomodoroTool = lazy(() =>
+  import('./components/PomodoroTool').then((m) => ({ default: m.PomodoroTool }))
+);
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   home: 'Ana Sayfa',
@@ -101,13 +106,13 @@ function ViewFallback() {
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-col items-center justify-center py-20 text-xs text-[#5A6B91] dark:text-[#96A9CA] gap-3"
+      className="flex flex-col items-center justify-center py-20 text-xs text-ink-muted gap-3"
     >
       <div
         aria-hidden="true"
-        className="w-36 h-1 rounded-full bg-[#E2E6B8] dark:bg-[#1A284C] overflow-hidden"
+        className="w-36 h-1 rounded-full bg-line dark:bg-surface-hover overflow-hidden"
       >
-        <div className="h-full w-[45%] rounded-full bg-gradient-to-r from-[#324E90] to-[#53A2C7] dark:from-[#53A2C7] dark:to-[#CFD661] dr-progress-bar" />
+        <div className="h-full w-[45%] rounded-full bg-gradient-to-r from-primary to-brand-sky dark:from-primary dark:to-accent dr-progress-bar" />
       </div>
       <span>Bölüm hazırlanıyor...</span>
     </div>
@@ -142,6 +147,7 @@ export default function App() {
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [toolsFolderOpen, setToolsFolderOpen] = useState(false);
   const [agsCounterOpen, setAgsCounterOpen] = useState(false);
+  const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -296,6 +302,7 @@ export default function App() {
         setTrashModalOpen(false);
         setToolsFolderOpen(false);
         setAgsCounterOpen(false);
+        setPomodoroOpen(false);
         setIsRestoringBackup(false);
         setPendingConfirm(null);
         setCloudReady(false);
@@ -517,6 +524,7 @@ export default function App() {
     setTrashModalOpen(false);
     setToolsFolderOpen(false);
     setAgsCounterOpen(false);
+    setPomodoroOpen(false);
     const skippedNote =
       parsed.stats.skippedCourses > 0
         ? ` (${parsed.stats.skippedCourses} geçersiz kayıt atlandı)`
@@ -1034,6 +1042,10 @@ export default function App() {
     });
   }, []);
 
+  const pomodoroTimer = usePomodoroTimer({
+    onLogStudyMinutes: handleLogStudyMinutes,
+  });
+
   const handleSelectCourse = useCallback((id: string) => {
     const selected = stateRef.current.courses.find((c) => c.id === id);
     const isFree = selected?.plan.goalMode === 'free';
@@ -1064,6 +1076,14 @@ export default function App() {
     setAgsCounterOpen(false);
   }, []);
 
+  const handleOpenPomodoro = useCallback(() => {
+    setPomodoroOpen(true);
+  }, []);
+
+  const handleClosePomodoro = useCallback(() => {
+    setPomodoroOpen(false);
+  }, []);
+
   const folderTools = useMemo(
     () => [
       {
@@ -1073,8 +1093,15 @@ export default function App() {
         icon: Timer,
         onOpen: handleOpenAgsCounter,
       },
+      {
+        id: 'pomodoro',
+        name: 'Odak Sayacı',
+        description: 'Video sürelerine göre pomodoro',
+        icon: Timer,
+        onOpen: handleOpenPomodoro,
+      },
     ],
-    [handleOpenAgsCounter]
+    [handleOpenAgsCounter, handleOpenPomodoro]
   );
 
   const handleSelectCourseView = useCallback(
@@ -1099,6 +1126,14 @@ export default function App() {
     []
   );
 
+  const handleOpenVideoInStudioFromPomodoro = useCallback(
+    (courseId: string, videoId: string) => {
+      setPomodoroOpen(false);
+      handleSelectCourseView(courseId, 'studio', videoId);
+    },
+    [handleSelectCourseView]
+  );
+
   const handleToggleTheme = useCallback(() => {
     setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
   }, []);
@@ -1118,16 +1153,16 @@ export default function App() {
   // Theme-consistent Sign-In Screen (matches main app layout, palette & typography)
   if (!googleUser) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#FBFDD8] dark:bg-[#0D1529] text-[#162342] dark:text-[#FBFDD8]">
+      <div className="min-h-screen flex flex-col bg-page text-ink">
         {/* Top Utility Header matching workspace header */}
-        <header className="h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#131E3A]/95 border-b border-[#E2E6B8] dark:border-[#243766] shrink-0">
+        <header className="h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-surface/95 border-b border-line shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/favicon.svg"
               alt="DersRotası"
               className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs"
             />
-            <span className="font-display text-lg font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] whitespace-nowrap">
+            <span className="font-display text-lg font-bold tracking-tight text-ink whitespace-nowrap">
               DersRotası
             </span>
           </div>
@@ -1138,16 +1173,16 @@ export default function App() {
               type="button"
               onClick={handleToggleTheme}
               aria-label={state.theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
+              className="inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
             >
               {state.theme === 'dark' ? (
                 <>
-                  <Sun className="h-3.5 w-3.5 text-[#CFD661]" aria-hidden="true" />
+                  <Sun className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                   <span className="hidden sm:inline">Açık Tema</span>
                 </>
               ) : (
                 <>
-                  <Moon className="h-3.5 w-3.5 text-[#324E90]" aria-hidden="true" />
+                  <Moon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                   <span className="hidden sm:inline">Koyu Tema</span>
                 </>
               )}
@@ -1161,53 +1196,53 @@ export default function App() {
             {/* Left: Value Proposition & 3 Key Features */}
             <section className="lg:col-span-7 space-y-7">
               <div className="space-y-3">
-                <p className="text-xs font-semibold text-[#324E90] dark:text-[#CFD661]">
+                <p className="text-xs font-semibold text-primary dark:text-accent">
                   Video Ders Planlayıcı · Bulut Eşitlemeli
                 </p>
-                <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8] leading-tight [text-wrap:balance]">
+                <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-ink leading-tight [text-wrap:balance]">
                   YouTube oynatma listelerini kişisel ders programına dönüştür.
                 </h1>
-                <p className="text-sm sm:text-base text-[#3B4C75] dark:text-[#CBD5EB] leading-relaxed max-w-xl">
+                <p className="text-sm sm:text-base text-ink-body leading-relaxed max-w-xl">
                   Günlük çalışma süreni ve izleme hızını belirle; DersRotası tüm derslerini günlere dağıtsın, ilerlemeni Google hesabınla bulutta güvenle saklasın.
                 </p>
               </div>
 
-              <ul className="divide-y divide-[#DCE0AC] dark:divide-[#243766] border-y border-[#DCE0AC] dark:border-[#243766]">
+              <ul className="divide-y divide-line-strong dark:divide-line border-y border-line-strong dark:border-line">
                 <li className="py-4 flex items-start gap-3.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#CFD661]/35 dark:bg-[#53A2C7]/15 text-[#324E90] dark:text-[#CFD661] mt-0.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/35 dark:bg-primary/15 text-primary dark:text-accent mt-0.5">
                     <CalendarDays className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="space-y-0.5">
-                    <h2 className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                    <h2 className="text-sm font-semibold text-ink">
                       Otomatik Çalışma Çizelgesi
                     </h2>
-                    <p className="text-xs text-[#4C5E87] dark:text-[#96A9CA] leading-relaxed">
+                    <p className="text-xs text-ink-muted leading-relaxed">
                       Seçtiğin çalışma günleri ve günlük dakika bütçene göre videoları dengeli biçimde günlere böler.
                     </p>
                   </div>
                 </li>
                 <li className="py-4 flex items-start gap-3.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#53A2C7]/20 dark:bg-[#53A2C7]/15 text-[#324E90] dark:text-[#53A2C7] mt-0.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-sky/20 dark:bg-primary/15 text-primary mt-0.5">
                     <BarChart3 className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="space-y-0.5">
-                    <h2 className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                    <h2 className="text-sm font-semibold text-ink">
                       Her Liste İçin Ayrı İstatistikler
                     </h2>
-                    <p className="text-xs text-[#4C5E87] dark:text-[#96A9CA] leading-relaxed">
+                    <p className="text-xs text-ink-muted leading-relaxed">
                       Her oynatma listesi için tamamlanma yüzdesini, kalan süreyi, tahmini bitiş tarihini ve serini takip et.
                     </p>
                   </div>
                 </li>
                 <li className="py-4 flex items-start gap-3.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#CFD661]/35 dark:bg-[#53A2C7]/15 text-[#324E90] dark:text-[#CFD661] mt-0.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/35 dark:bg-primary/15 text-primary dark:text-accent mt-0.5">
                     <MonitorPlay className="h-4 w-4" aria-hidden="true" />
                   </span>
                   <div className="space-y-0.5">
-                    <h2 className="text-sm font-semibold text-[#162342] dark:text-[#FBFDD8]">
+                    <h2 className="text-sm font-semibold text-ink">
                       Çalışma Ortamı ve Zaman Damgalı Notlar
                     </h2>
-                    <p className="text-xs text-[#4C5E87] dark:text-[#96A9CA] leading-relaxed">
+                    <p className="text-xs text-ink-muted leading-relaxed">
                       Dikkatin dağılmadan video izle, anlık notlar al; tüm verilerin Firebase veritabanında her cihazdan erişilebilir kalsın.
                     </p>
                   </div>
@@ -1217,7 +1252,7 @@ export default function App() {
 
             {/* Right: Sign-In Card */}
             <section className="lg:col-span-5">
-              <div className="rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] p-6 sm:p-8 shadow-sm space-y-6">
+              <div className="rounded-xl border border-line-strong dark:border-line bg-surface p-6 sm:p-8 shadow-sm space-y-6">
                 <div className="flex items-center gap-3">
                   <img
                     src="/favicon.svg"
@@ -1226,10 +1261,10 @@ export default function App() {
                     className="h-10 w-10 rounded-xl shrink-0 shadow-xs"
                   />
                   <div>
-                    <h2 className="font-display text-xl font-bold tracking-tight text-[#162342] dark:text-[#FBFDD8]">
+                    <h2 className="font-display text-xl font-bold tracking-tight text-ink">
                       Oturum Açın
                     </h2>
-                    <p className="text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+                    <p className="text-xs text-ink-muted">
                       Verileriniz Google hesabınızla bulutta saklanır
                     </p>
                   </div>
@@ -1246,12 +1281,12 @@ export default function App() {
                   />
                 </div>
 
-                <p className="text-[11px] text-[#5A6B91] dark:text-[#96A9CA] leading-relaxed text-center">
+                <p className="text-[11px] text-ink-muted leading-relaxed text-center">
                   Kendi oynatma listelerinizi ve çalışma çizelgenizi bulutta güvenle saklamak için Google hesabınızla giriş yapın.
                 </p>
 
                 {feedback && (
-                  <p role="status" className="text-xs font-medium text-center text-amber-700 dark:text-amber-300">
+                  <p role="status" className="text-xs font-medium text-center text-warning-ink">
                     {feedback}
                   </p>
                 )}
@@ -1260,7 +1295,7 @@ export default function App() {
           </div>
         </main>
 
-        <footer className="py-4 px-6 border-t border-[#E2E6B8] dark:border-[#243766] text-center text-xs text-[#5A6B91] dark:text-[#96A9CA]">
+        <footer className="py-4 px-6 border-t border-line text-center text-xs text-ink-muted">
           DersRotası · Kişisel Video Ders ve Çalışma Takip Uygulaması
         </footer>
       </div>
@@ -1268,7 +1303,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex bg-[#FBFDD8] dark:bg-[#0D1529] text-[#162342] dark:text-[#FBFDD8]">
+    <div className="min-h-screen flex bg-page text-ink">
       <Sidebar
         courses={activeCourses}
         trashedCount={trashedCourses.length}
@@ -1302,13 +1337,13 @@ export default function App() {
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#131E3A]/95 backdrop-blur-xs border-b border-[#E2E6B8] dark:border-[#243766] shrink-0">
+        <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-surface/95 backdrop-blur-xs border-b border-line shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Menüyü aç"
-              className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#3B4C75] hover:bg-[#F4F6D2] dark:text-[#CBD5EB] dark:hover:bg-[#1A284C] transition-colors shrink-0"
+              className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-body hover:bg-surface-hover transition-colors shrink-0"
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -1323,7 +1358,7 @@ export default function App() {
               aria-expanded={desktopSidebarOpen}
               aria-label={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
               title={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
-              className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] text-[#3B4C75] hover:bg-[#F4F6D2] hover:text-[#162342] dark:text-[#CBD5EB] dark:hover:bg-[#223361] dark:hover:text-[#FBFDD8] transition-colors shrink-0"
+              className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line-strong bg-surface dark:bg-surface-hover text-ink-body hover:bg-surface-hover dark:hover:bg-line hover:text-ink transition-colors shrink-0"
             >
               {desktopSidebarOpen ? (
                 <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
@@ -1332,14 +1367,14 @@ export default function App() {
               )}
             </button>
             <nav aria-label="Konum" className="flex items-center gap-2 text-sm min-w-0">
-              <span className="font-semibold sm:font-medium text-[#162342] sm:text-[#5A6B91] dark:text-[#FBFDD8] sm:dark:text-[#96A9CA] whitespace-nowrap shrink-0">
+              <span className="font-semibold sm:font-medium text-ink sm:text-ink-muted whitespace-nowrap shrink-0">
                 {VIEW_LABELS[activeView]}
               </span>
               {activeCourse && activeView !== 'home' && (
                 <>
                   <span
                     aria-hidden="true"
-                    className="hidden sm:inline text-[#C9D092] dark:text-[#324E90]"
+                    className="hidden sm:inline text-line-strong dark:text-brand-navy"
                   >
                     /
                   </span>
@@ -1354,6 +1389,38 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
+            {pomodoroTimer.phase !== 'idle' && !pomodoroOpen && (
+              <button
+                type="button"
+                onClick={handleOpenPomodoro}
+                data-testid="pomodoro-header-badge"
+                aria-label="Odak sayacını aç"
+                className={`inline-flex min-h-12 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  pomodoroTimer.phaseEnded
+                    ? 'border-warning-line bg-warning-soft text-warning-ink hover:bg-warning-soft/80'
+                    : pomodoroTimer.phase === 'break'
+                      ? 'border-success-line bg-success-soft text-success-ink hover:bg-success-soft/80'
+                      : 'border-line-strong bg-surface-tint text-ink hover:bg-surface-hover'
+                }`}
+              >
+                <Timer className="h-4 w-4 shrink-0 text-primary dark:text-accent" aria-hidden="true" />
+                <span className="font-mono tabular-nums">
+                  {pomodoroTimer.phaseEnded
+                    ? pomodoroTimer.endedReason === 'stale'
+                      ? 'Süre dolmuştu'
+                      : pomodoroTimer.phase === 'focus'
+                        ? 'Odak bitti'
+                        : 'Mola bitti'
+                    : `${formatClock(pomodoroTimer.displayMs)} · ${
+                        pomodoroTimer.running
+                          ? pomodoroTimer.phase === 'focus'
+                            ? 'Odak'
+                            : 'Mola'
+                          : 'Duraklatıldı'
+                      }`}
+                </span>
+              </button>
+            )}
             <PWAInstallButton />
             <UserProfileMenu
               googleUser={googleUser}
@@ -1382,7 +1449,7 @@ export default function App() {
           {!isOnline && (
             <div
               role="status"
-              className="mb-5 flex items-center gap-2.5 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+              className="mb-5 flex items-center gap-2.5 rounded-xl border border-warning-line bg-warning-soft px-4 py-3 text-xs text-warning-ink"
             >
               <CloudOff className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
@@ -1394,7 +1461,7 @@ export default function App() {
           {cloudError && (
             <div
               role="alert"
-              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 px-4 py-3 text-xs text-red-800 dark:text-red-200"
+              className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-xs text-danger-ink"
             >
               <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
@@ -1404,7 +1471,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleReloadFromCloud}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-[#131E3A] px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-danger-line bg-surface px-3 py-1.5 text-xs font-semibold text-danger-ink hover:bg-danger-soft transition-colors whitespace-nowrap"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Tekrar Dene</span>
@@ -1413,7 +1480,7 @@ export default function App() {
                   type="button"
                   onClick={() => setCloudError(null)}
                   aria-label="Uyarıyı kapat"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-red-600 hover:bg-red-100 dark:text-red-300 dark:hover:bg-red-900/40"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-danger-ink hover:bg-danger-soft"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1433,18 +1500,18 @@ export default function App() {
               onLoadSampleCourses={handleLoadSampleCourses}
             />
           ) : !activeCourse ? (
-            <section className="rounded-xl border border-[#DCE0AC] dark:border-[#243766] bg-white dark:bg-[#131E3A] px-6 py-16 text-center max-w-xl mx-auto space-y-4">
-              <h1 className="font-display text-2xl font-bold text-[#162342] dark:text-[#FBFDD8]">
+            <section className="rounded-xl border border-line-strong dark:border-line bg-surface px-6 py-16 text-center max-w-xl mx-auto space-y-4">
+              <h1 className="font-display text-2xl font-bold text-ink">
                 İlk Çalışma Programınızı Oluşturun
               </h1>
-              <p className="text-sm text-[#5A6B91] dark:text-[#96A9CA] leading-relaxed">
+              <p className="text-sm text-ink-muted leading-relaxed">
                 Bir YouTube oynatma listesi bağlantısı yapıştırın; DersRotası sizin için günlük çalışma çizelgesini ve tahmini bitiş tarihini hemen oluştursun.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleOpenAddModal}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#324E90] dark:bg-[#53A2C7] px-5 py-2.5 text-sm font-semibold text-[#FBFDD8] dark:text-[#0D1529] hover:bg-[#273E75] dark:hover:bg-[#66B2D5] transition-colors"
+                  className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Oynatma Listesi Ekle</span>
@@ -1453,7 +1520,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleOpenTrash}
-                    className="inline-flex items-center gap-2 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-4 py-2.5 text-sm font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors"
+                    className="inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2.5 text-sm font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
                   >
                     <span>Çöp Kutusunu Aç ({trashedCourses.length})</span>
                   </button>
@@ -1549,6 +1616,19 @@ export default function App() {
         </Suspense>
       )}
 
+      {pomodoroOpen && (
+        <Suspense fallback={null}>
+          <PomodoroTool
+            open={pomodoroOpen}
+            onClose={handleClosePomodoro}
+            timer={pomodoroTimer}
+            courses={activeCourses}
+            activeCourseId={activeCourse?.id ?? null}
+            onOpenVideoInStudio={handleOpenVideoInStudioFromPomodoro}
+          />
+        </Suspense>
+      )}
+
       <ConfirmActionModal
         open={Boolean(confirmDialogConfig)}
         title={confirmDialogConfig?.title ?? ''}
@@ -1564,7 +1644,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-[#324E90] dark:border-[#53A2C7]/40 bg-[#324E90] dark:bg-[#FBFDD8] px-4 py-2.5 text-xs font-medium text-[#FBFDD8] dark:text-[#162342] shadow-lg whitespace-nowrap max-w-[92vw] truncate"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-primary dark:border-primary/40 bg-primary dark:bg-ink px-4 py-2.5 text-xs font-medium text-on-primary shadow-lg whitespace-nowrap max-w-[92vw] truncate"
         >
           {feedback}
         </div>

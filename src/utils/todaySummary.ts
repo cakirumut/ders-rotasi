@@ -90,7 +90,7 @@ export interface TodayDashboardData {
   allPlannedFinished: boolean;
 }
 
-function getEffectiveRemainingForVideo(course: CoursePlaylist, video: VideoItem): number {
+export function getEffectiveRemainingForVideo(course: CoursePlaylist, video: VideoItem): number {
   if (video.completed) return 0;
   const clampedWatched = Math.min(video.durationSeconds, Math.max(0, video.watchedSeconds || 0));
   const rawLeft = Math.max(0, video.durationSeconds - clampedWatched);

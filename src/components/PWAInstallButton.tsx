@@ -15,7 +15,7 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void install()}
-        className="inline-flex items-center gap-1.5 rounded-lg bg-[#324E90] dark:bg-[#53A2C7] px-3 py-1.5 text-xs font-semibold text-[#FBFDD8] dark:text-[#0D1529] hover:bg-[#273E75] dark:hover:bg-[#66B2D5] shadow-sm transition-colors whitespace-nowrap"
+        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover shadow-sm transition-colors whitespace-nowrap"
         title="Uygulamayı Ana Ekrana Yükle"
       >
         <Download className="h-3.5 w-3.5" aria-hidden="true" />
@@ -30,30 +30,30 @@ export const PWAInstallButton: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 text-xs font-medium text-[#162342] dark:text-[#FBFDD8] hover:bg-[#F4F6D2] dark:hover:bg-[#223361] transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors whitespace-nowrap"
           title="iPhone / iPad Ana Ekrana Ekle"
         >
-          <Smartphone className="h-3.5 w-3.5 text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
+          <Smartphone className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
           <span>Ana Ekrana Ekle</span>
         </button>
 
         {showIOSGuide && (
-          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D1529]/60 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#131E3A] p-6 shadow-2xl border border-[#DCE0AC] dark:border-[#243766] space-y-4">
+          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 dark:bg-page/60 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-sm rounded-2xl bg-surface p-6 shadow-2xl border border-line-strong dark:border-line space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-[#162342] dark:text-[#FBFDD8] flex items-center gap-2">
-                  <Smartphone className="h-5 w-5 text-[#324E90] dark:text-[#53A2C7]" />
+                <h3 className="text-base font-bold text-ink flex items-center gap-2">
+                  <Smartphone className="h-5 w-5 text-primary" />
                   <span>iPhone / iPad&apos;e Yükle</span>
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="rounded-lg p-1 text-[#5A6B91] hover:bg-[#F4F6D2] dark:text-[#96A9CA] dark:hover:bg-[#1A284C]"
+                  className="rounded-lg p-1 text-ink-muted hover:bg-surface-hover"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
-              <ol className="text-xs text-[#3B4C75] dark:text-[#CBD5EB] space-y-2.5 list-decimal list-inside">
+              <ol className="text-xs text-ink-body space-y-2.5 list-decimal list-inside">
                 <li>Safari tarayıcısının alt kısmındaki <strong>Paylaş</strong> (Share) simgesine dokunun.</li>
                 <li>Açılan menüde aşağı kaydırıp <strong>Ana Ekrana Ekle</strong> (Add to Home Screen) seçeneğini seçin.</li>
                 <li>Sağ üst köşeden <strong>Ekle</strong> butonuna basarak tamamlayın.</li>
@@ -61,7 +61,7 @@ export const PWAInstallButton: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full rounded-xl bg-[#324E90] dark:bg-[#53A2C7] py-2.5 text-xs font-semibold text-[#FBFDD8] dark:text-[#0D1529] hover:bg-[#273E75] dark:hover:bg-[#66B2D5] transition-colors"
+                className="w-full rounded-xl bg-primary py-2.5 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
               >
                 Anladım
               </button>
