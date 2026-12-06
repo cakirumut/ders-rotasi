@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { CoursePlaylist } from '../types/study';
 import {
-  calculateRequiredDailyMinutes,
   computeCourseMetrics,
   computeSchedulePaceSummary,
   computeStudyStreak,
@@ -109,17 +108,6 @@ test('computeCourseMetrics and computeStudyStreak calculate accurate progress', 
     computeStudyStreak(new Set(['2026-11-29', '2026-11-30', '2026-12-01']), '2026-12-01'),
     3
   );
-});
-
-test('calculateRequiredDailyMinutes estimates needed pace for target date', () => {
-  const course = makeSampleCourse();
-  // Remaining: 1800 + 2400 + 3600 = 7800s = 130 min over 2 study days (Dec 1, Dec 2) -> 65 min/day
-  const needed = calculateRequiredDailyMinutes(course, '2026-12-02', '2026-12-01');
-  assert.equal(needed, 65);
-
-  // Very distant target clamps cleanly to slider minimum (20 min), never below slider range
-  const relaxed = calculateRequiredDailyMinutes(course, '2027-06-01', '2026-12-01');
-  assert.equal(relaxed, 20);
 });
 
 test('partitionVideosBalanced preserves strict order and minimizes daily load variance', () => {

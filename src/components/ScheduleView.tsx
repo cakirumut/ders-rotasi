@@ -1,21 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
-  GraduationCap,
   ListVideo,
   Play,
   RotateCcw,
-  X,
 } from 'lucide-react';
 import type { CoursePlaylist, ScheduledDay, StudyGoalMode, StudyPlanSettings } from '../types/study';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
-import { evaluateCourseExamPace } from '../utils/examPace';
 import {
   DAILY_MINUTES_STEP,
   DEFAULT_TARGET_DAYS,
@@ -105,10 +100,6 @@ export const ScheduleView = React.memo(function ScheduleView({
     )
   );
   const todayIso = getTodayIso();
-  const examPace = useMemo(
-    () => evaluateCourseExamPace(course, todayIso, schedule),
-    [course, todayIso, schedule]
-  );
 
   const minTargetEndDate =
     course.plan.startDate > todayIso ? course.plan.startDate : todayIso;
@@ -137,14 +128,6 @@ export const ScheduleView = React.memo(function ScheduleView({
       }
     }
     onUpdatePlan(patch);
-  };
-
-  const handleAdjustPlanToExamDate = () => {
-    if (!examPace) return;
-    updatePlanWithSyncedPace({
-      goalMode: 'date',
-      targetEndDate: examPace.examDate,
-    });
   };
 
   const handleSelectGoalMode = (nextMode: StudyGoalMode) => {
@@ -222,47 +205,6 @@ export const ScheduleView = React.memo(function ScheduleView({
               <ListVideo className="h-4 w-4" aria-hidden="true" />
               <span>Video Listesine Git</span>
             </button>
-          </div>
-
-          <div className="pt-5 border-t border-[#E2E6B8] dark:border-[#243766] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <label
-                htmlFor="free-exam-date-input"
-                className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-              >
-                Sınav Tarihi (İsteğe bağlı):
-              </label>
-              <div className="inline-flex items-center gap-1.5">
-                <input
-                  id="free-exam-date-input"
-                  type="date"
-                  value={course.plan.examDate ?? ''}
-                  onChange={(e) =>
-                    onUpdatePlan({ examDate: e.target.value || undefined })
-                  }
-                  className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1 text-xs font-mono tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-                />
-                {course.plan.examDate && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdatePlan({ examDate: undefined })}
-                    aria-label="Sınav tarihini temizle"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#DCE0AC] dark:border-[#2A3F73] text-[#5A6B91] hover:text-red-600 dark:text-[#96A9CA] dark:hover:text-red-400 transition-colors"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {examPace && (
-              <p className="text-xs text-[#3B4C75] dark:text-[#CBD5EB]">
-                <strong className="font-semibold text-[#162342] dark:text-[#FBFDD8]">
-                  {examPace.headline}:
-                </strong>{' '}
-                {examPace.message}
-              </p>
-            )}
           </div>
 
           <div className="pt-5 border-t border-[#E2E6B8] dark:border-[#243766] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -617,54 +559,23 @@ export const ScheduleView = React.memo(function ScheduleView({
             </div>
           </div>
 
-          {/* Start Date & Exam Date */}
-          <div className="xl:col-span-2 space-y-3">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="plan-start-date"
-                className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-              >
-                Başlangıç Tarihi
-              </label>
-              <input
-                id="plan-start-date"
-                type="date"
-                value={course.plan.startDate}
-                onChange={(e) => {
-                  if (e.target.value) updatePlanWithSyncedPace({ startDate: e.target.value });
-                }}
-                className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-mono tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="plan-exam-date"
-                  className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-                >
-                  Sınav Tarihi
-                </label>
-                {course.plan.examDate && (
-                  <button
-                    type="button"
-                    onClick={() => onUpdatePlan({ examDate: undefined })}
-                    className="text-[11px] font-medium text-[#5A6B91] hover:text-red-600 dark:text-[#96A9CA] dark:hover:text-red-400"
-                  >
-                    Temizle
-                  </button>
-                )}
-              </div>
-              <input
-                id="plan-exam-date"
-                type="date"
-                value={course.plan.examDate ?? ''}
-                onChange={(e) =>
-                  onUpdatePlan({ examDate: e.target.value || undefined })
-                }
-                className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-mono tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-              />
-            </div>
+          {/* Start Date */}
+          <div className="xl:col-span-2 space-y-2">
+            <label
+              htmlFor="plan-start-date"
+              className="block text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
+            >
+              Başlangıç Tarihi
+            </label>
+            <input
+              id="plan-start-date"
+              type="date"
+              value={course.plan.startDate}
+              onChange={(e) => {
+                if (e.target.value) updatePlanWithSyncedPace({ startDate: e.target.value });
+              }}
+              className="w-full rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-2.5 py-1.5 text-xs font-mono tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
+            />
           </div>
         </div>
 
@@ -709,49 +620,6 @@ export const ScheduleView = React.memo(function ScheduleView({
             </div>
           </div>
         </div>
-
-        {/* Exam Date Countdown & Tempo Warning */}
-        {examPace && (
-          <div
-            data-testid="schedule-exam-pace-banner"
-            role={examPace.status === 'at_risk' || examPace.status === 'today' || examPace.status === 'past' ? 'alert' : 'status'}
-            className={`rounded-lg border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-              examPace.status === 'past' || examPace.status === 'today'
-                ? 'border-red-200 dark:border-red-900/60 bg-red-50/75 dark:bg-red-950/30 text-red-900 dark:text-red-200'
-                : examPace.status === 'at_risk'
-                  ? 'border-amber-300 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200'
-                  : 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
-            }`}
-          >
-            <div className="flex items-start gap-2.5 min-w-0">
-              {examPace.status === 'on_track' || examPace.status === 'completed' ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              ) : examPace.status === 'at_risk' ? (
-                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-              ) : (
-                <GraduationCap className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" aria-hidden="true" />
-              )}
-              <div className="min-w-0 space-y-0.5">
-                <p className="text-xs font-semibold">
-                  {examPace.headline} · Sınav: {formatTurkishDate(examPace.examDate)}
-                </p>
-                <p className="text-xs opacity-90 leading-relaxed">
-                  {examPace.message}
-                </p>
-              </div>
-            </div>
-
-            {examPace.canAdjustPlanToExam && (
-              <button
-                type="button"
-                onClick={handleAdjustPlanToExamDate}
-                className="inline-flex items-center justify-center rounded-lg bg-[#324E90] hover:bg-[#273E75] text-[#FBFDD8] dark:bg-[#53A2C7] dark:hover:bg-[#66B2D5] dark:text-[#0D1529] px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                Sınav Tarihine Göre Ayarla
-              </button>
-            )}
-          </div>
-        )}
       </section>
 
       {/* Schedule Days Output */}

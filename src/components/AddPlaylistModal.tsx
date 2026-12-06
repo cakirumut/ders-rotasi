@@ -106,7 +106,6 @@ export function AddPlaylistModal({
   const [playbackSpeed, setPlaybackSpeed] = useState(1.25);
   const [studyDays, setStudyDays] = useState<number[]>([1, 2, 3, 4, 5]);
   const [startDate, setStartDate] = useState<string>(getTodayIso());
-  const [examDate, setExamDate] = useState<string>('');
   const [cleanTopicTitles, setCleanTopicTitles] = useState(true);
 
   useEffect(() => {
@@ -142,7 +141,6 @@ export function AddPlaylistModal({
     setPlaybackSpeed(1.25);
     setStudyDays([1, 2, 3, 4, 5]);
     setStartDate(today);
-    setExamDate('');
     setCleanTopicTitles(true);
     onClose();
   }, [onClose]);
@@ -414,7 +412,6 @@ export function AddPlaylistModal({
       goalMode,
       ...(goalMode === 'days' ? { targetDays } : {}),
       ...(goalMode === 'date' ? { targetEndDate } : {}),
-      ...(examDate && /^\d{4}-\d{2}-\d{2}$/.test(examDate) ? { examDate } : {}),
       studyDays,
       playbackSpeed,
       startDate,
@@ -1108,34 +1105,6 @@ export function AddPlaylistModal({
                   </div>
                 </>
               )}
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#E2E6B8] dark:border-[#243766]">
-              <label
-                htmlFor="modal-exam-date"
-                className="text-xs font-semibold text-[#162342] dark:text-[#CBD5EB]"
-              >
-                Sınav Tarihi (İsteğe bağlı)
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="modal-exam-date"
-                  type="date"
-                  min={startDate}
-                  value={examDate}
-                  onChange={(e) => setExamDate(e.target.value)}
-                  className="rounded-lg border border-[#DCE0AC] dark:border-[#2A3F73] bg-white dark:bg-[#1A284C] px-3 py-1.5 font-mono text-xs tabular-nums text-[#162342] dark:text-[#FBFDD8] focus:border-[#324E90] dark:focus:border-[#53A2C7] focus:outline-none"
-                />
-                {examDate && (
-                  <button
-                    type="button"
-                    onClick={() => setExamDate('')}
-                    className="text-xs font-medium text-[#5A6B91] hover:text-red-600 dark:text-[#96A9CA] dark:hover:text-red-400"
-                  >
-                    Temizle
-                  </button>
-                )}
-              </div>
             </div>
           </div>
         </div>

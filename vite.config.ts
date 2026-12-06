@@ -18,7 +18,6 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
-          'sw-notifications.js',
         ],
         manifest: {
           id: '/',
@@ -52,7 +51,6 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          importScripts: ['/sw-notifications.js'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {

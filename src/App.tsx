@@ -19,33 +19,14 @@ import type {
   CoursePlaylist,
   StudyAppState,
   StudyPlanSettings,
-  StudyReminderSettings,
 } from './types/study';
 import { testFirestoreConnection } from './firebase';
 import { createEmptySafeState } from './utils/storage';
-import { createSeedState } from './data/seedData';
 import {
-  computeSchedulePaceSummary,
   generateStudySchedule,
   getTodayIso,
 } from './utils/scheduler';
 import { computeManualCompletionMinutes } from './utils/studyStats';
-import {
-  DEFAULT_REMINDER_SETTINGS,
-  buildReminderNotificationPayload,
-  dispatchPwaNotification,
-  getLocalTimeHHMM,
-  getNotificationPermissionStatus,
-  normalizeReminderSettings,
-  readLastReminderSentDate,
-  readStoredReminderSettings,
-  requestNotificationPermission,
-  shouldTriggerStudyReminder,
-  writeLastReminderSentDate,
-  writeStoredReminderSettings,
-  type NotificationPermissionState,
-} from './utils/studyReminder';
-import { buildTodayDashboardData } from './utils/todaySummary';
 import { applyWatchedSecondsUpdate } from './utils/videoProgress';
 import {
   clearYouTubeAccessToken,
@@ -68,10 +49,12 @@ import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { ToolsFolderDrawer } from './components/ToolsFolderDrawer';
 import { AppSplashScreen, WorkspaceLoadingSkeleton } from './components/AppSplashScreen';
 
-// Code-split secondary views & modals so initial bundle stays minimal and fast
+// Code-split secondary views, drawers & modals so initial bundle stays minimal and fast
+const ToolsFolderDrawer = lazy(() =>
+  import('./components/ToolsFolderDrawer').then((m) => ({ default: m.ToolsFolderDrawer }))
+);
 const ScheduleView = lazy(() =>
   import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
 );
@@ -149,12 +132,6 @@ export default function App() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
-  );
-  const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionState>(
-    () => getNotificationPermissionStatus()
-  );
-  const [localReminderFallback, setLocalReminderFallback] = useState<StudyReminderSettings>(
-    () => readStoredReminderSettings() ?? DEFAULT_REMINDER_SETTINGS
   );
 
   // Firebase Google Auth state
@@ -746,7 +723,8 @@ export default function App() {
     );
   }, []);
 
-  const handleLoadSampleCourses = useCallback(() => {
+  const handleLoadSampleCourses = useCallback(async () => {
+    const { createSeedState } = await import('./data/seedData');
     const seed = createSeedState();
     setState((prev) => {
       const existingIds = new Set(prev.courses.map((c) => c.id));
@@ -953,175 +931,26 @@ export default function App() {
     });
   }, []);
 
-  const effectiveReminderSettings = useMemo(
-    () => normalizeReminderSettings(state.reminder ?? localReminderFallback),
-    [state.reminder, localReminderFallback]
-  );
-
-  useEffect(() => {
-    writeStoredReminderSettings(effectiveReminderSettings);
-  }, [effectiveReminderSettings]);
-
-  const handleAdjustCourseToExamDate = useCallback((courseId: string, examDate: string) => {
-    const today = getTodayIso();
-    let updatedTitle = '';
-    setState((prev) => ({
-      ...prev,
-      courses: prev.courses.map((course) => {
-        if (course.id !== courseId) return course;
-        updatedTitle = course.title;
-        const effectiveStart = course.plan.startDate < today ? today : course.plan.startDate;
-        const nextCourse: CoursePlaylist = {
-          ...course,
-          plan: {
-            ...course.plan,
-            goalMode: 'date',
-            targetEndDate: examDate,
-            examDate,
-            startDate: effectiveStart,
-          },
-        };
-        const nextSchedule = generateStudySchedule(nextCourse);
-        const pace = computeSchedulePaceSummary(nextCourse, nextSchedule);
-        return {
-          ...nextCourse,
-          plan: {
-            ...nextCourse.plan,
-            dailyMinutes: Math.max(15, pace.avgMinutesPerDay || nextCourse.plan.dailyMinutes),
-          },
-        };
-      }),
-    }));
-    setFeedback(
-      updatedTitle
-        ? `"${updatedTitle}" sınav tarihine göre yeniden planlandı.`
-        : 'Program sınav tarihine göre ayarlandı.'
-    );
-  }, []);
-
-  const handleRequestNotificationPermission = useCallback(async () => {
-    const perm = await requestNotificationPermission();
-    setNotificationPermission(perm);
-    if (perm === 'granted') {
-      setState((prev) => ({
-        ...prev,
-        reminder: {
-          ...normalizeReminderSettings(prev.reminder ?? localReminderFallback),
-          enabled: true,
-        },
-      }));
-      setFeedback('Tarayıcı bildirim izni verildi ve günlük hatırlatma açıldı.');
-    } else if (perm === 'denied') {
-      setFeedback('Tarayıcı bildirim izni reddedildi.');
-    }
-  }, [localReminderFallback]);
-
-  const handleUpdateReminderSettings = useCallback(
-    async (next: StudyReminderSettings) => {
-      const normalized = normalizeReminderSettings(next);
-      if (normalized.enabled && getNotificationPermissionStatus() === 'default') {
-        const perm = await requestNotificationPermission();
-        setNotificationPermission(perm);
-        if (perm !== 'granted') {
-          normalized.enabled = false;
-          setFeedback(
-            perm === 'denied'
-              ? 'Bildirim izni verilmediği için hatırlatma açılamadı.'
-              : 'Hatırlatma için tarayıcı izni gereklidir.'
-          );
-        }
-      }
-      setLocalReminderFallback(normalized);
-      writeStoredReminderSettings(normalized);
-      setState((prev) => ({
-        ...prev,
-        reminder: normalized,
-      }));
-    },
-    []
-  );
-
-  const handleSendTestNotification = useCallback(async () => {
-    const perm = getNotificationPermissionStatus();
-    setNotificationPermission(perm);
-    if (perm !== 'granted') {
-      setFeedback('Test bildirimi göndermek için önce bildirim izni vermelisiniz.');
-      return;
-    }
-    const todaySummary = buildTodayDashboardData(
-      stateRef.current.courses.filter((c) => !c.deletedAt),
-      stateRef.current.activeCourseId,
-      getTodayIso()
-    );
-    const payload = buildReminderNotificationPayload(todaySummary);
-    const status = await dispatchPwaNotification(payload.title, payload.body);
-    if (status === 'sent') {
-      setFeedback('Test bildirimi gönderildi.');
-    } else {
-      setFeedback('Bildirim gönderilemedi. Tarayıcı bildirim ayarlarını kontrol edin.');
-    }
-  }, []);
-
-  // Periodic & resume check for PWA daily study reminders
-  useEffect(() => {
-    if (!googleUser || !cloudReady) return;
-    if (!effectiveReminderSettings.enabled) return;
-
-    const checkAndNotify = async () => {
-      const perm = getNotificationPermissionStatus();
-      setNotificationPermission(perm);
-      if (perm !== 'granted') return;
-
-      const todayIso = getTodayIso();
-      const nonTrashed = stateRef.current.courses.filter((c) => !c.deletedAt);
-      const summary = buildTodayDashboardData(
-        nonTrashed,
-        stateRef.current.activeCourseId,
-        todayIso
-      );
-      const remainingActiveVideos = nonTrashed.reduce(
-        (sum, c) => sum + c.videos.filter((v) => !v.completed).length,
-        0
-      );
-
-      const shouldSend = shouldTriggerStudyReminder({
-        settings: effectiveReminderSettings,
-        nowTimeHHMM: getLocalTimeHHMM(),
-        todayIso,
-        lastSentDate: readLastReminderSentDate(),
-        totalTodayVideos: summary.todayStats.totalVideos,
-        remainingTodayVideos: summary.todayStats.remainingVideos,
-        remainingActiveVideos,
-      });
-      if (!shouldSend) return;
-
-      writeLastReminderSentDate(todayIso);
-      const payload = buildReminderNotificationPayload(summary);
-      await dispatchPwaNotification(payload.title, payload.body);
-    };
-
-    void checkAndNotify();
-    const intervalId = window.setInterval(() => {
-      void checkAndNotify();
-    }, 30000);
-    const onVisChange = () => {
-      if (document.visibilityState === 'visible') {
-        void checkAndNotify();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisChange);
-    return () => {
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', onVisChange);
-    };
-  }, [googleUser, cloudReady, effectiveReminderSettings]);
-
   const handleSelectCourse = useCallback((id: string) => {
     const selected = stateRef.current.courses.find((c) => c.id === id);
     const isFree = selected?.plan.goalMode === 'free';
     setState((prev) => ({ ...prev, activeCourseId: id }));
     setActiveVideoId(null);
     setActiveView((prevView) => (prevView === 'home' ? (isFree ? 'videos' : 'schedule') : prevView));
+    setToolsFolderOpen(false);
+  }, []);
+
+  const handleSelectView = useCallback((view: ActiveView) => {
+    setActiveView(view);
+    setToolsFolderOpen(false);
+  }, []);
+
+  const handleToggleTools = useCallback(() => {
+    setToolsFolderOpen((open) => !open);
+  }, []);
+
+  const handleCloseTools = useCallback(() => {
+    setToolsFolderOpen(false);
   }, []);
 
   const handleSelectCourseView = useCallback(
@@ -1326,15 +1155,9 @@ export default function App() {
         desktopOpen={desktopSidebarOpen}
         toolsOpen={toolsFolderOpen}
         onCloseMobile={handleCloseMobile}
-        onSelectView={(view) => {
-          setActiveView(view);
-          setToolsFolderOpen(false);
-        }}
-        onToggleTools={() => setToolsFolderOpen((open) => !open)}
-        onSelectCourse={(courseId) => {
-          handleSelectCourse(courseId);
-          setToolsFolderOpen(false);
-        }}
+        onSelectView={handleSelectView}
+        onToggleTools={handleToggleTools}
+        onSelectCourse={handleSelectCourse}
         onRenameCourse={handleRenameCourse}
         onDeleteCourse={handleRequestDeleteCourse}
         onOpenTrash={handleOpenTrash}
@@ -1342,11 +1165,15 @@ export default function App() {
         onToggleTheme={handleToggleTheme}
       />
 
-      <ToolsFolderDrawer
-        open={toolsFolderOpen}
-        sidebarOpen={desktopSidebarOpen}
-        onClose={() => setToolsFolderOpen(false)}
-      />
+      {toolsFolderOpen && (
+        <Suspense fallback={null}>
+          <ToolsFolderDrawer
+            open
+            sidebarOpen={desktopSidebarOpen}
+            onClose={handleCloseTools}
+          />
+        </Suspense>
+      )}
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
@@ -1473,14 +1300,8 @@ export default function App() {
               courses={activeCourses}
               activeCourseId={activeCourse?.id ?? null}
               dailyLog={state.dailyLog}
-              reminderSettings={effectiveReminderSettings}
-              notificationPermission={notificationPermission}
               onSelectCourseView={handleSelectCourseView}
               onToggleCompleteInCourse={handleToggleCompleteInCourse}
-              onAdjustCourseToExamDate={handleAdjustCourseToExamDate}
-              onUpdateReminderSettings={handleUpdateReminderSettings}
-              onRequestNotificationPermission={handleRequestNotificationPermission}
-              onSendTestNotification={handleSendTestNotification}
               onLoadSampleCourses={handleLoadSampleCourses}
             />
           ) : !activeCourse ? (

@@ -1,43 +1,32 @@
 import React, { useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   CalendarClock,
   CalendarDays,
   Check,
   CheckCircle2,
   ChevronRight,
   FolderOpen,
-  GraduationCap,
   MonitorPlay,
   Play,
   Sparkles,
 } from 'lucide-react';
-import type { CoursePlaylist, StudyReminderSettings } from '../types/study';
+import type { CoursePlaylist } from '../types/study';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
-import { collectExamPaceAlerts } from '../utils/examPace';
 import { formatTurkishDate, formatTurkishShortDate, getTodayIso } from '../utils/scheduler';
-import type { NotificationPermissionState } from '../utils/studyReminder';
 import type { DailyLogMap } from '../utils/studyStats';
 import { buildTodayDashboardData } from '../utils/todaySummary';
-import { StudyReminderCard } from './StudyReminderCard';
 import { StudySummaryChart } from './StudySummaryChart';
 
 interface HomeDashboardViewProps {
   courses: CoursePlaylist[];
   activeCourseId: string | null;
   dailyLog: DailyLogMap;
-  reminderSettings: StudyReminderSettings;
-  notificationPermission: NotificationPermissionState;
   onSelectCourseView: (
     courseId: string,
     view: 'schedule' | 'videos' | 'studio',
     videoId?: string
   ) => void;
   onToggleCompleteInCourse: (courseId: string, videoId: string) => void;
-  onAdjustCourseToExamDate: (courseId: string, examDate: string) => void;
-  onUpdateReminderSettings: (next: StudyReminderSettings) => Promise<void> | void;
-  onRequestNotificationPermission: () => Promise<void>;
-  onSendTestNotification: () => Promise<void>;
   onLoadSampleCourses?: () => void;
 }
 
@@ -45,14 +34,8 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   courses,
   activeCourseId,
   dailyLog,
-  reminderSettings,
-  notificationPermission,
   onSelectCourseView,
   onToggleCompleteInCourse,
-  onAdjustCourseToExamDate,
-  onUpdateReminderSettings,
-  onRequestNotificationPermission,
-  onSendTestNotification,
   onLoadSampleCourses,
 }: HomeDashboardViewProps) {
   const [overdueOpen, setOverdueOpen] = useState(false);
@@ -61,11 +44,6 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   const data = useMemo(
     () => buildTodayDashboardData(courses, activeCourseId, todayIso),
     [courses, activeCourseId, todayIso]
-  );
-
-  const examAlerts = useMemo(
-    () => collectExamPaceAlerts(courses, todayIso),
-    [courses, todayIso]
   );
 
   const firstPlannableCourse = useMemo(
@@ -548,105 +526,8 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
         </section>
       )}
 
-      {/* Section 4: Exam Date Countdowns & Pace Alerts */}
-      {examAlerts.length > 0 && (
-        <section className="space-y-3" aria-labelledby="exam-alerts-heading" data-testid="home-exam-alerts">
-          <div className="flex items-center gap-2">
-            <GraduationCap
-              className="h-4 w-4 text-[#324E90] dark:text-[#53A2C7]"
-              aria-hidden="true"
-            />
-            <h2
-              id="exam-alerts-heading"
-              className="font-display text-base font-bold text-[#162342] dark:text-[#FBFDD8]"
-            >
-              Sınav Takibi ve Tempo Uyarıları
-            </h2>
-          </div>
-
-          <div className="rounded-xl border border-[#E2E6B8] dark:border-[#243766] bg-white dark:bg-[#131E3A] divide-y divide-[#E2E6B8] dark:divide-[#243766] overflow-hidden">
-            {examAlerts.map(({ course, evaluation }) => {
-              const isDanger = evaluation.status === 'past' || evaluation.status === 'today';
-              const isWarn = evaluation.status === 'at_risk';
-              return (
-                <div
-                  key={`exam:${course.id}`}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectCourseView(course.id, 'schedule')}
-                    className="flex items-start gap-2.5 min-w-0 flex-1 text-left group"
-                  >
-                    {isWarn ? (
-                      <AlertTriangle
-                        className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400"
-                        aria-hidden="true"
-                      />
-                    ) : isDanger ? (
-                      <GraduationCap
-                        className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <CheckCircle2
-                        className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-semibold text-[#162342] dark:text-[#FBFDD8] group-hover:text-[#324E90] dark:group-hover:text-[#53A2C7] transition-colors">
-                        <span className="truncate">{course.title}</span>
-                        <span className="font-mono text-xs tabular-nums text-[#5A6B91] dark:text-[#96A9CA] font-medium">
-                          · {formatTurkishShortDate(evaluation.examDate)}
-                        </span>
-                      </div>
-                      <p
-                        className={`text-xs leading-relaxed ${
-                          isDanger
-                            ? 'text-red-700 dark:text-red-300'
-                            : isWarn
-                              ? 'text-amber-700 dark:text-amber-300'
-                              : 'text-[#5A6B91] dark:text-[#96A9CA]'
-                        }`}
-                      >
-                        <strong className="font-semibold">{evaluation.headline}:</strong>{' '}
-                        {evaluation.message}
-                      </p>
-                    </div>
-                  </button>
-
-                  {evaluation.canAdjustPlanToExam && (
-                    <button
-                      type="button"
-                      onClick={() => onAdjustCourseToExamDate(course.id, evaluation.examDate)}
-                      className="inline-flex items-center justify-center rounded-lg border border-[#324E90] dark:border-[#53A2C7] bg-[#F9FAD8] dark:bg-[#1A284C] hover:bg-[#324E90] hover:text-[#FBFDD8] dark:hover:bg-[#53A2C7] dark:hover:text-[#0D1529] px-3 py-1.5 text-xs font-semibold text-[#324E90] dark:text-[#CFD661] transition-colors whitespace-nowrap shrink-0"
-                    >
-                      Sınava Göre Ayarla
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Section 5: Weekly/Monthly Study Summary & PWA Study Reminder */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        <div className="xl:col-span-8">
-          <StudySummaryChart dailyLog={dailyLog} />
-        </div>
-        <div className="xl:col-span-4">
-          <StudyReminderCard
-            settings={reminderSettings}
-            permissionStatus={notificationPermission}
-            onUpdateSettings={onUpdateReminderSettings}
-            onRequestPermission={onRequestNotificationPermission}
-            onSendTestNotification={onSendTestNotification}
-          />
-        </div>
-      </div>
+      {/* Section 4: Weekly/Monthly Study Summary */}
+      <StudySummaryChart dailyLog={dailyLog} />
     </div>
   );
 });

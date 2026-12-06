@@ -655,32 +655,3 @@ test('lastWatchedVideoId marks course dirty, round-trips cleanly, and clears to 
   const clearedUpdate = buildCourseDocData('uid-1', seed.courses[0], '__TS__', false);
   assert.equal(clearedUpdate.data.lastWatchedVideoId, null);
 });
-
-test('examDate and reminder settings mark dirty accurately and round-trip through Firestore helpers', () => {
-  const seed = createSeedState('2026-12-02');
-  const nextState: StudyAppState = {
-    ...seed,
-    reminder: { enabled: true, time: '19:30' },
-    courses: seed.courses.map((c, idx) =>
-      idx === 0 ? { ...c, plan: { ...c.plan, examDate: '2026-12-25' } } : c
-    ),
-  };
-
-  const diff = computeDirtyChanges(computeSyncFingerprint(seed), nextState);
-  assert.equal(diff.profileDirty, true);
-  assert.deepEqual(diff.dirtyCourseIds, ['course-tyt-mat']);
-
-  const profileDoc = buildUserProfileDocData('uid-1', nextState, '2026-12-02T12:00:00.000Z', true);
-  const courseDocs = nextState.courses.map((c) => {
-    const built = buildCourseDocData('uid-1', c, '2026-12-02T12:00:00.000Z', true);
-    return { id: built.courseId, data: built.data };
-  });
-
-  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
-  assert.equal(parsed.status, 'ok');
-  if (parsed.status === 'ok') {
-    assert.deepEqual(parsed.state.reminder, { enabled: true, time: '19:30' });
-    assert.equal(parsed.state.courses[0].plan.examDate, '2026-12-25');
-    assert.equal(areStatesContentEqual(nextState, parsed.state), true);
-  }
-});

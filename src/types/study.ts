@@ -21,20 +21,12 @@ export interface StudyPlanSettings {
   targetDays?: number;
   /** Target completion date YYYY-MM-DD when goalMode === 'date' */
   targetEndDate?: string;
-  /** Optional exam date YYYY-MM-DD used for deadline countdown & pace warnings */
-  examDate?: string;
   /** 0 = Pazar, 1 = Pazartesi, ... 6 = Cumartesi */
   studyDays: number[];
   playbackSpeed: number;
   startDate: string; // YYYY-MM-DD
   /** Extra note-taking/review minutes added per video */
   bufferMinutesPerVideo: number;
-}
-
-export interface StudyReminderSettings {
-  enabled: boolean;
-  /** Daily reminder time in 24h HH:MM format */
-  time: string;
 }
 
 export interface SchedulePaceSummary {
@@ -110,7 +102,6 @@ export interface StudyAppState {
   categories: string[];
   dailyLog: Record<string, { minutes: number; completedVideos: number }>;
   theme: 'light' | 'dark';
-  reminder?: StudyReminderSettings;
   updatedAt?: string;
 }
 
