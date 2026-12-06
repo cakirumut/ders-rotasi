@@ -52,17 +52,17 @@ function normalizeDailyLog(
 ): Record<string, { minutes: number; completedVideos: number }> {
   const entries = Object.entries(raw)
     .filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === 'object')
-    .sort(([a], [b]) => b.localeCompare(a))
-    .slice(0, 400);
+    .sort(([a], [b]) => b.localeCompare(a));
 
   const out: Record<string, { minutes: number; completedVideos: number }> = {};
   for (const [k, v] of entries) {
-    out[k] = {
-      minutes: Number.isFinite(v.minutes) ? Math.max(0, Math.round(v.minutes)) : 0,
-      completedVideos: Number.isFinite(v.completedVideos)
-        ? Math.max(0, Math.round(v.completedVideos))
-        : 0,
-    };
+    const minutes = Number.isFinite(v.minutes) ? Math.max(0, Math.round(v.minutes)) : 0;
+    const completedVideos = Number.isFinite(v.completedVideos)
+      ? Math.max(0, Math.round(v.completedVideos))
+      : 0;
+    if (minutes === 0 && completedVideos === 0) continue;
+    out[k] = { minutes, completedVideos };
+    if (Object.keys(out).length >= 400) break;
   }
   return out;
 }
@@ -256,7 +256,7 @@ export function buildCourseDocData(
 
   if (byteSize > MAX_COURSE_DOC_BYTES) {
     throw new Error(
-      `"${mutableFields.title}" dersi Firestore 1 MB belge sınırına yaklaştı (${Math.round(byteSize / 1024)} KB). Notları kısaltarak tekrar deneyin.`
+      `"${mutableFields.title}" dersi Firestore 1 MB belge sınırına yaklaştı (${Math.round(byteSize / 1024)} KB). Video sayısını azaltarak tekrar deneyin.`
     );
   }
 

@@ -1128,7 +1128,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                               Bu video ≈ {selectedVideoSummary.pomodoroCount} pomodoro:{' '}
                               {selectedVideoSummary.speed}x ile {selectedVideoSummary.watchMins} dk
                               {selectedVideoSummary.bufferMins > 0
-                                ? ` + ${selectedVideoSummary.bufferMins} dk not`
+                                ? ` + ${selectedVideoSummary.bufferMins} dk ek süre`
                                 : ''}
                             </p>
                             <p className="font-mono text-xs text-ink-muted tabular-nums">

@@ -100,7 +100,7 @@ export function formatFirestoreErrorTurkish(error: unknown, fallbackAction = 'Bu
     return 'Bulut veritabanına erişmek için Google hesabınızla giriş yapmanız gerekiyor.';
   }
   if (code === 'invalid-argument' || lower.includes('exceeds the maximum allowed size') || lower.includes('1 mb')) {
-    return 'Ders verisi Firestore belge sınırını (1 MB) veya alan kısıtlarını aşıyor. Uzun notları kısaltıp tekrar deneyin.';
+    return 'Ders verisi Firestore belge sınırını (1 MB) veya alan kısıtlarını aşıyor. Video sayısını azaltıp tekrar deneyin.';
   }
   if (rawMessage && !rawMessage.startsWith('{') && rawMessage.length <= 220) {
     return rawMessage;

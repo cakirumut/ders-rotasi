@@ -4,10 +4,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock,
-  Copy,
   ExternalLink,
-  FileText,
   Maximize2,
   Minimize2,
   Search,
@@ -20,6 +17,7 @@ import {
   isValidYouTubeVideoId,
 } from '../utils/playlistParser';
 import { getEffectiveVideoSeconds } from '../utils/scheduler';
+import { computeManualCompletionMinutes } from '../utils/studyStats';
 import {
   YouTubeSyncPlayer,
   type PlayerSyncStatus,
@@ -37,7 +35,6 @@ interface StudioViewProps {
     watchedSeconds: number,
     actualDurationSeconds?: number
   ) => void;
-  onUpdateNotes: (videoId: string, notes: string) => void;
   onLogStudyMinutes: (minutes: number) => void;
   onUpdatePlaybackSpeed?: (speed: number) => void;
 }
@@ -55,51 +52,6 @@ const SYNC_STATUS_LABELS: Record<PlayerSyncStatus, string> = {
   error: 'Manuel ilerleme modu',
 };
 
-interface NoteTimestamp {
-  label: string;
-  seconds: number;
-  snippet: string;
-}
-
-function extractTimestampsFromNotes(notes: string, maxDuration: number): NoteTimestamp[] {
-  if (!notes.trim()) return [];
-  const results: NoteTimestamp[] = [];
-  const seenSeconds = new Set<number>();
-  const lines = notes.split('\n');
-
-  for (const line of lines) {
-    const regex = /\[(\d{1,2}):(\d{2})(?::(\d{2}))?\]/g;
-    let match: RegExpExecArray | null;
-    while ((match = regex.exec(line)) !== null) {
-      let seconds = 0;
-      if (match[3] !== undefined) {
-        seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
-      } else {
-        seconds = Number(match[1]) * 60 + Number(match[2]);
-      }
-      if (!Number.isFinite(seconds) || seconds < 0 || seconds > maxDuration) continue;
-      if (seenSeconds.has(seconds)) continue;
-      seenSeconds.add(seconds);
-
-      const snippet = line
-        .slice(match.index + match[0].length)
-        .replace(/^[\s\-–:]+/, '')
-        .trim()
-        .slice(0, 42);
-
-      results.push({
-        label: match[0].slice(1, -1),
-        seconds,
-        snippet,
-      });
-
-      if (results.length >= 20) return results;
-    }
-  }
-
-  return results;
-}
-
 export const StudioView = React.memo(function StudioView({
   course,
   activeVideoId,
@@ -107,7 +59,6 @@ export const StudioView = React.memo(function StudioView({
   onToggleComplete,
   onToggleBookmark,
   onUpdateWatchedSeconds,
-  onUpdateNotes,
   onLogStudyMinutes,
   onUpdatePlaybackSpeed,
 }: StudioViewProps) {
@@ -137,10 +88,12 @@ export const StudioView = React.memo(function StudioView({
   const playerRef = useRef<YouTubeSyncPlayerHandle | null>(null);
   const lastPersistMsRef = useRef<number>(0);
   const isScrubbingRef = useRef<boolean>(false);
-  const copyTimerRef = useRef<number | null>(null);
   const lastPlaybackTickSecRef = useRef<number | null>(null);
   const pendingPlaybackSecRef = useRef<number>(0);
   const loggedMinutesForVideoRef = useRef<number>(0);
+  const initialWatchedAtMountRef = useRef<number>(
+    video ? (video.completed ? video.durationSeconds : video.watchedSeconds || 0) : 0
+  );
 
   const [liveSeconds, setLiveSeconds] = useState<number>(() =>
     video ? (video.completed ? video.durationSeconds : video.watchedSeconds) : 0
@@ -150,26 +103,18 @@ export const StudioView = React.memo(function StudioView({
   const [theaterMode, setTheaterMode] = useState(false);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('all');
   const [queueSearch, setQueueSearch] = useState('');
-  const [notesCopied, setNotesCopied] = useState(false);
 
   const prevCompletedRef = useRef<boolean>(Boolean(video?.completed));
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   // Sync local liveSeconds when user switches active course or video
   useEffect(() => {
     if (!video) return;
     prevCompletedRef.current = video.completed;
-    setLiveSeconds(video.completed ? video.durationSeconds : video.watchedSeconds);
+    const baselineWatched = video.completed ? video.durationSeconds : video.watchedSeconds || 0;
+    initialWatchedAtMountRef.current = baselineWatched;
+    setLiveSeconds(baselineWatched);
     setLiveDuration(video.durationSeconds);
     setSyncStatus('ready');
-    setNotesCopied(false);
     lastPersistMsRef.current = 0;
     lastPlaybackTickSecRef.current = null;
     pendingPlaybackSecRef.current = 0;
@@ -212,11 +157,12 @@ export const StudioView = React.memo(function StudioView({
       const roundedCur = Math.max(0, Math.min(resolvedDuration, Math.round(currentSec)));
       setLiveSeconds(roundedCur);
 
-      // Accumulate real forward watch time during playback (ignore large seeks)
-      if (status === 'playing') {
+      // Accumulate real wall-clock watch time during playback (adjusted for playbackSpeed, ignoring large seeks)
+      if (status === 'playing' && !video.completed) {
         const prevTick = lastPlaybackTickSecRef.current;
         if (prevTick !== null && roundedCur > prevTick && roundedCur - prevTick <= 15) {
-          pendingPlaybackSecRef.current += roundedCur - prevTick;
+          const speed = Math.max(0.5, Math.min(3, course.plan.playbackSpeed || 1));
+          pendingPlaybackSecRef.current += (roundedCur - prevTick) / speed;
           if (pendingPlaybackSecRef.current >= 60) {
             const minsToLog = Math.floor(pendingPlaybackSecRef.current / 60);
             pendingPlaybackSecRef.current %= 60;
@@ -254,7 +200,7 @@ export const StudioView = React.memo(function StudioView({
         );
       }
     },
-    [video, onUpdateWatchedSeconds, onLogStudyMinutes]
+    [video, course.plan.playbackSpeed, onUpdateWatchedSeconds, onLogStudyMinutes]
   );
 
   const handleVideoEnded = useCallback(
@@ -262,25 +208,37 @@ export const StudioView = React.memo(function StudioView({
       if (!video) return;
       if (ytVideoId && video.youtubeId && ytVideoId !== video.youtubeId) return;
       const finalDur = durationSec > 10 ? Math.round(durationSec) : video.durationSeconds;
+      const wasAlreadyCompleted = video.completed;
       setLiveSeconds(finalDur);
       setLiveDuration(finalDur);
       onUpdateWatchedSeconds(video.id, finalDur, finalDur);
-      const totalRoundedMin = Math.max(1, Math.round(finalDur / 60));
-      const remainingMinToLog = Math.max(0, totalRoundedMin - loggedMinutesForVideoRef.current);
-      if (remainingMinToLog > 0) {
-        loggedMinutesForVideoRef.current += remainingMinToLog;
-        onLogStudyMinutes(remainingMinToLog);
+      if (!wasAlreadyCompleted) {
+        const speed = Math.max(0.5, Math.min(3, course.plan.playbackSpeed || 1));
+        const unloggedVideoSecondsAtMount = Math.max(0, finalDur - initialWatchedAtMountRef.current);
+        const targetEffectiveMins =
+          unloggedVideoSecondsAtMount > 0
+            ? Math.max(
+                1,
+                Math.round(
+                  getEffectiveVideoSeconds(unloggedVideoSecondsAtMount, {
+                    playbackSpeed: speed,
+                    bufferMinutesPerVideo: 0,
+                  }) / 60
+                )
+              )
+            : 0;
+        const remainingMinToLog = Math.max(0, targetEffectiveMins - loggedMinutesForVideoRef.current);
+        if (remainingMinToLog > 0) {
+          loggedMinutesForVideoRef.current += remainingMinToLog;
+          onLogStudyMinutes(remainingMinToLog);
+        }
       }
       pendingPlaybackSecRef.current = 0;
     },
-    [video, onUpdateWatchedSeconds, onLogStudyMinutes]
+    [video, course.plan.playbackSpeed, onUpdateWatchedSeconds, onLogStudyMinutes]
   );
 
   const displayDuration = Math.max(1, liveDuration || (video?.durationSeconds ?? 1));
-  const noteTimestamps = useMemo(
-    () => (video ? extractTimestampsFromNotes(video.notes, displayDuration) : []),
-    [video?.notes, displayDuration]
-  );
 
   const completedTotalCount = useMemo(
     () => course.videos.filter((v) => v.completed).length,
@@ -332,9 +290,19 @@ export const StudioView = React.memo(function StudioView({
   };
 
   const handleStepWatched = (deltaSeconds: number) => {
-    commitSeek(watchedSec + deltaSeconds);
-    if (deltaSeconds >= 60) {
-      onLogStudyMinutes(Math.max(1, Math.round(deltaSeconds / 60)));
+    const nextTarget = Math.max(0, Math.min(displayDuration, watchedSec + deltaSeconds));
+    const actualDelta = nextTarget - watchedSec;
+    commitSeek(nextTarget);
+    if (actualDelta >= 60 && !video.completed) {
+      const mins = computeManualCompletionMinutes(
+        actualDelta,
+        0,
+        course.plan.playbackSpeed
+      );
+      if (mins > 0) {
+        loggedMinutesForVideoRef.current += mins;
+        onLogStudyMinutes(mins);
+      }
     }
   };
 
@@ -347,38 +315,13 @@ export const StudioView = React.memo(function StudioView({
     }
   };
 
-  const handleInsertTimestamp = () => {
-    const stamp = `[${formatDurationClock(watchedSec)}] `;
-    const separator = video.notes.trim().length > 0 && !video.notes.endsWith('\n') ? '\n' : '';
-    const nextNotes = `${video.notes}${separator}${stamp}`.slice(0, 4000);
-    onUpdateNotes(video.id, nextNotes);
-  };
-
-  const handleCopyNotes = async () => {
-    if (!video.notes.trim() || !navigator.clipboard) return;
-    try {
-      await navigator.clipboard.writeText(video.notes);
-      setNotesCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setNotesCopied(false);
-        copyTimerRef.current = null;
-      }, 2000);
-    } catch {
-      // ignore clipboard errors in restricted frames
-    }
-  };
-
   const initialResumeSeconds =
     !video.completed && video.watchedSeconds >= 1 && video.watchedSeconds < video.durationSeconds - 3
       ? video.watchedSeconds
       : 0;
 
   const playerColClass = theaterMode ? 'lg:col-span-12' : 'lg:col-span-7';
-  const notesColClass = theaterMode ? 'lg:col-span-6' : 'lg:col-span-5';
-  const queueColClass = theaterMode ? 'lg:col-span-6' : 'lg:col-span-12';
+  const queueColClass = theaterMode ? 'lg:col-span-12' : 'lg:col-span-5';
 
   return (
     <div className="space-y-6">
@@ -692,84 +635,6 @@ export const StudioView = React.memo(function StudioView({
           </div>
         </section>
 
-        {/* Enhanced Study Notes Panel */}
-        <section
-          className={`${notesColClass} rounded-xl border border-line bg-surface p-5 space-y-3.5`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label
-              htmlFor="video-study-notes"
-              className="font-display text-base font-semibold text-ink"
-            >
-              Ders Notları
-            </label>
-            <div className="flex items-center gap-1.5">
-              {video.notes.trim().length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => void handleCopyNotes()}
-                  className="inline-flex items-center gap-1 rounded-md border border-line-strong px-2.5 py-1 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
-                >
-                  <Copy className="h-3 w-3" aria-hidden="true" />
-                  <span>{notesCopied ? 'Kopyalandı' : 'Kopyala'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleInsertTimestamp}
-                className="inline-flex items-center gap-1 rounded-md border border-line-strong px-2.5 py-1 font-mono text-xs tabular-nums text-ink-body hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
-              >
-                <Clock className="h-3 w-3" aria-hidden="true" />
-                <span>Zaman ekle ({formatDurationClock(watchedSec)})</span>
-              </button>
-            </div>
-          </div>
-
-          <textarea
-            id="video-study-notes"
-            rows={10}
-            maxLength={4000}
-            value={video.notes}
-            onChange={(e) => onUpdateNotes(video.id, e.target.value)}
-            placeholder="Önemli formülleri, kavramları veya tekrar edeceğiniz dakikaları ([04:15] gibi) buraya not alın..."
-            className="w-full rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover px-3.5 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-primary focus:bg-surface dark:focus:bg-surface-hover focus:outline-none resize-y"
-          />
-
-          {/* Clickable Timestamp Jump Shortcuts extracted from notes */}
-          {noteTimestamps.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              <p className="text-[11px] font-medium text-ink-muted">
-                Notlardaki dakikalara hızlı atla:
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {noteTimestamps.map((ts) => (
-                  <button
-                    key={ts.seconds}
-                    type="button"
-                    onClick={() => commitSeek(ts.seconds)}
-                    title={ts.snippet || `${ts.label} saniyesine git`}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-line-strong bg-surface-tint px-2 py-1 text-[11px] text-ink hover:border-primary transition-colors max-w-full"
-                  >
-                    <span className="font-mono font-semibold tabular-nums text-primary">
-                      {ts.label}
-                    </span>
-                    {ts.snippet && (
-                      <span className="truncate text-ink-body max-w-[160px]">
-                        {ts.snippet}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-            <span>Notlarınız buluta otomatik kaydedilir.</span>
-            <span className="font-mono tabular-nums">{video.notes.length} / 4000</span>
-          </div>
-        </section>
-
         {/* Enhanced Filterable Course Queue */}
         <section
           aria-label="Ders akışı"
@@ -849,10 +714,13 @@ export const StudioView = React.memo(function StudioView({
               Seçili filtreyle eşleşen ders videosu bulunamadı.
             </p>
           ) : (
-            <ul className="divide-y divide-line max-h-72 overflow-y-auto">
+            <ul
+              className={`divide-y divide-line overflow-y-auto ${
+                theaterMode ? 'max-h-72' : 'max-h-[460px]'
+              }`}
+            >
               {filteredQueueVideos.map(({ item, idx }) => {
                 const isCurrent = item.id === video.id;
-                const hasNotes = item.notes.trim().length > 0;
                 const partialPct =
                   !item.completed && item.watchedSeconds > 5
                     ? Math.min(99, Math.round((item.watchedSeconds / item.durationSeconds) * 100))
@@ -892,12 +760,6 @@ export const StudioView = React.memo(function StudioView({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {hasNotes && (
-                          <FileText
-                            className="h-3.5 w-3.5 text-primary"
-                            aria-label="Not içeriyor"
-                          />
-                        )}
                         {item.bookmarked && (
                           <Bookmark
                             className="h-3.5 w-3.5 text-warning-ink"

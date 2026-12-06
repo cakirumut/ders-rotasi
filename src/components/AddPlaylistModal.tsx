@@ -975,7 +975,7 @@ export function AddPlaylistModal({
                     Takvim ve Bitiş Tarihi Olmadan Takip
                   </p>
                   <p className="text-xs text-ink-body leading-relaxed">
-                    Bu liste günlük çalışma çizelgesine bağlanmaz; gecikme uyarısı veya tahmini bitiş tarihi oluşturulmaz. Yalnızca video ilerlemenizi, kalan sürenizi ve notlarınızı takip edersiniz. İsterseniz daha sonra programa dönüştürebilirsiniz.
+                    Bu liste günlük çalışma çizelgesine bağlanmaz; gecikme uyarısı veya tahmini bitiş tarihi oluşturulmaz. Yalnızca video ilerlemenizi ve kalan sürenizi takip edersiniz. İsterseniz daha sonra programa dönüştürebilirsiniz.
                   </p>
                 </div>
               )}

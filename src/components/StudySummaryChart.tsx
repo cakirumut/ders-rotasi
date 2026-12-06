@@ -1,15 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, Flame } from 'lucide-react';
+import { BarChart3, Flame, RefreshCw } from 'lucide-react';
 import { formatDurationTurkish } from '../utils/playlistParser';
 import { getTodayIso } from '../utils/scheduler';
 import { buildStudySummary, type DailyLogMap } from '../utils/studyStats';
 
 interface StudySummaryChartProps {
   dailyLog: DailyLogMap;
+  onRebuildSummary?: () => void;
+  rebuildingSummary?: boolean;
 }
 
 export const StudySummaryChart = React.memo(function StudySummaryChart({
   dailyLog,
+  onRebuildSummary,
+  rebuildingSummary = false,
 }: StudySummaryChartProps) {
   const [rangeDays, setRangeDays] = useState<7 | 30>(7);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -58,12 +62,29 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {summary.streakDays > 0 && (
             <div className="inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-primary dark:text-accent">
               <Flame className="h-3.5 w-3.5 text-warning-ink dark:text-accent" aria-hidden="true" />
               <span>{summary.streakDays} gün seri</span>
             </div>
+          )}
+
+          {onRebuildSummary && (
+            <button
+              type="button"
+              onClick={onRebuildSummary}
+              disabled={rebuildingSummary}
+              aria-label="Çalışma özetini Firebase verilerinden yeniden oluştur"
+              title="Çalışma özetini Firebase ders verilerinden yeniden hesapla ve güncelle"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${rebuildingSummary ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>{rebuildingSummary ? 'Yenileniyor...' : 'Yeniden Oluştur'}</span>
+            </button>
           )}
 
           <div
@@ -219,9 +240,9 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                       title={`${day.tooltipDate}: ${day.minutes} dk · ${day.completedVideos} video`}
                       className="group relative flex-1 h-full flex items-end justify-center focus:outline-none"
                     >
-                      {day.minutes > 0 ? (
+                      {day.minutes > 0 || day.completedVideos > 0 ? (
                         <span
-                          style={{ height: `${pct}%` }}
+                          style={{ height: `${day.minutes > 0 ? pct : 14}%` }}
                           className={`w-full rounded-t-sm transition-colors ${
                             day.isToday
                               ? 'bg-primary dark:bg-accent'

@@ -35,8 +35,14 @@ import {
   getTodayIso,
 } from './utils/scheduler';
 import { moveCourseInList, normalizeCourseCategory } from './utils/courseOrganization';
-import { computeManualCompletionMinutes } from './utils/studyStats';
-import { applyWatchedSecondsUpdate } from './utils/videoProgress';
+import {
+  rebuildDailyLogFromCourses,
+  reconcileDailyLogWithCourses,
+} from './utils/studyStats';
+import {
+  applyToggleVideoComplete,
+  applyWatchedSecondsUpdate,
+} from './utils/videoProgress';
 import {
   clearYouTubeAccessToken,
   initGoogleAuth,
@@ -150,6 +156,7 @@ export default function App() {
   const [agsCounterOpen, setAgsCounterOpen] = useState(false);
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [rebuildingSummary, setRebuildingSummary] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -261,11 +268,19 @@ export default function App() {
           return;
         }
 
+        const reconciled = reconcileDailyLogWithCourses(
+          snapshot.state.dailyLog,
+          snapshot.state.courses
+        );
+        const nextLoadedState = reconciled.changed
+          ? { ...snapshot.state, dailyLog: reconciled.dailyLog }
+          : snapshot.state;
+
         syncCoordinatorRef.current?.setBaseline(snapshot.state, {
           hasProfileDoc: snapshot.hasProfileDoc,
           knownCourseIds: new Set(snapshot.knownCourseIds),
         });
-        setState(snapshot.state);
+        setState(nextLoadedState);
         setActiveVideoId(null);
         setCloudLastSyncedAt(snapshot.updatedAtIso ?? new Date().toISOString());
         setCloudReady(true);
@@ -517,6 +532,69 @@ export default function App() {
     void loadFromFirebase(googleUser.uid, true);
   }, [googleUser, clearPendingDebounce, loadFromFirebase]);
 
+  const handleRebuildStudySummaryFromFirebase = useCallback(async () => {
+    if (rebuildingSummary) return;
+    setRebuildingSummary(true);
+    try {
+      const uid = googleUserRef.current?.uid;
+      if (!uid) {
+        setState((prev) => ({
+          ...prev,
+          dailyLog: rebuildDailyLogFromCourses(prev.courses),
+        }));
+        setFeedback('Çalışma özeti ders verilerinden yeniden oluşturuldu.');
+        return;
+      }
+
+      clearPendingDebounce();
+      setCloudError(null);
+      const snapshot = await loadUserCloudSnapshot(uid, 'server');
+      if (activeSyncUidRef.current !== uid) return;
+
+      if (snapshot.status === 'corrupted') {
+        setCloudStatus('error');
+        setCloudError(snapshot.reason);
+        return;
+      }
+
+      if (snapshot.status === 'empty') {
+        const empty = createEmptySafeState();
+        syncCoordinatorRef.current?.setBaseline(empty, {
+          hasProfileDoc: false,
+          knownCourseIds: new Set<string>(),
+        });
+        stateRef.current = empty;
+        setState(empty);
+        setCloudReady(true);
+        setCloudStatus(navigator.onLine ? 'synced' : 'offline');
+        setFeedback('Çalışma özeti sıfırlandı.');
+        return;
+      }
+
+      const rebuiltDailyLog = rebuildDailyLogFromCourses(snapshot.state.courses);
+      const nextState: StudyAppState = {
+        ...snapshot.state,
+        dailyLog: rebuiltDailyLog,
+      };
+
+      syncCoordinatorRef.current?.setBaseline(snapshot.state, {
+        hasProfileDoc: snapshot.hasProfileDoc,
+        knownCourseIds: new Set(snapshot.knownCourseIds),
+      });
+      stateRef.current = nextState;
+      setState(nextState);
+      setCloudReady(true);
+      setCloudLastSyncedAt(snapshot.updatedAtIso ?? new Date().toISOString());
+
+      await syncCoordinatorRef.current?.flushNow(false);
+      setFeedback('Çalışma özeti Firebase verilerinden yeniden oluşturuldu ve güncellendi.');
+    } catch (err) {
+      setFeedback(formatFirestoreErrorTurkish(err, 'Çalışma özetini yeniden oluşturma'));
+    } finally {
+      setRebuildingSummary(false);
+    }
+  }, [rebuildingSummary, clearPendingDebounce]);
+
   const applyRestoredBackup = useCallback((parsed: ParseBackupSuccess) => {
     setState(parsed.state);
     setActiveVideoId(null);
@@ -591,47 +669,7 @@ export default function App() {
 
   const handleToggleCompleteInCourse = useCallback((courseId: string, videoId: string) => {
     const today = getTodayIso();
-    setState((prev) => {
-      let deltaCompleted = 0;
-      let deltaMinutes = 0;
-      const nextCourses = prev.courses.map((course) => {
-        if (course.id !== courseId) return course;
-        return {
-          ...course,
-          videos: course.videos.map((v) => {
-            if (v.id !== videoId) return v;
-            const nextCompleted = !v.completed;
-            deltaCompleted = nextCompleted ? 1 : -1;
-            if (nextCompleted) {
-              deltaMinutes = computeManualCompletionMinutes(
-                v.durationSeconds,
-                v.watchedSeconds,
-                course.plan.playbackSpeed
-              );
-            }
-            return {
-              ...v,
-              completed: nextCompleted,
-              completedAt: nextCompleted ? today : undefined,
-              watchedSeconds: nextCompleted ? v.durationSeconds : 0,
-            };
-          }),
-        };
-      });
-      if (deltaCompleted === 0) return prev;
-      const existingLog = prev.dailyLog[today] ?? { minutes: 0, completedVideos: 0 };
-      return {
-        ...prev,
-        courses: nextCourses,
-        dailyLog: {
-          ...prev.dailyLog,
-          [today]: {
-            minutes: Math.max(0, existingLog.minutes + deltaMinutes),
-            completedVideos: Math.max(0, existingLog.completedVideos + deltaCompleted),
-          },
-        },
-      };
-    });
+    setState((prev) => applyToggleVideoComplete(prev, courseId, videoId, today));
   }, []);
 
   const handleToggleComplete = useCallback(
@@ -672,16 +710,6 @@ export default function App() {
     [activeCourseId]
   );
 
-  const handleUpdateNotes = useCallback(
-    (videoId: string, notes: string) => {
-      updateActiveCourse((course) => ({
-        ...course,
-        videos: course.videos.map((v) => (v.id === videoId ? { ...v, notes } : v)),
-      }));
-    },
-    [updateActiveCourse]
-  );
-
   const handleRequestDeleteVideo = useCallback(
     (videoId: string) => {
       const target = activeCourse?.videos.find((v) => v.id === videoId);
@@ -693,24 +721,34 @@ export default function App() {
 
   const handleConfirmDeleteVideo = useCallback(
     (videoId: string) => {
-      updateActiveCourse((course) => {
-        const nextOverrides = { ...course.manualDayOverrides };
-        delete nextOverrides[videoId];
-        const nextVideos = course.videos.filter((v) => v.id !== videoId);
-        const { lastWatchedVideoId, ...restCourse } = course;
+      if (!activeCourseId) return;
+      setState((prev) => {
+        const nextCourses = prev.courses.map((course) => {
+          if (course.id !== activeCourseId) return course;
+          const nextOverrides = { ...course.manualDayOverrides };
+          delete nextOverrides[videoId];
+          const nextVideos = course.videos.filter((v) => v.id !== videoId);
+          const { lastWatchedVideoId, ...restCourse } = course;
+          return {
+            ...restCourse,
+            videos: nextVideos,
+            manualDayOverrides: nextOverrides,
+            ...(lastWatchedVideoId && lastWatchedVideoId !== videoId
+              ? { lastWatchedVideoId }
+              : {}),
+          };
+        });
+        const reconciled = reconcileDailyLogWithCourses(prev.dailyLog, nextCourses);
         return {
-          ...restCourse,
-          videos: nextVideos,
-          manualDayOverrides: nextOverrides,
-          ...(lastWatchedVideoId && lastWatchedVideoId !== videoId
-            ? { lastWatchedVideoId }
-            : {}),
+          ...prev,
+          courses: nextCourses,
+          dailyLog: reconciled.dailyLog,
         };
       });
       setActiveVideoId((prev) => (prev === videoId ? null : prev));
       setFeedback('Video listeden silindi.');
     },
-    [updateActiveCourse]
+    [activeCourseId]
   );
 
   const handleAddVideo = useCallback(
@@ -909,9 +947,11 @@ export default function App() {
       setState((prev) => {
         const updated = prev.courses.map((c) => (c.id === courseId ? { ...c, deletedAt } : c));
         const remainingActive = updated.filter((c) => !c.deletedAt);
+        const reconciled = reconcileDailyLogWithCourses(prev.dailyLog, updated);
         return {
           ...prev,
           courses: updated,
+          dailyLog: reconciled.dailyLog,
           activeCourseId:
             prev.activeCourseId === courseId ? remainingActive[0]?.id ?? null : prev.activeCourseId,
         };
@@ -932,9 +972,11 @@ export default function App() {
         return rest;
       });
       const hasCurrentActive = updated.some((c) => !c.deletedAt && c.id === prev.activeCourseId);
+      const reconciled = reconcileDailyLogWithCourses(prev.dailyLog, updated);
       return {
         ...prev,
         courses: updated,
+        dailyLog: reconciled.dailyLog,
         activeCourseId: hasCurrentActive ? prev.activeCourseId : courseId,
       };
     });
@@ -1015,7 +1057,7 @@ export default function App() {
       case 'delete-video':
         return {
           title: 'Video listeden silinsin mi?',
-          description: `"${pendingConfirm.title}" videosu ve bu videoya ait notlar listeden kaldırılacak. Çalışma çizelgesi kalan videolara göre güncellenir.`,
+          description: `"${pendingConfirm.title}" videosu listeden kaldırılacak. Çalışma çizelgesi kalan videolara göre güncellenir.`,
           confirmLabel: 'Videoyu Sil',
           tone: 'danger' as const,
         };
@@ -1285,10 +1327,10 @@ export default function App() {
                   </span>
                   <div className="space-y-0.5">
                     <h2 className="text-sm font-semibold text-ink">
-                      Çalışma Ortamı ve Zaman Damgalı Notlar
+                      Odaklanmış Çalışma Ortamı
                     </h2>
                     <p className="text-xs text-ink-muted leading-relaxed">
-                      Dikkatin dağılmadan video izle, anlık notlar al; tüm verilerin Firebase veritabanında her cihazdan erişilebilir kalsın.
+                      Dikkatin dağılmadan video izle, oynatma hızını ve ilerlemeni anlık takip et; tüm verilerin Firebase veritabanında her cihazdan erişilebilir kalsın.
                     </p>
                   </div>
                 </li>
@@ -1545,6 +1587,8 @@ export default function App() {
               onSelectCourseView={handleSelectCourseView}
               onToggleCompleteInCourse={handleToggleCompleteInCourse}
               onLoadSampleCourses={handleLoadSampleCourses}
+              onRebuildSummary={handleRebuildStudySummaryFromFirebase}
+              rebuildingSummary={rebuildingSummary}
             />
           ) : !activeCourse ? (
             <section className="rounded-xl border border-line-strong dark:border-line bg-surface px-6 py-16 text-center max-w-xl mx-auto space-y-4">
@@ -1615,7 +1659,6 @@ export default function App() {
                   onToggleComplete={handleToggleComplete}
                   onToggleBookmark={handleToggleBookmark}
                   onUpdateWatchedSeconds={handleUpdateWatchedSeconds}
-                  onUpdateNotes={handleUpdateNotes}
                   onLogStudyMinutes={handleLogStudyMinutes}
                   onUpdatePlaybackSpeed={handleUpdatePlaybackSpeed}
                 />

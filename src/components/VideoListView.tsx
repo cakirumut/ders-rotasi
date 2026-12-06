@@ -67,10 +67,7 @@ export const VideoListView = React.memo(function VideoListView({
       if (filter === 'completed' && !video.completed) return false;
       if (filter === 'bookmarked' && !video.bookmarked) return false;
       if (!q) return true;
-      return (
-        video.title.toLocaleLowerCase('tr-TR').includes(q) ||
-        video.notes.toLocaleLowerCase('tr-TR').includes(q)
-      );
+      return video.title.toLocaleLowerCase('tr-TR').includes(q);
     });
   }, [course.videos, filter, searchQuery]);
 
@@ -256,7 +253,7 @@ export const VideoListView = React.memo(function VideoListView({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Video başlığı veya not ara..."
+            placeholder="Video başlığı ara..."
             aria-label="Video ara"
             className="w-full rounded-lg border border-line-strong dark:border-line bg-surface pl-9 pr-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
           />
@@ -374,19 +371,13 @@ export const VideoListView = React.memo(function VideoListView({
                         >
                           {video.title}
                         </button>
-                        <div className="mt-1 flex items-center gap-2 text-xs text-ink-muted">
-                          {pct > 0 && !video.completed && (
+                        {pct > 0 && !video.completed && (
+                          <div className="mt-1 flex items-center gap-2 text-xs text-ink-muted">
                             <span className="font-mono tabular-nums text-primary dark:text-accent font-medium">
                               %{pct} izlendi
                             </span>
-                          )}
-                          {video.notes && (
-                            <span className="truncate max-w-xs">
-                              {pct > 0 && !video.completed ? '· ' : ''}
-                              Not: {video.notes}
-                            </span>
-                          )}
-                        </div>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-3 align-middle text-right font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">

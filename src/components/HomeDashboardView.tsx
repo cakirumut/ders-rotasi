@@ -28,6 +28,8 @@ interface HomeDashboardViewProps {
   ) => void;
   onToggleCompleteInCourse: (courseId: string, videoId: string) => void;
   onLoadSampleCourses?: () => void;
+  onRebuildSummary?: () => void;
+  rebuildingSummary?: boolean;
 }
 
 export const HomeDashboardView = React.memo(function HomeDashboardView({
@@ -37,6 +39,8 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   onSelectCourseView,
   onToggleCompleteInCourse,
   onLoadSampleCourses,
+  onRebuildSummary,
+  rebuildingSummary = false,
 }: HomeDashboardViewProps) {
   const [overdueOpen, setOverdueOpen] = useState(false);
 
@@ -527,7 +531,11 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
       )}
 
       {/* Section 4: Weekly/Monthly Study Summary */}
-      <StudySummaryChart dailyLog={dailyLog} />
+      <StudySummaryChart
+        dailyLog={dailyLog}
+        onRebuildSummary={onRebuildSummary}
+        rebuildingSummary={rebuildingSummary}
+      />
     </div>
   );
 });

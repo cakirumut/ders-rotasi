@@ -1,4 +1,89 @@
 import type { StudyAppState } from '../types/study';
+import { computeManualCompletionMinutes } from './studyStats';
+
+/**
+ * Pure state transition for manual video completion toggle.
+ * - On completion: records `completedAt: todayIso` and increments `dailyLog[todayIso]`.
+ * - On un-completion: reverts from the video's original `completedAt` date (not `todayIso`)
+ *   and subtracts its effective minutes so repeated toggles never inflate study time.
+ */
+export function applyToggleVideoComplete(
+  prev: StudyAppState,
+  courseId: string,
+  videoId: string,
+  todayIso: string
+): StudyAppState {
+  let changed = false;
+  let targetDate = todayIso;
+  let deltaCompleted = 0;
+  let deltaMinutes = 0;
+
+  const nextCourses = prev.courses.map((course) => {
+    if (course.id !== courseId) return course;
+    return {
+      ...course,
+      videos: course.videos.map((v) => {
+        if (v.id !== videoId) return v;
+        changed = true;
+        const nextCompleted = !v.completed;
+        if (nextCompleted) {
+          targetDate = todayIso;
+          deltaCompleted = 1;
+          deltaMinutes = computeManualCompletionMinutes(
+            v.durationSeconds,
+            v.watchedSeconds,
+            course.plan.playbackSpeed
+          );
+          return {
+            ...v,
+            completed: true,
+            completedAt: todayIso,
+            watchedSeconds: v.durationSeconds,
+          };
+        }
+
+        targetDate =
+          v.completedAt && /^\d{4}-\d{2}-\d{2}$/.test(v.completedAt)
+            ? v.completedAt
+            : todayIso;
+        deltaCompleted = -1;
+        deltaMinutes = -computeManualCompletionMinutes(
+          v.durationSeconds,
+          0,
+          course.plan.playbackSpeed
+        );
+        return {
+          ...v,
+          completed: false,
+          completedAt: undefined,
+          watchedSeconds: 0,
+        };
+      }),
+    };
+  });
+
+  if (!changed) return prev;
+
+  const existingLog = prev.dailyLog[targetDate] ?? { minutes: 0, completedVideos: 0 };
+  const nextMinutes = Math.max(0, existingLog.minutes + deltaMinutes);
+  const nextCompletedVideos = Math.max(0, existingLog.completedVideos + deltaCompleted);
+
+  const nextDailyLog = { ...prev.dailyLog };
+  if (nextMinutes === 0 && nextCompletedVideos === 0) {
+    delete nextDailyLog[targetDate];
+  } else {
+    nextDailyLog[targetDate] = {
+      minutes: nextMinutes,
+      completedVideos: nextCompletedVideos,
+    };
+  }
+
+  return {
+    ...prev,
+    courses: nextCourses,
+    dailyLog: nextDailyLog,
+  };
+}
 
 /**
  * Pure state transition for live video progress updates.
