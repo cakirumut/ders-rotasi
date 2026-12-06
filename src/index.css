@@ -26,11 +26,31 @@
   }
 }
 
+@keyframes dr-splash-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  50% {
+    transform: translateX(40%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.dr-progress-bar {
+  animation: dr-splash-progress 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .dr-progress-bar {
+    transform: translateX(0);
+    width: 100%;
   }
 }

@@ -2,7 +2,7 @@
 <html lang="tr">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>DersRotası — Video Ders & Çalışma Programı</title>
     <meta
       name="description"
@@ -15,13 +15,127 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="theme-color" content="#324E90" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="DersRotası" />
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('dersrotasi-theme');
+          var isDark =
+            saved === 'dark' ||
+            (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', '#0D1529');
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      .dr-boot-splash {
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 32px 24px max(24px, env(safe-area-inset-bottom));
+        background-color: #FBFDD8;
+        color: #162342;
+        font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+      }
+      html.dark .dr-boot-splash {
+        background-color: #0D1529;
+        color: #FBFDD8;
+      }
+      .dr-boot-center {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        text-align: center;
+      }
+      .dr-boot-icon-wrap {
+        width: 76px;
+        height: 76px;
+        border-radius: 20px;
+        padding: 6px;
+        background: #FFFFFF;
+        border: 1px solid #DCE0AC;
+        box-shadow: 0 12px 28px -12px rgba(22, 35, 66, 0.22);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      html.dark .dr-boot-icon-wrap {
+        background: #131E3A;
+        border-color: #243766;
+        box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.55);
+      }
+      .dr-boot-title {
+        margin: 0;
+        font-family: "Bricolage Grotesque", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
+      }
+      .dr-boot-sub {
+        margin: 4px 0 0;
+        font-size: 13px;
+        font-weight: 500;
+        color: #5A6B91;
+      }
+      html.dark .dr-boot-sub {
+        color: #96A9CA;
+      }
+      .dr-boot-track {
+        width: 176px;
+        height: 4px;
+        border-radius: 9999px;
+        background-color: #E2E6B8;
+        overflow: hidden;
+      }
+      html.dark .dr-boot-track {
+        background-color: #1A284C;
+      }
+      .dr-boot-bar {
+        width: 45%;
+        height: 100%;
+        border-radius: 9999px;
+        background: linear-gradient(90deg, #324E90, #53A2C7);
+        animation: dr-boot-slide 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      html.dark .dr-boot-bar {
+        background: linear-gradient(90deg, #53A2C7, #CFD661);
+      }
+      .dr-boot-foot {
+        font-size: 11px;
+        color: #5A6B91;
+      }
+      html.dark .dr-boot-foot {
+        color: #96A9CA;
+      }
+      @keyframes dr-boot-slide {
+        0% { transform: translateX(-100%); }
+        50% { transform: translateX(65%); }
+        100% { transform: translateX(230%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dr-boot-bar {
+          animation: none;
+          width: 100%;
+          transform: none;
+        }
+      }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -30,7 +144,36 @@
     />
   </head>
   <body class="bg-[#FBFDD8] text-[#162342] dark:bg-[#0D1529] dark:text-[#FBFDD8] antialiased selection:bg-[#53A2C7]/25 selection:text-[#162342] dark:selection:text-[#FBFDD8]">
-    <div id="root"></div>
+    <div id="root">
+      <div class="dr-boot-splash" role="status" aria-live="polite" aria-label="DersRotası yükleniyor">
+        <div aria-hidden="true"></div>
+        <div class="dr-boot-center">
+          <div class="dr-boot-icon-wrap">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="64" height="64" aria-hidden="true" style="border-radius:14px;display:block">
+              <defs>
+                <linearGradient id="dr-boot-g" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#324E90"/>
+                  <stop offset="1" stop-color="#53A2C7"/>
+                </linearGradient>
+              </defs>
+              <rect width="512" height="512" rx="112" fill="url(#dr-boot-g)"/>
+              <path d="M116 408 H270 C340 408 340 308 270 308 H190 C105 308 105 183 190 183 H250" fill="none" stroke="#FBFDD8" stroke-width="42" stroke-linecap="round"/>
+              <circle cx="116" cy="408" r="38" fill="#CFD661"/>
+              <circle cx="336" cy="176" r="104" fill="#CFD661"/>
+              <path d="M307 127 L389 176 L307 225 Z" fill="#162342" stroke="#162342" stroke-width="14" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <div>
+            <h1 class="dr-boot-title">DersRotası</h1>
+            <p class="dr-boot-sub">Uygulama hazırlanıyor...</p>
+          </div>
+          <div class="dr-boot-track" aria-hidden="true">
+            <div class="dr-boot-bar"></div>
+          </div>
+        </div>
+        <div class="dr-boot-foot">Kişisel Video Ders & Çalışma Takip Uygulaması</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

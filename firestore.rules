@@ -68,6 +68,18 @@ service cloud.firestore {
             && data.courseOrder[0].matches('^[a-zA-Z0-9_\\-]+$')
           )
         )
+        && (
+          !('reminder' in data)
+          || (
+            data.reminder is map
+            && data.reminder.keys().hasAll(['enabled', 'time'])
+            && data.reminder.keys().hasOnly(['enabled', 'time'])
+            && data.reminder.enabled is bool
+            && data.reminder.time is string
+            && data.reminder.time.size() == 5
+            && data.reminder.time.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+          )
+        )
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -87,6 +99,7 @@ service cloud.firestore {
           'goalMode',
           'targetDays',
           'targetEndDate',
+          'examDate',
           'studyDays',
           'playbackSpeed',
           'startDate',
@@ -99,6 +112,7 @@ service cloud.firestore {
         && (!('goalMode' in plan) || (plan.goalMode is string && plan.goalMode.size() <= 16 && plan.goalMode in ['days', 'date', 'minutes', 'free']))
         && (!('targetDays' in plan) || (plan.targetDays is int && plan.targetDays >= 1 && plan.targetDays <= 365))
         && (!('targetEndDate' in plan) || (plan.targetEndDate is string && plan.targetEndDate.size() == 10 && plan.targetEndDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!('examDate' in plan) || plan.examDate == null || (plan.examDate is string && plan.examDate.size() == 10 && plan.examDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
         && plan.studyDays is list
         && plan.studyDays.size() >= 1
         && plan.studyDays.size() <= 7
@@ -211,6 +225,7 @@ service cloud.firestore {
           'dailyLog',
           'theme',
           'courseOrder',
+          'reminder',
           'createdAt',
           'updatedAt'
         ])
@@ -225,13 +240,14 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update study settings, categories, dailyLog, theme, or courseOrder
+          // Action: Update study settings, categories, dailyLog, theme, reminder, or courseOrder
           incoming().diff(existing()).affectedKeys().hasOnly([
             'activeCourseId',
             'categories',
             'dailyLog',
             'theme',
             'courseOrder',
+            'reminder',
             'updatedAt'
           ])
         );

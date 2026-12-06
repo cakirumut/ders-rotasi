@@ -40,7 +40,7 @@ function evaluateUserProfileRule(
   if (op === 'delete') return 'ALLOW';
   if (!incoming) return 'PERMISSION_DENIED';
 
-  const allowedKeys = [
+  const requiredKeys = [
     'uid',
     'version',
     'activeCourseId',
@@ -51,17 +51,26 @@ function evaluateUserProfileRule(
     'createdAt',
     'updatedAt',
   ];
+  const allowedKeys = [...requiredKeys, 'reminder'];
 
   const keys = Object.keys(incoming);
   if (op === 'create') {
-    if (!allowedKeys.every((k) => keys.includes(k))) return 'PERMISSION_DENIED';
+    if (!requiredKeys.every((k) => keys.includes(k))) return 'PERMISSION_DENIED';
     if (!keys.every((k) => allowedKeys.includes(k))) return 'PERMISSION_DENIED';
     if (incoming.createdAt !== ctx.nowMs || incoming.updatedAt !== ctx.nowMs) {
       return 'PERMISSION_DENIED';
     }
   } else if (op === 'update') {
     if (!existing) return 'PERMISSION_DENIED';
-    const mutable = new Set(['activeCourseId', 'categories', 'dailyLog', 'theme', 'courseOrder', 'updatedAt']);
+    const mutable = new Set([
+      'activeCourseId',
+      'categories',
+      'dailyLog',
+      'theme',
+      'courseOrder',
+      'reminder',
+      'updatedAt',
+    ]);
     for (const key of new Set([...Object.keys(incoming), ...Object.keys(existing)])) {
       if (incoming[key] !== existing[key] && !mutable.has(key)) {
         return 'PERMISSION_DENIED';
@@ -101,6 +110,20 @@ function evaluateUserProfileRule(
   if (incoming.theme !== 'light' && incoming.theme !== 'dark') return 'PERMISSION_DENIED';
   if (!Array.isArray(incoming.courseOrder) || incoming.courseOrder.length > 50) {
     return 'PERMISSION_DENIED';
+  }
+  if ('reminder' in incoming) {
+    const rem = incoming.reminder as Record<string, unknown> | null;
+    if (
+      !rem ||
+      typeof rem !== 'object' ||
+      Array.isArray(rem) ||
+      !Object.keys(rem).every((k) => k === 'enabled' || k === 'time') ||
+      typeof rem.enabled !== 'boolean' ||
+      typeof rem.time !== 'string' ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(rem.time)
+    ) {
+      return 'PERMISSION_DENIED';
+    }
   }
   return 'ALLOW';
 }
@@ -217,6 +240,7 @@ function evaluateCourseRule(
     'goalMode',
     'targetDays',
     'targetEndDate',
+    'examDate',
     'studyDays',
     'playbackSpeed',
     'startDate',
@@ -244,6 +268,13 @@ function evaluateCourseRule(
   if (
     'targetEndDate' in plan &&
     (typeof plan.targetEndDate !== 'string' || !ISO_DATE_RE.test(plan.targetEndDate))
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'examDate' in plan &&
+    plan.examDate !== null &&
+    (typeof plan.examDate !== 'string' || !ISO_DATE_RE.test(plan.examDate))
   ) {
     return 'PERMISSION_DENIED';
   }
@@ -514,4 +545,52 @@ test('Dirty Dozen adversarial payloads all evaluate to PERMISSION_DENIED', () =>
     'PERMISSION_DENIED'
   );
   assert.match(rulesText, /'lastWatchedVideoId'/);
+
+  // 16. examDate valid YYYY-MM-DD & null are allowed; invalid format is denied
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 8000, userDocExistsAfter: true },
+      { ...validCourse, plan: { ...validCourse.plan, examDate: '2027-06-14' }, updatedAt: nowMs + 8000 },
+      validCourse
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCourseRule(
+      'update',
+      'alice-uid',
+      'course-1',
+      { auth: alice, nowMs: nowMs + 8000, userDocExistsAfter: true },
+      { ...validCourse, plan: { ...validCourse.plan, examDate: '14/06/2027' }, updatedAt: nowMs + 8000 },
+      validCourse
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.match(rulesText, /'examDate'/);
+
+  // 17. reminder valid object is allowed; invalid time or ghost field is denied
+  assert.equal(
+    evaluateUserProfileRule(
+      'update',
+      'alice-uid',
+      { auth: alice, nowMs: nowMs + 9000 },
+      { ...validProfile, reminder: { enabled: true, time: '20:30' }, updatedAt: nowMs + 9000 },
+      validProfile
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateUserProfileRule(
+      'update',
+      'alice-uid',
+      { auth: alice, nowMs: nowMs + 9000 },
+      { ...validProfile, reminder: { enabled: true, time: '25:99' }, updatedAt: nowMs + 9000 },
+      validProfile
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.match(rulesText, /'reminder'/);
 });

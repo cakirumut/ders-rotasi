@@ -3,6 +3,8 @@ import {
   CalendarCheck,
   CalendarDays,
   Check,
+  ChevronRight,
+  LayoutGrid,
   ListVideo,
   MonitorPlay,
   Moon,
@@ -22,8 +24,10 @@ interface SidebarProps {
   theme: 'light' | 'dark';
   mobileOpen: boolean;
   desktopOpen: boolean;
+  toolsOpen: boolean;
   onCloseMobile: () => void;
   onSelectView: (view: ActiveView) => void;
+  onToggleTools: () => void;
   onSelectCourse: (courseId: string) => void;
   onRenameCourse: (courseId: string, newTitle: string) => void;
   onDeleteCourse: (courseId: string) => void;
@@ -57,8 +61,10 @@ export const Sidebar = memo(function Sidebar({
   theme,
   mobileOpen,
   desktopOpen,
+  toolsOpen,
   onCloseMobile,
   onSelectView,
+  onToggleTools,
   onSelectCourse,
   onRenameCourse,
   onDeleteCourse,
@@ -140,6 +146,33 @@ export const Sidebar = memo(function Sidebar({
             </button>
           );
         })}
+
+        {/* Tools App-Folder Trigger */}
+        <button
+          type="button"
+          onClick={() => {
+            onToggleTools();
+            onCloseMobile();
+          }}
+          aria-expanded={toolsOpen}
+          aria-controls="tools-folder-drawer"
+          className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+            toolsOpen
+              ? 'bg-[#EFF2C8] text-[#324E90] font-semibold dark:bg-[#1A284C] dark:text-[#CFD661]'
+              : 'text-[#3B4C75] hover:bg-[#F4F6D2] hover:text-[#162342] dark:text-[#CBD5EB] dark:hover:bg-[#1A284C] dark:hover:text-[#FBFDD8]'
+          }`}
+        >
+          <span className="inline-flex items-center gap-3 min-w-0">
+            <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Araçlar</span>
+          </span>
+          <ChevronRight
+            className={`h-4 w-4 shrink-0 transition-transform duration-150 ${
+              toolsOpen ? 'translate-x-0.5' : ''
+            }`}
+            aria-hidden="true"
+          />
+        </button>
       </nav>
 
       {/* Saved Playlists */}

@@ -95,6 +95,19 @@ function stripUndefinedVideoFields(video: VideoItem, idx: number): Record<string
   return payload;
 }
 
+function normalizeReminder(
+  raw: unknown
+): { enabled: boolean; time: string } | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const time =
+    typeof r.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time) ? r.time : '20:00';
+  return {
+    enabled: Boolean(r.enabled),
+    time,
+  };
+}
+
 export function buildUserProfileDocData(
   uid: string,
   state: StudyAppState,
@@ -115,12 +128,15 @@ export function buildUserProfileDocData(
       ? state.activeCourseId
       : activeIds[0] ?? null;
 
+  const normalizedReminder = normalizeReminder(state.reminder);
+
   const mutableFields: Record<string, unknown> = {
     activeCourseId,
     categories: normalizeCategories(state.categories),
     dailyLog: normalizeDailyLog(state.dailyLog),
     theme: state.theme === 'dark' ? 'dark' : 'light',
     courseOrder,
+    ...(normalizedReminder ? { reminder: normalizedReminder } : {}),
     updatedAt: timestampSentinel,
   };
 
@@ -187,6 +203,10 @@ export function buildCourseDocData(
       ...(typeof course.plan?.targetEndDate === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(course.plan.targetEndDate)
         ? { targetEndDate: course.plan.targetEndDate }
+        : {}),
+      ...(typeof course.plan?.examDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(course.plan.examDate)
+        ? { examDate: course.plan.examDate }
         : {}),
       studyDays: studyDays.length > 0 ? studyDays : [1, 2, 3, 4, 5],
       playbackSpeed:
@@ -278,6 +298,7 @@ function stableProfileFingerprint(state: StudyAppState): string {
     dailyLog: normalizeDailyLog(state.dailyLog),
     theme: state.theme === 'dark' ? 'dark' : 'light',
     courseOrder,
+    reminder: normalizeReminder(state.reminder) ?? null,
   });
 }
 
@@ -316,6 +337,7 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
       goalMode: course.plan.goalMode ?? 'minutes',
       targetDays: course.plan.targetDays ?? null,
       targetEndDate: course.plan.targetEndDate ?? null,
+      examDate: course.plan.examDate ?? null,
       studyDays: [...course.plan.studyDays].sort((a, b) => a - b),
       playbackSpeed: course.plan.playbackSpeed,
       startDate: course.plan.startDate,
@@ -490,6 +512,8 @@ export function parseCloudSnapshot(
       .pop() ??
     null;
 
+  const parsedReminder = normalizeReminder(profileData?.reminder);
+
   return {
     status: 'ok',
     hasProfileDoc: Boolean(profileData),
@@ -502,6 +526,7 @@ export function parseCloudSnapshot(
       categories,
       dailyLog,
       theme: profileData?.theme === 'dark' ? 'dark' : 'light',
+      ...(parsedReminder ? { reminder: parsedReminder } : {}),
       updatedAt: updatedAtIso ?? undefined,
     },
   };

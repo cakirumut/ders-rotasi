@@ -138,6 +138,9 @@ export const StudioView = React.memo(function StudioView({
   const lastPersistMsRef = useRef<number>(0);
   const isScrubbingRef = useRef<boolean>(false);
   const copyTimerRef = useRef<number | null>(null);
+  const lastPlaybackTickSecRef = useRef<number | null>(null);
+  const pendingPlaybackSecRef = useRef<number>(0);
+  const loggedMinutesForVideoRef = useRef<number>(0);
 
   const [liveSeconds, setLiveSeconds] = useState<number>(() =>
     video ? (video.completed ? video.durationSeconds : video.watchedSeconds) : 0
@@ -168,6 +171,9 @@ export const StudioView = React.memo(function StudioView({
     setSyncStatus('ready');
     setNotesCopied(false);
     lastPersistMsRef.current = 0;
+    lastPlaybackTickSecRef.current = null;
+    pendingPlaybackSecRef.current = 0;
+    loggedMinutesForVideoRef.current = 0;
   }, [course.id, video?.id]);
 
   useEffect(() => {
@@ -206,6 +212,23 @@ export const StudioView = React.memo(function StudioView({
       const roundedCur = Math.max(0, Math.min(resolvedDuration, Math.round(currentSec)));
       setLiveSeconds(roundedCur);
 
+      // Accumulate real forward watch time during playback (ignore large seeks)
+      if (status === 'playing') {
+        const prevTick = lastPlaybackTickSecRef.current;
+        if (prevTick !== null && roundedCur > prevTick && roundedCur - prevTick <= 15) {
+          pendingPlaybackSecRef.current += roundedCur - prevTick;
+          if (pendingPlaybackSecRef.current >= 60) {
+            const minsToLog = Math.floor(pendingPlaybackSecRef.current / 60);
+            pendingPlaybackSecRef.current %= 60;
+            loggedMinutesForVideoRef.current += minsToLog;
+            onLogStudyMinutes(minsToLog);
+          }
+        }
+        lastPlaybackTickSecRef.current = roundedCur;
+      } else {
+        lastPlaybackTickSecRef.current = null;
+      }
+
       const now = Date.now();
       const shouldPersist =
         status === 'paused' ||
@@ -231,7 +254,7 @@ export const StudioView = React.memo(function StudioView({
         );
       }
     },
-    [video, onUpdateWatchedSeconds]
+    [video, onUpdateWatchedSeconds, onLogStudyMinutes]
   );
 
   const handleVideoEnded = useCallback(
@@ -242,7 +265,13 @@ export const StudioView = React.memo(function StudioView({
       setLiveSeconds(finalDur);
       setLiveDuration(finalDur);
       onUpdateWatchedSeconds(video.id, finalDur, finalDur);
-      onLogStudyMinutes(Math.max(1, Math.round(finalDur / 60)));
+      const totalRoundedMin = Math.max(1, Math.round(finalDur / 60));
+      const remainingMinToLog = Math.max(0, totalRoundedMin - loggedMinutesForVideoRef.current);
+      if (remainingMinToLog > 0) {
+        loggedMinutesForVideoRef.current += remainingMinToLog;
+        onLogStudyMinutes(remainingMinToLog);
+      }
+      pendingPlaybackSecRef.current = 0;
     },
     [video, onUpdateWatchedSeconds, onLogStudyMinutes]
   );

@@ -12,14 +12,21 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'favicon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+          'sw-notifications.js',
+        ],
         manifest: {
           id: '/',
           name: 'DersRotası — Video Ders & Çalışma Programı',
           short_name: 'DersRotası',
           description: 'Video oynatma listelerinden kişisel ders çalışma programı ve çizelgesi oluşturan, Google hesabınızla bulutta güvenle saklanan etkileşimli çalışma takip uygulaması.',
           theme_color: '#324E90',
-          background_color: '#0D1529',
+          background_color: '#FBFDD8',
           display: 'standalone',
           start_url: '/',
           scope: '/',
@@ -45,6 +52,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-notifications.js'],
           navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {

@@ -127,6 +127,9 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
       ...(typeof rawPlan.targetEndDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawPlan.targetEndDate)
         ? { targetEndDate: rawPlan.targetEndDate }
         : {}),
+      ...(typeof rawPlan.examDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawPlan.examDate)
+        ? { examDate: rawPlan.examDate }
+        : {}),
       studyDays: studyDays.length > 0 ? Array.from(new Set(studyDays)).sort((a, b) => a - b) : [1, 2, 3, 4, 5],
       playbackSpeed:
         typeof rawPlan.playbackSpeed === 'number' &&

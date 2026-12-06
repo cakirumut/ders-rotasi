@@ -4,7 +4,6 @@ import {
   BarChart3,
   CalendarDays,
   CloudOff,
-  Loader2,
   Menu,
   MonitorPlay,
   Moon,
@@ -15,14 +14,38 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import type { ActiveView, CoursePlaylist, StudyAppState, StudyPlanSettings } from './types/study';
+import type {
+  ActiveView,
+  CoursePlaylist,
+  StudyAppState,
+  StudyPlanSettings,
+  StudyReminderSettings,
+} from './types/study';
 import { testFirestoreConnection } from './firebase';
 import { createEmptySafeState } from './utils/storage';
 import { createSeedState } from './data/seedData';
 import {
+  computeSchedulePaceSummary,
   generateStudySchedule,
   getTodayIso,
 } from './utils/scheduler';
+import { computeManualCompletionMinutes } from './utils/studyStats';
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  buildReminderNotificationPayload,
+  dispatchPwaNotification,
+  getLocalTimeHHMM,
+  getNotificationPermissionStatus,
+  normalizeReminderSettings,
+  readLastReminderSentDate,
+  readStoredReminderSettings,
+  requestNotificationPermission,
+  shouldTriggerStudyReminder,
+  writeLastReminderSentDate,
+  writeStoredReminderSettings,
+  type NotificationPermissionState,
+} from './utils/studyReminder';
+import { buildTodayDashboardData } from './utils/todaySummary';
 import { applyWatchedSecondsUpdate } from './utils/videoProgress';
 import {
   clearYouTubeAccessToken,
@@ -45,6 +68,8 @@ import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { ToolsFolderDrawer } from './components/ToolsFolderDrawer';
+import { AppSplashScreen, WorkspaceLoadingSkeleton } from './components/AppSplashScreen';
 
 // Code-split secondary views & modals so initial bundle stays minimal and fast
 const ScheduleView = lazy(() =>
@@ -78,15 +103,41 @@ type PendingConfirmAction =
 
 function ViewFallback() {
   return (
-    <div className="flex items-center justify-center py-20 text-xs text-[#5A6B91] dark:text-[#96A9CA] gap-2">
-      <Loader2 className="h-4 w-4 animate-spin text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
-      <span>Yükleniyor...</span>
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex flex-col items-center justify-center py-20 text-xs text-[#5A6B91] dark:text-[#96A9CA] gap-3"
+    >
+      <div
+        aria-hidden="true"
+        className="w-36 h-1 rounded-full bg-[#E2E6B8] dark:bg-[#1A284C] overflow-hidden"
+      >
+        <div className="h-full w-[45%] rounded-full bg-gradient-to-r from-[#324E90] to-[#53A2C7] dark:from-[#53A2C7] dark:to-[#CFD661] dr-progress-bar" />
+      </div>
+      <span>Bölüm hazırlanıyor...</span>
     </div>
   );
 }
 
+function createInitialClientState(): StudyAppState {
+  const initial = createEmptySafeState();
+  if (typeof window !== 'undefined') {
+    try {
+      const savedTheme = window.localStorage.getItem('dersrotasi-theme');
+      if (savedTheme === 'dark' || savedTheme === 'light') {
+        initial.theme = savedTheme;
+      } else if (window.matchMedia?.('(prefers-color-scheme: dark)').matches) {
+        initial.theme = 'dark';
+      }
+    } catch {
+      // Ignore storage access errors in restricted contexts
+    }
+  }
+  return initial;
+}
+
 export default function App() {
-  const [state, setState] = useState<StudyAppState>(() => createEmptySafeState());
+  const [state, setState] = useState<StudyAppState>(() => createInitialClientState());
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -94,9 +145,16 @@ export default function App() {
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [toolsFolderOpen, setToolsFolderOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionState>(
+    () => getNotificationPermissionStatus()
+  );
+  const [localReminderFallback, setLocalReminderFallback] = useState<StudyReminderSettings>(
+    () => readStoredReminderSettings() ?? DEFAULT_REMINDER_SETTINGS
   );
 
   // Firebase Google Auth state
@@ -240,7 +298,7 @@ export default function App() {
         syncCoordinatorRef.current?.reset();
         setGoogleUser(null);
         setYouTubeAccessToken(null);
-        setState(createEmptySafeState());
+        setState((prev) => ({ ...createEmptySafeState(), theme: prev.theme }));
         setActiveView('home');
         setActiveVideoId(null);
         setAddModalOpen(false);
@@ -318,13 +376,22 @@ export default function App() {
     }
   }, [isOnline, googleUser, cloudReady, flushDirtyNow, loadFromFirebase]);
 
-  // Sync Tailwind v4 `.dark` class on <html>
+  // Sync Tailwind v4 `.dark` class on <html> and persist UI theme hint for splash screen
   useEffect(() => {
     const root = document.documentElement;
     if (state.theme === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
+    }
+    try {
+      window.localStorage.setItem('dersrotasi-theme', state.theme);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', state.theme === 'dark' ? '#0D1529' : '#324E90');
+      }
+    } catch {
+      // Ignore storage errors
     }
   }, [state.theme]);
 
@@ -452,6 +519,7 @@ export default function App() {
     const today = getTodayIso();
     setState((prev) => {
       let deltaCompleted = 0;
+      let deltaMinutes = 0;
       const nextCourses = prev.courses.map((course) => {
         if (course.id !== courseId) return course;
         return {
@@ -460,6 +528,13 @@ export default function App() {
             if (v.id !== videoId) return v;
             const nextCompleted = !v.completed;
             deltaCompleted = nextCompleted ? 1 : -1;
+            if (nextCompleted) {
+              deltaMinutes = computeManualCompletionMinutes(
+                v.durationSeconds,
+                v.watchedSeconds,
+                course.plan.playbackSpeed
+              );
+            }
             return {
               ...v,
               completed: nextCompleted,
@@ -477,7 +552,7 @@ export default function App() {
         dailyLog: {
           ...prev.dailyLog,
           [today]: {
-            ...existingLog,
+            minutes: Math.max(0, existingLog.minutes + deltaMinutes),
             completedVideos: Math.max(0, existingLog.completedVideos + deltaCompleted),
           },
         },
@@ -684,6 +759,7 @@ export default function App() {
         courses: nextCourses,
         activeCourseId: firstActive?.id ?? prev.activeCourseId,
         categories: mergedCategories,
+        dailyLog: Object.keys(prev.dailyLog).length > 0 ? prev.dailyLog : seed.dailyLog,
       };
     });
     setFeedback('Örnek ders programları yüklendi.');
@@ -877,6 +953,169 @@ export default function App() {
     });
   }, []);
 
+  const effectiveReminderSettings = useMemo(
+    () => normalizeReminderSettings(state.reminder ?? localReminderFallback),
+    [state.reminder, localReminderFallback]
+  );
+
+  useEffect(() => {
+    writeStoredReminderSettings(effectiveReminderSettings);
+  }, [effectiveReminderSettings]);
+
+  const handleAdjustCourseToExamDate = useCallback((courseId: string, examDate: string) => {
+    const today = getTodayIso();
+    let updatedTitle = '';
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((course) => {
+        if (course.id !== courseId) return course;
+        updatedTitle = course.title;
+        const effectiveStart = course.plan.startDate < today ? today : course.plan.startDate;
+        const nextCourse: CoursePlaylist = {
+          ...course,
+          plan: {
+            ...course.plan,
+            goalMode: 'date',
+            targetEndDate: examDate,
+            examDate,
+            startDate: effectiveStart,
+          },
+        };
+        const nextSchedule = generateStudySchedule(nextCourse);
+        const pace = computeSchedulePaceSummary(nextCourse, nextSchedule);
+        return {
+          ...nextCourse,
+          plan: {
+            ...nextCourse.plan,
+            dailyMinutes: Math.max(15, pace.avgMinutesPerDay || nextCourse.plan.dailyMinutes),
+          },
+        };
+      }),
+    }));
+    setFeedback(
+      updatedTitle
+        ? `"${updatedTitle}" sınav tarihine göre yeniden planlandı.`
+        : 'Program sınav tarihine göre ayarlandı.'
+    );
+  }, []);
+
+  const handleRequestNotificationPermission = useCallback(async () => {
+    const perm = await requestNotificationPermission();
+    setNotificationPermission(perm);
+    if (perm === 'granted') {
+      setState((prev) => ({
+        ...prev,
+        reminder: {
+          ...normalizeReminderSettings(prev.reminder ?? localReminderFallback),
+          enabled: true,
+        },
+      }));
+      setFeedback('Tarayıcı bildirim izni verildi ve günlük hatırlatma açıldı.');
+    } else if (perm === 'denied') {
+      setFeedback('Tarayıcı bildirim izni reddedildi.');
+    }
+  }, [localReminderFallback]);
+
+  const handleUpdateReminderSettings = useCallback(
+    async (next: StudyReminderSettings) => {
+      const normalized = normalizeReminderSettings(next);
+      if (normalized.enabled && getNotificationPermissionStatus() === 'default') {
+        const perm = await requestNotificationPermission();
+        setNotificationPermission(perm);
+        if (perm !== 'granted') {
+          normalized.enabled = false;
+          setFeedback(
+            perm === 'denied'
+              ? 'Bildirim izni verilmediği için hatırlatma açılamadı.'
+              : 'Hatırlatma için tarayıcı izni gereklidir.'
+          );
+        }
+      }
+      setLocalReminderFallback(normalized);
+      writeStoredReminderSettings(normalized);
+      setState((prev) => ({
+        ...prev,
+        reminder: normalized,
+      }));
+    },
+    []
+  );
+
+  const handleSendTestNotification = useCallback(async () => {
+    const perm = getNotificationPermissionStatus();
+    setNotificationPermission(perm);
+    if (perm !== 'granted') {
+      setFeedback('Test bildirimi göndermek için önce bildirim izni vermelisiniz.');
+      return;
+    }
+    const todaySummary = buildTodayDashboardData(
+      stateRef.current.courses.filter((c) => !c.deletedAt),
+      stateRef.current.activeCourseId,
+      getTodayIso()
+    );
+    const payload = buildReminderNotificationPayload(todaySummary);
+    const status = await dispatchPwaNotification(payload.title, payload.body);
+    if (status === 'sent') {
+      setFeedback('Test bildirimi gönderildi.');
+    } else {
+      setFeedback('Bildirim gönderilemedi. Tarayıcı bildirim ayarlarını kontrol edin.');
+    }
+  }, []);
+
+  // Periodic & resume check for PWA daily study reminders
+  useEffect(() => {
+    if (!googleUser || !cloudReady) return;
+    if (!effectiveReminderSettings.enabled) return;
+
+    const checkAndNotify = async () => {
+      const perm = getNotificationPermissionStatus();
+      setNotificationPermission(perm);
+      if (perm !== 'granted') return;
+
+      const todayIso = getTodayIso();
+      const nonTrashed = stateRef.current.courses.filter((c) => !c.deletedAt);
+      const summary = buildTodayDashboardData(
+        nonTrashed,
+        stateRef.current.activeCourseId,
+        todayIso
+      );
+      const remainingActiveVideos = nonTrashed.reduce(
+        (sum, c) => sum + c.videos.filter((v) => !v.completed).length,
+        0
+      );
+
+      const shouldSend = shouldTriggerStudyReminder({
+        settings: effectiveReminderSettings,
+        nowTimeHHMM: getLocalTimeHHMM(),
+        todayIso,
+        lastSentDate: readLastReminderSentDate(),
+        totalTodayVideos: summary.todayStats.totalVideos,
+        remainingTodayVideos: summary.todayStats.remainingVideos,
+        remainingActiveVideos,
+      });
+      if (!shouldSend) return;
+
+      writeLastReminderSentDate(todayIso);
+      const payload = buildReminderNotificationPayload(summary);
+      await dispatchPwaNotification(payload.title, payload.body);
+    };
+
+    void checkAndNotify();
+    const intervalId = window.setInterval(() => {
+      void checkAndNotify();
+    }, 30000);
+    const onVisChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkAndNotify();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisChange);
+    };
+  }, [googleUser, cloudReady, effectiveReminderSettings]);
+
   const handleSelectCourse = useCallback((id: string) => {
     const selected = stateRef.current.courses.find((c) => c.id === id);
     const isFree = selected?.plan.goalMode === 'free';
@@ -918,14 +1157,9 @@ export default function App() {
   const handleOpenVideosView = useCallback(() => setActiveView('videos'), []);
   const handleCancelConfirm = useCallback(() => setPendingConfirm(null), []);
 
-  // Auth restoring state — prevents flicker before Firebase restores persistent session
+  // Auth restoring state — seamless continuation of pre-hydration PWA splash
   if (!authInitialized) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#FBFDD8] dark:bg-[#0D1529] text-[#3B4C75] dark:text-[#CBD5EB] px-4">
-        <Loader2 className="h-6 w-6 animate-spin text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
-        <p className="text-sm font-medium">DersRotası hazırlanıyor...</p>
-      </div>
-    );
+    return <AppSplashScreen statusText="Oturum doğrulanıyor..." />;
   }
 
   // Theme-consistent Sign-In Screen (matches main app layout, palette & typography)
@@ -1090,14 +1324,28 @@ export default function App() {
         theme={state.theme}
         mobileOpen={mobileMenuOpen}
         desktopOpen={desktopSidebarOpen}
+        toolsOpen={toolsFolderOpen}
         onCloseMobile={handleCloseMobile}
-        onSelectView={setActiveView}
-        onSelectCourse={handleSelectCourse}
+        onSelectView={(view) => {
+          setActiveView(view);
+          setToolsFolderOpen(false);
+        }}
+        onToggleTools={() => setToolsFolderOpen((open) => !open)}
+        onSelectCourse={(courseId) => {
+          handleSelectCourse(courseId);
+          setToolsFolderOpen(false);
+        }}
         onRenameCourse={handleRenameCourse}
         onDeleteCourse={handleRequestDeleteCourse}
         onOpenTrash={handleOpenTrash}
         onOpenAddModal={handleOpenAddModal}
         onToggleTheme={handleToggleTheme}
+      />
+
+      <ToolsFolderDrawer
+        open={toolsFolderOpen}
+        sidebarOpen={desktopSidebarOpen}
+        onClose={() => setToolsFolderOpen(false)}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -1114,7 +1362,12 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setDesktopSidebarOpen((open) => !open)}
+              onClick={() =>
+                setDesktopSidebarOpen((open) => {
+                  if (open) setToolsFolderOpen(false);
+                  return !open;
+                })
+              }
               aria-expanded={desktopSidebarOpen}
               aria-label={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
               title={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
@@ -1214,16 +1467,20 @@ export default function App() {
           )}
 
           {googleUser && !cloudReady && cloudStatus === 'loading' ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-24 text-[#5A6B91] dark:text-[#96A9CA]">
-              <Loader2 className="h-6 w-6 animate-spin text-[#324E90] dark:text-[#53A2C7]" aria-hidden="true" />
-              <p className="text-sm font-medium">Firebase verileriniz yükleniyor...</p>
-            </div>
+            <WorkspaceLoadingSkeleton />
           ) : activeView === 'home' ? (
             <HomeDashboardView
               courses={activeCourses}
               activeCourseId={activeCourse?.id ?? null}
+              dailyLog={state.dailyLog}
+              reminderSettings={effectiveReminderSettings}
+              notificationPermission={notificationPermission}
               onSelectCourseView={handleSelectCourseView}
               onToggleCompleteInCourse={handleToggleCompleteInCourse}
+              onAdjustCourseToExamDate={handleAdjustCourseToExamDate}
+              onUpdateReminderSettings={handleUpdateReminderSettings}
+              onRequestNotificationPermission={handleRequestNotificationPermission}
+              onSendTestNotification={handleSendTestNotification}
               onLoadSampleCourses={handleLoadSampleCourses}
             />
           ) : !activeCourse ? (
