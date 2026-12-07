@@ -21,7 +21,7 @@ export const AppSplashScreen = memo(function AppSplashScreen({
       <div aria-hidden="true" />
 
       <div className="flex flex-col items-center justify-center gap-[18px] text-center">
-        <div className="h-[76px] w-[76px] rounded-[20px] p-1.5 bg-surface border border-line-strong dark:border-line shadow-[0_12px_28px_-12px_rgba(22,35,66,0.22)] dark:shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55)] flex items-center justify-center">
+        <div className="h-[76px] w-[76px] rounded-[20px] p-1.5 bg-surface border border-line-strong dark:border-line shadow-[0_12px_28px_-12px_rgba(11,43,51,0.22)] dark:shadow-[0_12px_28px_-12px_rgba(0,0,0,0.55)] flex items-center justify-center">
           <img
             src="/favicon.svg"
             alt="DersRotası"

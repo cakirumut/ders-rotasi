@@ -1,5 +1,68 @@
 import type { StudyAppState } from '../types/study';
+import { getEffectiveVideoSeconds } from './scheduler';
 import { computeManualCompletionMinutes } from './studyStats';
+
+/**
+ * True when playback progress reached >= 98% or within 3 seconds of the end.
+ */
+export function shouldAutoCompleteVideo(
+  watchedSeconds: number,
+  durationSeconds: number
+): boolean {
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return false;
+  const dur = Math.round(durationSeconds);
+  const clamped = Math.max(0, Math.min(dur, Math.round(watchedSeconds)));
+  return clamped >= Math.max(dur - 3, Math.floor(dur * 0.98));
+}
+
+/**
+ * Calculates real wall-clock seconds watched between two playback ticks,
+ * scaled by playbackSpeed and bounded by actual elapsed wall time so
+ * fast-forward seeks do not fabricate study minutes.
+ */
+export function computeCappedWallClockDeltaSeconds(
+  prevVideoSec: number,
+  nextVideoSec: number,
+  elapsedWallMs: number | null,
+  playbackSpeed: number
+): number {
+  if (nextVideoSec <= prevVideoSec) return 0;
+  const videoDelta = nextVideoSec - prevVideoSec;
+  if (videoDelta > 15) return 0;
+
+  const speed = Math.max(0.5, Math.min(3, playbackSpeed || 1));
+  const expectedWallSec = videoDelta / speed;
+
+  if (elapsedWallMs !== null && Number.isFinite(elapsedWallMs) && elapsedWallMs >= 0) {
+    const maxAllowedWallSec = elapsedWallMs / 1000 + 0.6;
+    return Math.max(0, Math.min(expectedWallSec, maxAllowedWallSec));
+  }
+
+  return expectedWallSec;
+}
+
+/**
+ * Calculates remaining unlogged effective minutes when a video reaches auto-completion or ends.
+ */
+export function computeRemainingCompletionMinutes(
+  durationSeconds: number,
+  initialWatchedSeconds: number,
+  playbackSpeed: number,
+  alreadyLoggedMinutes: number
+): number {
+  const dur = Math.max(0, Math.round(durationSeconds));
+  const initialWatched = Math.max(0, Math.min(dur, Math.round(initialWatchedSeconds)));
+  const unloggedVideoSeconds = Math.max(0, dur - initialWatched);
+  if (unloggedVideoSeconds <= 0) return 0;
+
+  const speed = Math.max(0.5, Math.min(3, playbackSpeed || 1));
+  const effSeconds = getEffectiveVideoSeconds(unloggedVideoSeconds, {
+    playbackSpeed: speed,
+    bufferMinutesPerVideo: 0,
+  });
+  const targetEffectiveMins = Math.max(1, Math.round(effSeconds / 60));
+  return Math.max(0, targetEffectiveMins - Math.max(0, Math.round(alreadyLoggedMinutes)));
+}
 
 /**
  * Pure state transition for manual video completion toggle.
@@ -117,8 +180,7 @@ export function applyWatchedSecondsUpdate(
           : v.durationSeconds;
 
       const clamped = Math.max(0, Math.min(nextDuration, Math.round(watchedSeconds)));
-      const reachedEnd =
-        nextDuration > 0 && clamped >= Math.max(nextDuration - 3, Math.floor(nextDuration * 0.98));
+      const reachedEnd = shouldAutoCompleteVideo(clamped, nextDuration);
 
       const nextCompleted = v.completed || reachedEnd;
       const nextWatched = nextCompleted ? nextDuration : clamped;

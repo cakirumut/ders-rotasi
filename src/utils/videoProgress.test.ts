@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSeedState } from '../data/seedData';
-import { applyToggleVideoComplete, applyWatchedSecondsUpdate } from './videoProgress';
+import {
+  applyToggleVideoComplete,
+  applyWatchedSecondsUpdate,
+  computeCappedWallClockDeltaSeconds,
+  computeRemainingCompletionMinutes,
+  shouldAutoCompleteVideo,
+} from './videoProgress';
 
 test('applyWatchedSecondsUpdate returns same state reference on no-op updates', () => {
   const state = createSeedState('2026-12-02');
@@ -106,3 +112,26 @@ test('applyToggleVideoComplete prevents minute inflation on uncheck and reverts 
   assert.equal(revertedPast.dailyLog['2026-12-08'].completedVideos, 0);
 });
 
+test('computeCappedWallClockDeltaSeconds scales by speed and prevents fake seek inflation', () => {
+  // Normal 2x playback: 2s video in 1000ms wall time -> 1s study time
+  assert.equal(computeCappedWallClockDeltaSeconds(10, 12, 1000, 2), 1);
+  // Normal 0.5x playback: 1s video after 2000ms wall time -> 2s study time
+  assert.equal(computeCappedWallClockDeltaSeconds(10, 11, 2000, 0.5), 2);
+  // Fast-forward seek (+10s in 400ms) -> capped at <= 1s wall time instead of 10s
+  assert.equal(computeCappedWallClockDeltaSeconds(10, 20, 400, 1), 1);
+  // Large jump (>15s) -> 0
+  assert.equal(computeCappedWallClockDeltaSeconds(10, 40, 400, 1), 0);
+});
+
+test('shouldAutoCompleteVideo and computeRemainingCompletionMinutes settle short and 98%-completed videos', () => {
+  assert.equal(shouldAutoCompleteVideo(597, 600), true);
+  assert.equal(shouldAutoCompleteVideo(590, 600), false);
+  assert.equal(shouldAutoCompleteVideo(98, 100), true);
+  assert.equal(shouldAutoCompleteVideo(96, 100), false);
+  // 45s short video reaching 98% before 60s tick still gets 1 minute
+  assert.equal(computeRemainingCompletionMinutes(45, 0, 1, 0), 1);
+  // 20-min (1200s) video at 2x speed (10m effective), 9m already logged via ticks -> 1m remaining
+  assert.equal(computeRemainingCompletionMinutes(1200, 0, 2, 9), 1);
+  // Already resumed from 600s of 1200s at 1x speed (10m remaining), 10m logged -> 0 remaining
+  assert.equal(computeRemainingCompletionMinutes(1200, 600, 1, 10), 0);
+});

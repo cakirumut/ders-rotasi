@@ -19,6 +19,11 @@ import {
 import { getEffectiveVideoSeconds } from '../utils/scheduler';
 import { computeManualCompletionMinutes } from '../utils/studyStats';
 import {
+  computeCappedWallClockDeltaSeconds,
+  computeRemainingCompletionMinutes,
+  shouldAutoCompleteVideo,
+} from '../utils/videoProgress';
+import {
   YouTubeSyncPlayer,
   type PlayerSyncStatus,
   type YouTubeSyncPlayerHandle,
@@ -89,11 +94,15 @@ export const StudioView = React.memo(function StudioView({
   const lastPersistMsRef = useRef<number>(0);
   const isScrubbingRef = useRef<boolean>(false);
   const lastPlaybackTickSecRef = useRef<number | null>(null);
+  const lastPlaybackTickMsRef = useRef<number | null>(null);
   const pendingPlaybackSecRef = useRef<number>(0);
   const loggedMinutesForVideoRef = useRef<number>(0);
+  const settledCompletionRef = useRef<boolean>(Boolean(video?.completed));
   const initialWatchedAtMountRef = useRef<number>(
     video ? (video.completed ? video.durationSeconds : video.watchedSeconds || 0) : 0
   );
+  const onLogStudyMinutesRef = useRef(onLogStudyMinutes);
+  onLogStudyMinutesRef.current = onLogStudyMinutes;
 
   const [liveSeconds, setLiveSeconds] = useState<number>(() =>
     video ? (video.completed ? video.durationSeconds : video.watchedSeconds) : 0
@@ -106,10 +115,29 @@ export const StudioView = React.memo(function StudioView({
 
   const prevCompletedRef = useRef<boolean>(Boolean(video?.completed));
 
+  const flushPartialPendingSeconds = useCallback(() => {
+    if (!settledCompletionRef.current && pendingPlaybackSecRef.current >= 30) {
+      const roundedMins = Math.round(pendingPlaybackSecRef.current / 60);
+      if (roundedMins > 0) {
+        loggedMinutesForVideoRef.current += roundedMins;
+        onLogStudyMinutesRef.current(roundedMins);
+      }
+    }
+    pendingPlaybackSecRef.current = 0;
+  }, []);
+
+  // Flush any trailing >=30s partial watch time when switching videos or leaving StudioView
+  useEffect(() => {
+    return () => {
+      flushPartialPendingSeconds();
+    };
+  }, [course.id, video?.id, flushPartialPendingSeconds]);
+
   // Sync local liveSeconds when user switches active course or video
   useEffect(() => {
     if (!video) return;
     prevCompletedRef.current = video.completed;
+    settledCompletionRef.current = Boolean(video.completed);
     const baselineWatched = video.completed ? video.durationSeconds : video.watchedSeconds || 0;
     initialWatchedAtMountRef.current = baselineWatched;
     setLiveSeconds(baselineWatched);
@@ -117,6 +145,7 @@ export const StudioView = React.memo(function StudioView({
     setSyncStatus('ready');
     lastPersistMsRef.current = 0;
     lastPlaybackTickSecRef.current = null;
+    lastPlaybackTickMsRef.current = null;
     pendingPlaybackSecRef.current = 0;
     loggedMinutesForVideoRef.current = 0;
   }, [course.id, video?.id]);
@@ -127,8 +156,17 @@ export const StudioView = React.memo(function StudioView({
     prevCompletedRef.current = video.completed;
 
     if (!prevCompleted && video.completed) {
+      // If toggled complete manually, applyToggleVideoComplete already logged minutes; mark settled
+      settledCompletionRef.current = true;
+      pendingPlaybackSecRef.current = 0;
       setLiveSeconds(video.durationSeconds);
     } else if (prevCompleted && !video.completed) {
+      settledCompletionRef.current = false;
+      initialWatchedAtMountRef.current = 0;
+      loggedMinutesForVideoRef.current = 0;
+      pendingPlaybackSecRef.current = 0;
+      lastPlaybackTickSecRef.current = null;
+      lastPlaybackTickMsRef.current = null;
       setLiveSeconds(video.watchedSeconds);
     } else if (!video.completed && syncStatus !== 'playing' && syncStatus !== 'loading') {
       setLiveSeconds(video.watchedSeconds);
@@ -157,28 +195,47 @@ export const StudioView = React.memo(function StudioView({
       const roundedCur = Math.max(0, Math.min(resolvedDuration, Math.round(currentSec)));
       setLiveSeconds(roundedCur);
 
-      // Accumulate real wall-clock watch time during playback (adjusted for playbackSpeed, ignoring large seeks)
-      if (status === 'playing' && !video.completed) {
+      const now = Date.now();
+
+      // Accumulate real wall-clock watch time during playback (scaled by speed, bounded by elapsed wall time)
+      if (status === 'playing' && !video.completed && !settledCompletionRef.current) {
         const prevTick = lastPlaybackTickSecRef.current;
-        if (prevTick !== null && roundedCur > prevTick && roundedCur - prevTick <= 15) {
-          const speed = Math.max(0.5, Math.min(3, course.plan.playbackSpeed || 1));
-          pendingPlaybackSecRef.current += (roundedCur - prevTick) / speed;
-          if (pendingPlaybackSecRef.current >= 60) {
-            const minsToLog = Math.floor(pendingPlaybackSecRef.current / 60);
-            pendingPlaybackSecRef.current %= 60;
-            loggedMinutesForVideoRef.current += minsToLog;
-            onLogStudyMinutes(minsToLog);
+        if (prevTick !== null && roundedCur > prevTick) {
+          const elapsedMs =
+            lastPlaybackTickMsRef.current !== null ? now - lastPlaybackTickMsRef.current : null;
+          const wallDelta = computeCappedWallClockDeltaSeconds(
+            prevTick,
+            roundedCur,
+            elapsedMs,
+            course.plan.playbackSpeed
+          );
+          if (wallDelta > 0) {
+            pendingPlaybackSecRef.current += wallDelta;
+            if (pendingPlaybackSecRef.current >= 60) {
+              const minsToLog = Math.floor(pendingPlaybackSecRef.current / 60);
+              pendingPlaybackSecRef.current %= 60;
+              loggedMinutesForVideoRef.current += minsToLog;
+              onLogStudyMinutes(minsToLog);
+            }
           }
+          lastPlaybackTickSecRef.current = roundedCur;
+          lastPlaybackTickMsRef.current = now;
+        } else if (prevTick === null || roundedCur < prevTick) {
+          lastPlaybackTickSecRef.current = roundedCur;
+          lastPlaybackTickMsRef.current = now;
         }
-        lastPlaybackTickSecRef.current = roundedCur;
       } else {
         lastPlaybackTickSecRef.current = null;
+        lastPlaybackTickMsRef.current = null;
       }
 
-      const now = Date.now();
+      const willAutoComplete =
+        !video.completed && shouldAutoCompleteVideo(roundedCur, resolvedDuration);
+
       const shouldPersist =
         status === 'paused' ||
         status === 'ended' ||
+        willAutoComplete ||
         now - lastPersistMsRef.current >= 2000;
 
       const hasDurationUpdate = durationSec > 10 && resolvedDuration !== video.durationSeconds;
@@ -199,6 +256,22 @@ export const StudioView = React.memo(function StudioView({
           durationSec > 10 ? resolvedDuration : undefined
         );
       }
+
+      // Immediately settle any remaining unlogged minutes right when >=98% auto-completion triggers
+      if (willAutoComplete && !settledCompletionRef.current) {
+        settledCompletionRef.current = true;
+        pendingPlaybackSecRef.current = 0;
+        const remainingMinToLog = computeRemainingCompletionMinutes(
+          resolvedDuration,
+          initialWatchedAtMountRef.current,
+          course.plan.playbackSpeed,
+          loggedMinutesForVideoRef.current
+        );
+        if (remainingMinToLog > 0) {
+          loggedMinutesForVideoRef.current += remainingMinToLog;
+          onLogStudyMinutes(remainingMinToLog);
+        }
+      }
     },
     [video, course.plan.playbackSpeed, onUpdateWatchedSeconds, onLogStudyMinutes]
   );
@@ -208,26 +281,17 @@ export const StudioView = React.memo(function StudioView({
       if (!video) return;
       if (ytVideoId && video.youtubeId && ytVideoId !== video.youtubeId) return;
       const finalDur = durationSec > 10 ? Math.round(durationSec) : video.durationSeconds;
-      const wasAlreadyCompleted = video.completed;
       setLiveSeconds(finalDur);
       setLiveDuration(finalDur);
       onUpdateWatchedSeconds(video.id, finalDur, finalDur);
-      if (!wasAlreadyCompleted) {
-        const speed = Math.max(0.5, Math.min(3, course.plan.playbackSpeed || 1));
-        const unloggedVideoSecondsAtMount = Math.max(0, finalDur - initialWatchedAtMountRef.current);
-        const targetEffectiveMins =
-          unloggedVideoSecondsAtMount > 0
-            ? Math.max(
-                1,
-                Math.round(
-                  getEffectiveVideoSeconds(unloggedVideoSecondsAtMount, {
-                    playbackSpeed: speed,
-                    bufferMinutesPerVideo: 0,
-                  }) / 60
-                )
-              )
-            : 0;
-        const remainingMinToLog = Math.max(0, targetEffectiveMins - loggedMinutesForVideoRef.current);
+      if (!settledCompletionRef.current) {
+        settledCompletionRef.current = true;
+        const remainingMinToLog = computeRemainingCompletionMinutes(
+          finalDur,
+          initialWatchedAtMountRef.current,
+          course.plan.playbackSpeed,
+          loggedMinutesForVideoRef.current
+        );
         if (remainingMinToLog > 0) {
           loggedMinutesForVideoRef.current += remainingMinToLog;
           onLogStudyMinutes(remainingMinToLog);
@@ -286,6 +350,23 @@ export const StudioView = React.memo(function StudioView({
     onUpdateWatchedSeconds(video.id, clamped);
     if (hasYouTubePlayer) {
       playerRef.current?.seekTo(clamped);
+    } else if (
+      !video.completed &&
+      !settledCompletionRef.current &&
+      shouldAutoCompleteVideo(clamped, displayDuration)
+    ) {
+      settledCompletionRef.current = true;
+      pendingPlaybackSecRef.current = 0;
+      const remainingMin = computeRemainingCompletionMinutes(
+        displayDuration,
+        initialWatchedAtMountRef.current,
+        course.plan.playbackSpeed,
+        loggedMinutesForVideoRef.current
+      );
+      if (remainingMin > 0) {
+        loggedMinutesForVideoRef.current += remainingMin;
+        onLogStudyMinutes(remainingMin);
+      }
     }
   };
 
@@ -293,7 +374,7 @@ export const StudioView = React.memo(function StudioView({
     const nextTarget = Math.max(0, Math.min(displayDuration, watchedSec + deltaSeconds));
     const actualDelta = nextTarget - watchedSec;
     commitSeek(nextTarget);
-    if (actualDelta >= 60 && !video.completed) {
+    if (!video.completed && !settledCompletionRef.current && actualDelta >= 60) {
       const mins = computeManualCompletionMinutes(
         actualDelta,
         0,
@@ -413,19 +494,19 @@ export const StudioView = React.memo(function StudioView({
               onVideoEnded={handleVideoEnded}
             />
           ) : (
-            <div className="p-6 sm:p-8 bg-[#162342] dark:bg-[#0D1529] text-[#FBFDD8] space-y-6">
+            <div className="p-6 sm:p-8 bg-[#0B2B33] dark:bg-[#061A1F] text-[#E6F3F1] space-y-6">
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
-                  <p className="text-xs text-[#96A9CA]">Etkileşimli Video İlerleme Takibi</p>
-                  <p className="font-display text-lg font-semibold text-[#FBFDD8]">{video.title}</p>
+                  <p className="text-xs text-[#8EB0B4]">Etkileşimli Video İlerleme Takibi</p>
+                  <p className="font-display text-lg font-semibold text-[#E6F3F1]">{video.title}</p>
                 </div>
-                <span className="font-mono text-lg font-semibold tabular-nums text-[#CFD661] shrink-0">
+                <span className="font-mono text-lg font-semibold tabular-nums text-[#7CC8EA] shrink-0">
                   %{pct}
                 </span>
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-mono tabular-nums text-[#CBD5EB]">
+                <div className="flex items-center justify-between text-xs font-mono tabular-nums text-[#C2DAD8]">
                   <span>İzlenen: {formatDurationClock(watchedSec)}</span>
                   <span>Toplam: {formatDurationClock(displayDuration)}</span>
                 </div>
@@ -437,7 +518,7 @@ export const StudioView = React.memo(function StudioView({
                   step={15}
                   value={watchedSec}
                   onChange={(e) => commitSeek(Number(e.target.value))}
-                  className="w-full accent-[#53A2C7] cursor-pointer"
+                  className="w-full accent-[#4CC3D1] cursor-pointer"
                 />
               </div>
 
@@ -445,14 +526,14 @@ export const StudioView = React.memo(function StudioView({
                 <button
                   type="button"
                   onClick={() => handleStepWatched(5 * 60)}
-                  className="rounded-lg bg-[#243766] hover:bg-[#324E90] px-3 py-2 font-mono text-xs text-[#FBFDD8] transition-colors whitespace-nowrap"
+                  className="rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] px-3 py-2 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
                 >
                   +5 dk ilerle
                 </button>
                 <button
                   type="button"
                   onClick={() => handleStepWatched(15 * 60)}
-                  className="rounded-lg bg-[#243766] hover:bg-[#324E90] px-3 py-2 font-mono text-xs text-[#FBFDD8] transition-colors whitespace-nowrap"
+                  className="rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] px-3 py-2 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
                 >
                   +15 dk ilerle
                 </button>
@@ -460,7 +541,7 @@ export const StudioView = React.memo(function StudioView({
                   <button
                     type="button"
                     onClick={() => commitSeek(0)}
-                    className="rounded-lg border border-[#3A5699] px-3 py-2 text-xs text-[#CBD5EB] hover:text-[#FBFDD8] hover:border-[#53A2C7] transition-colors whitespace-nowrap"
+                    className="rounded-lg border border-[#2A5965] px-3 py-2 text-xs text-[#C2DAD8] hover:text-[#E6F3F1] hover:border-[#4CC3D1] transition-colors whitespace-nowrap"
                   >
                     Sıfırla
                   </button>

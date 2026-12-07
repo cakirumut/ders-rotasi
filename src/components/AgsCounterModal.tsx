@@ -255,7 +255,7 @@ export const AgsCounterModal = memo(function AgsCounterModal({
                 value={padCountdownValue(activeParts.minutes)}
                 label="Dakika"
                 ratio={activeParts.isPassed ? 0 : activeParts.minutes / 60}
-                strokeClass="stroke-[#8E991F] dark:stroke-[#83B9D4]"
+                strokeClass="stroke-primary"
               />
               <CountdownDial
                 value={padCountdownValue(activeParts.seconds)}

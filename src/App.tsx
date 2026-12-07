@@ -405,7 +405,7 @@ export default function App() {
       window.localStorage.setItem('dersrotasi-theme', state.theme);
       const themeMeta = document.querySelector('meta[name="theme-color"]');
       if (themeMeta) {
-        themeMeta.setAttribute('content', state.theme === 'dark' ? '#0D1529' : '#324E90');
+        themeMeta.setAttribute('content', state.theme === 'dark' ? '#061A1F' : '#0E6B78');
       }
     } catch {
       // Ignore storage errors

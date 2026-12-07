@@ -2,24 +2,24 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --page: #FBFDD8;
+  --page: #EDF2EF;
   --surface: #FFFFFF;
-  --surface-hover: #F4F6D2;
-  --surface-tint: #EFF2C8;
-  --line: #E2E6B8;
-  --line-strong: #DCE0AC;
-  --ink: #162342;
-  --ink-body: #3B4C75;
-  --ink-muted: #5A6B91;
-  --primary: #324E90;
-  --primary-hover: #273E75;
-  --on-primary: #FBFDD8;
-  --accent: #CFD661;
-  --success: #059669;
-  --success-hover: #047857;
-  --success-ink: #047857;
-  --success-soft: #ECFDF5;
-  --success-line: #A7F3D0;
+  --surface-hover: #E2EAE6;
+  --surface-tint: #D6EBF4;
+  --line: #CFDAD5;
+  --line-strong: #B9C9C3;
+  --ink: #0B2B33;
+  --ink-body: #2C4B52;
+  --ink-muted: #4F6A70;
+  --primary: #0E6B78;
+  --primary-hover: #0A5964;
+  --on-primary: #FFFFFF;
+  --accent: #5BB6DB;
+  --success: #2F7D32;
+  --success-hover: #256628;
+  --success-ink: #2F7D32;
+  --success-soft: #EEF7EE;
+  --success-line: #BFE3C0;
   --warning: #D97706;
   --warning-hover: #B45309;
   --warning-ink: #B45309;
@@ -33,24 +33,24 @@
 }
 
 .dark {
-  --page: #0D1529;
-  --surface: #131E3A;
-  --surface-hover: #1A284C;
-  --surface-tint: #1A284C;
-  --line: #243766;
-  --line-strong: #2A3F73;
-  --ink: #FBFDD8;
-  --ink-body: #CBD5EB;
-  --ink-muted: #96A9CA;
-  --primary: #53A2C7;
-  --primary-hover: #66B2D5;
-  --on-primary: #0D1529;
-  --accent: #CFD661;
-  --success: #10B981;
-  --success-hover: #059669;
-  --success-ink: #34D399;
-  --success-soft: rgba(6, 78, 59, 0.3);
-  --success-line: rgba(6, 95, 70, 0.65);
+  --page: #061A1F;
+  --surface: #0C262D;
+  --surface-hover: #12333B;
+  --surface-tint: #134552;
+  --line: #1E4650;
+  --line-strong: #2A5965;
+  --ink: #E6F3F1;
+  --ink-body: #C2DAD8;
+  --ink-muted: #8EB0B4;
+  --primary: #4CC3D1;
+  --primary-hover: #6FD3DE;
+  --on-primary: #061A1F;
+  --accent: #7CC8EA;
+  --success: #5CB85C;
+  --success-hover: #3F9F44;
+  --success-ink: #86D67A;
+  --success-soft: rgba(46, 125, 50, 0.28);
+  --success-line: rgba(76, 175, 80, 0.5);
   --warning: #D97706;
   --warning-hover: #F59E0B;
   --warning-ink: #FBBF24;
@@ -67,10 +67,10 @@
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-brand-cream: #FBFDD8;
-  --color-brand-lime: #CFD661;
-  --color-brand-sky: #53A2C7;
-  --color-brand-navy: #324E90;
+  --color-brand-cream: #EDF2EF;
+  --color-brand-lime: #5BB6DB;
+  --color-brand-sky: #3FA9BE;
+  --color-brand-navy: #0E4A57;
 }
 
 @theme inline {

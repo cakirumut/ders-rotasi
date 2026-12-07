@@ -405,20 +405,20 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
     if (!isValidYouTubeVideoId(videoId)) return null;
 
     return (
-      <div className="relative aspect-video w-full bg-[#0D1529]">
+      <div className="relative aspect-video w-full bg-[#061A1F]">
         <div
           ref={containerRef}
           aria-label={`${title} video oynatıcısı`}
           className="h-full w-full"
         />
         {embedError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#0D1529] p-6 text-center text-[#FBFDD8]">
-            <p className="max-w-md text-xs leading-relaxed text-[#CBD5EB]">{embedError}</p>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#061A1F] p-6 text-center text-[#E6F3F1]">
+            <p className="max-w-md text-xs leading-relaxed text-[#C2DAD8]">{embedError}</p>
             <a
               href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#53A2C7] px-4 py-2 text-xs font-semibold text-[#0D1529] hover:bg-[#66B2D5] transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#4CC3D1] px-4 py-2 text-xs font-semibold text-[#061A1F] hover:bg-[#6FD3DE] transition-colors"
             >
               <span>YouTube&apos;da İzle</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
