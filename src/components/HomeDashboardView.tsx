@@ -123,7 +123,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 onClick={() =>
                   onSelectCourseView(resume.course.id, 'studio', resume.video.id)
                 }
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-5 py-3 text-sm font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
               >
                 <MonitorPlay className="h-4 w-4" aria-hidden="true" />
                 <span>Çalışma Ortamında Devam Et</span>
@@ -151,7 +151,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <h2 className="font-display text-lg font-bold text-ink">
                   Tüm videoların tamamlandı
                 </h2>
-                <p className="text-xs text-ink-body">
+                <p className="text-xs sm:text-sm text-ink-body">
                   Aktif oynatma listelerindeki tüm videoları bitirdin.
                 </p>
               </div>
@@ -160,7 +160,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
               <button
                 type="button"
                 onClick={onOpenAddPlaylist}
-                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors whitespace-nowrap shrink-0"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 <span>Liste Ekle</span>
@@ -215,7 +215,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
               <p className="font-display text-base font-bold text-ink">
                 Tebrikler! Bugünkü tüm derslerini tamamladın.
               </p>
-              <p className="text-xs text-ink-body">
+              <p className="text-xs sm:text-sm text-ink-body">
                 Bugün için planlanan {todayStats.completedVideos} videoyu (
                 {formatDurationTurkish(todayStats.totalEffectiveSeconds)}) bitirdin.
               </p>
@@ -235,7 +235,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <h3 className="font-display text-base font-bold text-ink">
                   Henüz çalışma planın yok
                 </h3>
-                <p className="text-xs text-ink-muted leading-relaxed">
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
                   Başlamak için bir YouTube oynatma listesi ekle.
                 </p>
               </div>
@@ -243,7 +243,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <button
                   type="button"
                   onClick={onOpenAddPlaylist}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                  className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs sm:text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Liste Ekle</span>
@@ -263,7 +263,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <h3 className="font-display text-base font-bold text-ink">
                   Harika! Planlı tüm derslerin videolarını bitirdin.
                 </h3>
-                <p className="text-xs text-ink-body">
+                <p className="text-xs sm:text-sm text-ink-body">
                   Yeni bir oynatma listesi ekleyerek devam edebilirsin.
                 </p>
               </div>
@@ -271,7 +271,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <button
                   type="button"
                   onClick={onOpenAddPlaylist}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                  className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Liste Ekle</span>
@@ -288,7 +288,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <h3 className="font-display text-base font-bold text-ink">
                   Bugün için takvimli bir ders planı yok
                 </h3>
-                <p className="text-xs text-ink-muted max-w-md mx-auto leading-relaxed">
+                <p className="text-xs sm:text-sm text-ink-muted max-w-md mx-auto leading-relaxed">
                   Serbest çalışma modundaki derslerine aşağıdan devam edebilir veya günlük programlı bir liste ekleyebilirsin.
                 </p>
               </div>
@@ -296,7 +296,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <button
                   type="button"
                   onClick={onOpenAddPlaylist}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                  className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Liste Ekle</span>
@@ -313,7 +313,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <h3 className="font-display text-base font-bold text-ink">
                   Bugün için planlanmış video bulunmuyor
                 </h3>
-                <p className="text-xs text-ink-muted">
+                <p className="text-xs sm:text-sm text-ink-muted">
                   {data.nextPlannedDate
                     ? `Bir sonraki planlı çalışma günü: ${formatTurkishDate(data.nextPlannedDate)}.`
                     : 'Çalışma günlerini ve günlük hedefini Çizelge sekmesinden düzenleyebilirsin.'}
@@ -323,7 +323,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                 <button
                   type="button"
                   onClick={() => onSelectCourseView(firstPlannableCourse.id, 'schedule')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
                 >
                   <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Çalışma Çizelgesini Aç</span>
@@ -358,7 +358,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                           ? `"${video.title}" tamamlandı işaretini kaldır`
                           : `"${video.title}" videosunu tamamlandı olarak işaretle`
                       }
-                      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
+                      className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                     >
                       <span
                         className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
@@ -464,7 +464,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                     onClick={() => onToggleCompleteInCourse(course.id, video.id)}
                     aria-pressed={video.completed}
                     aria-label={`"${video.title}" gecikmiş videosunu tamamlandı olarak işaretle`}
-                    className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
+                    className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                   >
                     <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-line-strong bg-surface dark:bg-page" />
                   </button>
@@ -507,7 +507,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
       {/* Section 3: Free-Mode Courses (Excluded from Daily Plan) */}
       {data.freeCourses.length > 0 && (
         <section className="space-y-3" aria-labelledby="free-courses-heading">
-          <div className="flex items-baseline justify-between gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <h2
               id="free-courses-heading"
               className="font-display text-base font-bold text-ink"

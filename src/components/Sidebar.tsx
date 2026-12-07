@@ -12,6 +12,7 @@ import {
   ListVideo,
   MonitorPlay,
   Moon,
+  MoreVertical,
   Pencil,
   Plus,
   Sun,
@@ -80,6 +81,10 @@ export const Sidebar = memo(function Sidebar({
   const [editingTitle, setEditingTitle] = React.useState('');
   const [selectedCategory, setSelectedCategory] = React.useState<string>('ALL');
   const [completedExpanded, setCompletedExpanded] = React.useState<boolean>(true);
+  const [openMenuCourseId, setOpenMenuCourseId] = React.useState<string | null>(null);
+  const [openMenuUpward, setOpenMenuUpward] = React.useState<boolean>(false);
+  const activeMenuRef = React.useRef<HTMLDivElement | null>(null);
+  const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
 
   const categoryChips = React.useMemo(
     () => getSidebarCategoryChips(courses, categories),
@@ -114,6 +119,35 @@ export const Sidebar = memo(function Sidebar({
     }
   }, [courses, editingCourseId]);
 
+  React.useEffect(() => {
+    if (openMenuCourseId && !filteredCourses.some((c) => c.id === openMenuCourseId)) {
+      setOpenMenuCourseId(null);
+    }
+  }, [filteredCourses, openMenuCourseId]);
+
+  React.useEffect(() => {
+    if (!openMenuCourseId) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      if (activeMenuRef.current && !activeMenuRef.current.contains(e.target as Node)) {
+        setOpenMenuCourseId(null);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenuCourseId(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenuCourseId]);
+
   const startEditing = (course: CoursePlaylist) => {
     setEditingCourseId(course.id);
     setEditingTitle(course.title);
@@ -137,21 +171,21 @@ export const Sidebar = memo(function Sidebar({
     const scopeIds = list.map((c) => c.id);
 
     return (
-      <ul className="space-y-1.5">
+      <ul className="divide-y divide-line">
         {list.map((course, idx) => {
           const isSelected = course.id === activeCourseId;
           const isEditing = editingCourseId === course.id;
+          const isMenuOpen = openMenuCourseId === course.id;
           const pct = getCourseCompletionPercent(course);
-          const categoryLabel = normalizeCourseCategory(course.category);
           const isFirst = idx === 0;
           const isLast = idx === list.length - 1;
 
           if (isEditing) {
             return (
-              <li key={course.id}>
+              <li key={course.id} className="py-1">
                 <form
                   onSubmit={(e) => submitEditing(e, course.id)}
-                  className="flex items-center gap-1 rounded-lg bg-surface-hover px-2 py-1.5"
+                  className="flex items-center gap-1 rounded-md bg-surface-hover px-2 py-1"
                 >
                   <input
                     type="text"
@@ -170,7 +204,7 @@ export const Sidebar = memo(function Sidebar({
                     disabled={!editingTitle.trim()}
                     aria-label="Yeni adı kaydet"
                     title="Kaydet"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-primary hover:bg-primary-hover text-on-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary hover:bg-primary-hover text-on-primary disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     <Check className="h-3.5 w-3.5" />
                   </button>
@@ -179,7 +213,7 @@ export const Sidebar = memo(function Sidebar({
                     onClick={cancelEditing}
                     aria-label="Düzenlemeyi iptal et"
                     title="İptal"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface/70 transition-colors"
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-ink-muted hover:bg-surface/70 transition-colors"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -192,7 +226,9 @@ export const Sidebar = memo(function Sidebar({
             <li
               key={course.id}
               data-testid={`sidebar-course-${course.id}`}
-              className={`rounded-lg transition-colors ${
+              className={`relative flex items-center gap-1 rounded-md transition-colors ${
+                isMenuOpen ? 'z-20' : ''
+              } ${
                 isSelected
                   ? 'bg-primary/10 dark:bg-primary/15'
                   : 'hover:bg-surface-hover/70'
@@ -201,16 +237,19 @@ export const Sidebar = memo(function Sidebar({
               <button
                 type="button"
                 onClick={() => {
+                  setOpenMenuCourseId(null);
                   onSelectCourse(course.id);
                   onCloseMobile();
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-t-lg px-2.5 pt-2 pb-1 text-left text-sm transition-colors ${
+                className={`flex min-h-[38px] flex-1 min-w-0 items-center justify-between gap-2 pl-2.5 pr-1 py-2 text-left text-sm transition-colors ${
                   isSelected
                     ? 'font-semibold text-primary dark:text-ink'
                     : 'text-ink-body hover:text-ink'
                 }`}
               >
-                <span className="truncate">{course.title}</span>
+                <span className="truncate" title={course.title}>
+                  {course.title}
+                </span>
                 <span
                   className={`font-mono text-xs tabular-nums shrink-0 ${
                     isCompletedGroup
@@ -224,58 +263,103 @@ export const Sidebar = memo(function Sidebar({
                 </span>
               </button>
 
-              <div className="flex items-center justify-between gap-1 px-2 pb-1.5">
-                <span
-                  title={categoryLabel}
-                  className={`inline-flex items-center max-w-[104px] truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                    isSelected
-                      ? 'bg-surface/80 text-primary dark:text-accent'
-                      : 'bg-surface-tint text-ink-muted'
+              <div
+                ref={(el) => {
+                  if (isMenuOpen) activeMenuRef.current = el;
+                }}
+                className="relative shrink-0 pr-1"
+              >
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isMenuOpen) {
+                      setOpenMenuCourseId(null);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const containerRect = scrollContainerRef.current?.getBoundingClientRect();
+                    const bottomLimit = containerRect?.bottom ?? window.innerHeight;
+                    const topLimit = containerRect?.top ?? 0;
+                    const spaceBelow = bottomLimit - rect.bottom;
+                    const spaceAbove = rect.top - topLimit;
+                    setOpenMenuUpward(spaceBelow < 175 && spaceAbove > spaceBelow);
+                    setOpenMenuCourseId(course.id);
+                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={isMenuOpen}
+                  aria-label={`"${course.title}" listesi işlemleri`}
+                  title="İşlemler"
+                  className={`inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+                    isMenuOpen
+                      ? 'bg-surface-hover text-ink opacity-100'
+                      : 'text-ink-muted opacity-70 hover:bg-surface-hover hover:text-ink hover:opacity-100'
                   }`}
                 >
-                  {categoryLabel}
-                </span>
+                  <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                </button>
 
-                <div className="flex items-center gap-0.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={isFirst}
-                    onClick={() => onMoveCourse(course.id, 'up', scopeIds)}
-                    aria-label={`"${course.title}" listesini yukarı taşı`}
-                    title="Yukarı taşı"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-surface-hover hover:text-ink hover:opacity-100 disabled:opacity-25 disabled:pointer-events-none transition-colors"
+                {isMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label={`"${course.title}" işlemleri`}
+                    className={`absolute right-1 z-30 w-44 rounded-lg border border-line-strong bg-surface p-1 shadow-lg ${
+                      openMenuUpward ? 'bottom-full mb-1' : 'top-full mt-1'
+                    }`}
                   >
-                    <ArrowUp className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isLast}
-                    onClick={() => onMoveCourse(course.id, 'down', scopeIds)}
-                    aria-label={`"${course.title}" listesini aşağı taşı`}
-                    title="Aşağı taşı"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-surface-hover hover:text-ink hover:opacity-100 disabled:opacity-25 disabled:pointer-events-none transition-colors"
-                  >
-                    <ArrowDown className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => startEditing(course)}
-                    aria-label={`"${course.title}" listesinin adını düzenle`}
-                    title="İsmi düzenle"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-surface-hover hover:text-primary hover:opacity-100 transition-colors"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteCourse(course.id)}
-                    aria-label={`"${course.title}" listesini çöp kutusuna taşı`}
-                    title="Çöp kutusuna taşı"
-                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-ink-muted opacity-75 hover:bg-danger-soft hover:text-danger-ink hover:opacity-100 transition-colors"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isFirst}
+                      onClick={() => {
+                        setOpenMenuCourseId(null);
+                        onMoveCourse(course.id, 'up', scopeIds);
+                      }}
+                      className="flex min-h-[34px] w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Yukarı taşı</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={isLast}
+                      onClick={() => {
+                        setOpenMenuCourseId(null);
+                        onMoveCourse(course.id, 'down', scopeIds);
+                      }}
+                      className="flex min-h-[34px] w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Aşağı taşı</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuCourseId(null);
+                        startEditing(course);
+                      }}
+                      className="flex min-h-[34px] w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-primary transition-colors whitespace-nowrap"
+                    >
+                      <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Adını düzenle</span>
+                    </button>
+                    <div className="my-1 border-t border-line" role="separator" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenuCourseId(null);
+                        onDeleteCourse(course.id);
+                      }}
+                      className="flex min-h-[34px] w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-danger-ink hover:bg-danger-soft transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>Çöp kutusuna taşı</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </li>
           );
@@ -298,7 +382,7 @@ export const Sidebar = memo(function Sidebar({
           type="button"
           onClick={onCloseMobile}
           aria-label="Menüyü kapat"
-          className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
+          className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
         >
           <X className="h-5 w-5" />
         </button>
@@ -318,7 +402,7 @@ export const Sidebar = memo(function Sidebar({
                 onCloseMobile();
               }}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`flex min-h-[40px] w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
                 isActive
                   ? 'bg-primary text-on-primary'
                   : 'text-ink-body hover:bg-surface-hover hover:text-ink'
@@ -339,7 +423,7 @@ export const Sidebar = memo(function Sidebar({
           }}
           aria-expanded={toolsOpen}
           aria-controls="tools-folder-drawer"
-          className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors whitespace-nowrap ${
+          className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
             toolsOpen
               ? 'bg-surface-tint text-primary dark:text-accent font-semibold'
               : 'text-ink-body hover:bg-surface-hover hover:text-ink'
@@ -359,7 +443,7 @@ export const Sidebar = memo(function Sidebar({
       </nav>
 
       {/* Saved Playlists */}
-      <div className="flex-1 overflow-y-auto px-3 py-4">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3 py-4">
         <div className="flex items-center justify-between px-2 mb-2.5">
           <h2 className="text-xs font-semibold text-ink-muted">
             Oynatma Listelerim
@@ -370,7 +454,7 @@ export const Sidebar = memo(function Sidebar({
               onOpenAddModal();
               onCloseMobile();
             }}
-            className="inline-flex items-center gap-1 rounded-md bg-accent/35 dark:bg-accent/15 px-2 py-1 text-[11px] font-semibold text-primary dark:text-accent hover:bg-accent/55 dark:hover:bg-accent/25 transition-colors whitespace-nowrap"
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-accent/35 dark:bg-accent/15 px-2.5 py-1 text-xs font-semibold text-primary dark:text-accent hover:bg-accent/55 dark:hover:bg-accent/25 transition-colors whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Liste Ekle</span>
@@ -382,13 +466,13 @@ export const Sidebar = memo(function Sidebar({
           <div
             role="group"
             aria-label="Kategori filtresi"
-            className="flex flex-wrap items-center gap-1 px-1 mb-3"
+            className="flex flex-wrap items-center gap-1.5 px-1 mb-3"
           >
             <button
               type="button"
               onClick={() => setSelectedCategory('ALL')}
               aria-pressed={selectedCategory === 'ALL'}
-              className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors ${
+              className={`min-h-[30px] rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
                 selectedCategory === 'ALL'
                   ? 'bg-primary text-on-primary font-semibold'
                   : 'bg-surface-tint text-ink-body hover:bg-surface-hover hover:text-ink'
@@ -404,7 +488,7 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   onClick={() => setSelectedCategory(chip.category)}
                   aria-pressed={isChipActive}
-                  className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors max-w-full truncate ${
+                  className={`min-h-[30px] rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors max-w-full truncate ${
                     isChipActive
                       ? 'bg-primary text-on-primary font-semibold'
                       : 'bg-surface-tint text-ink-body hover:bg-surface-hover hover:text-ink'
@@ -418,7 +502,7 @@ export const Sidebar = memo(function Sidebar({
         )}
 
         {courses.length === 0 ? (
-          <p className="px-3 py-4 text-xs text-ink-muted">
+          <p className="px-3 py-4 text-xs sm:text-sm text-ink-muted">
             Henüz kayıtlı oynatma listen yok.
           </p>
         ) : (
@@ -434,7 +518,7 @@ export const Sidebar = memo(function Sidebar({
                   type="button"
                   onClick={() => setCompletedExpanded((prev) => !prev)}
                   aria-expanded={completedExpanded}
-                  className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs font-semibold text-success-ink hover:bg-surface-hover transition-colors"
+                  className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs font-semibold text-success-ink hover:bg-surface-hover transition-colors"
                 >
                   <span className="inline-flex items-center gap-1.5 min-w-0">
                     {completedExpanded ? (
@@ -465,7 +549,7 @@ export const Sidebar = memo(function Sidebar({
               onOpenTrash();
               onCloseMobile();
             }}
-            className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink transition-colors"
+            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink transition-colors"
           >
             <span className="inline-flex items-center gap-2">
               <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -485,7 +569,7 @@ export const Sidebar = memo(function Sidebar({
         <button
           type="button"
           onClick={onToggleTheme}
-          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors"
+          className="flex min-h-[36px] w-full items-center justify-between rounded-lg px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors"
         >
           <span>{theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}</span>
           {theme === 'dark' ? (
@@ -502,7 +586,7 @@ export const Sidebar = memo(function Sidebar({
     <>
       {/* Desktop collapsible sidebar */}
       {desktopOpen && (
-        <aside className="hidden lg:block w-[264px] shrink-0 h-screen sticky top-0">
+        <aside className="hidden lg:block w-[280px] shrink-0 h-screen sticky top-0">
           {sidebarContent}
         </aside>
       )}
@@ -515,7 +599,7 @@ export const Sidebar = memo(function Sidebar({
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="relative z-10 w-[280px] max-w-[85vw] h-full">{sidebarContent}</div>
+          <div className="relative z-10 w-[296px] max-w-[85vw] h-full">{sidebarContent}</div>
         </div>
       )}
     </>

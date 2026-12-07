@@ -74,7 +74,7 @@ export const ConfirmActionModal = memo(function ConfirmActionModal({
             type="button"
             onClick={onCancel}
             aria-label="Kapat"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors shrink-0"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -83,18 +83,18 @@ export const ConfirmActionModal = memo(function ConfirmActionModal({
         <div className="p-5 space-y-5">
           <p className="text-sm text-ink-body leading-relaxed">{description}</p>
 
-          <div className="flex items-center justify-end gap-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover dark:hover:bg-line transition-colors whitespace-nowrap"
+              className="min-h-[38px] rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-xs sm:text-sm font-medium text-ink-body hover:bg-surface-hover dark:hover:bg-line transition-colors whitespace-nowrap"
             >
               {cancelLabel}
             </button>
             <button
               type="button"
               onClick={onConfirm}
-              className={`rounded-lg px-4 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap ${
+              className={`min-h-[38px] rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors whitespace-nowrap ${
                 isDanger
                   ? 'bg-danger hover:bg-danger-hover'
                   : 'bg-warning hover:bg-warning-hover'

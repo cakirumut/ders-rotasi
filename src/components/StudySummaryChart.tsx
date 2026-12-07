@@ -56,7 +56,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
             >
               Çalışma Özeti
             </h2>
-            <p className="text-xs text-ink-muted">
+            <p className="text-xs sm:text-sm text-ink-muted">
               {rangeDays === 7 ? 'Son 7 günlük' : 'Son 30 günlük'} çalışma süresi ve tamamlanan videolar
             </p>
           </div>
@@ -77,7 +77,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
               disabled={rebuildingSummary}
               aria-label="Çalışma özetini güncel derslerinden yeniden oluştur"
               title="Çalışma özetini güncel ders verilerinden yeniden hesapla ve güncelle"
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               <RefreshCw
                 className={`h-3.5 w-3.5 ${rebuildingSummary ? 'animate-spin' : ''}`}
@@ -90,7 +90,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
           <div
             role="group"
             aria-label="Özet zaman aralığı"
-            className="inline-flex items-center gap-0.5 rounded-lg bg-surface-tint p-0.5"
+            className="inline-flex items-center gap-0.5 rounded-lg bg-surface-tint p-1"
           >
             <button
               type="button"
@@ -99,7 +99,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                 setSelectedDate(null);
               }}
               aria-pressed={rangeDays === 7}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[30px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                 rangeDays === 7
                   ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
                   : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -114,7 +114,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                 setSelectedDate(null);
               }}
               aria-pressed={rangeDays === 30}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[30px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                 rangeDays === 30
                   ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
                   : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -129,7 +129,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
       {/* Compact Tabular KPI Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1 pb-4 border-b border-line">
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-ink-muted">
+          <span className="block text-xs font-medium text-ink-muted">
             Toplam Süre
           </span>
           <span
@@ -141,7 +141,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
         </div>
 
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-ink-muted">
+          <span className="block text-xs font-medium text-ink-muted">
             Tamamlanan
           </span>
           <span
@@ -153,7 +153,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
         </div>
 
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-ink-muted">
+          <span className="block text-xs font-medium text-ink-muted">
             Günlük Ortalama
           </span>
           <span className="block font-mono text-base font-bold tabular-nums text-ink">
@@ -162,7 +162,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
         </div>
 
         <div className="space-y-0.5">
-          <span className="block text-[11px] font-medium text-ink-muted">
+          <span className="block text-xs font-medium text-ink-muted">
             Aktif Çalışma Günü
           </span>
           <span className="block font-mono text-base font-bold tabular-nums text-ink">
@@ -174,10 +174,10 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
       {/* Interactive Bar Chart */}
       {!hasAnyData ? (
         <div className="rounded-lg border border-dashed border-line-strong bg-surface-hover/40 dark:bg-page/45 px-4 py-8 text-center space-y-1">
-          <p className="text-xs font-semibold text-ink">
+          <p className="text-xs sm:text-sm font-semibold text-ink">
             Bu dönem için henüz çalışma kaydı yok
           </p>
-          <p className="text-xs text-ink-muted">
+          <p className="text-xs sm:text-sm text-ink-muted">
             Çalışma Ortamında video izledikçe veya ders tamamladıkça günlük grafiğin burada oluşur.
           </p>
         </div>
@@ -199,7 +199,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
           {/* Chart Canvas */}
           <div className="flex gap-2 sm:gap-2.5 items-stretch">
             {/* Y-Axis Labels */}
-            <div className="w-8 sm:w-9 shrink-0 flex flex-col justify-between text-right font-mono text-[10px] tabular-nums text-ink-muted pb-5">
+            <div className="w-11 sm:w-12 shrink-0 flex flex-col justify-between text-right font-mono text-xs tabular-nums text-ink-muted pb-5">
               <span>{yAxisMax}dk</span>
               <span>{midAxis}dk</span>
               <span>0</span>
@@ -271,7 +271,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                   {summary.days.map((day) => (
                     <div
                       key={day.date}
-                      className={`flex-1 text-center font-mono text-[9px] sm:text-[10px] tabular-nums whitespace-nowrap tracking-tight ${
+                      className={`flex-1 min-w-0 truncate text-center font-mono text-xs tabular-nums whitespace-nowrap tracking-tight ${
                         day.isToday
                           ? 'font-semibold text-primary dark:text-accent'
                           : 'text-ink-muted'
@@ -282,7 +282,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
                   ))}
                 </div>
               ) : (
-                <div className="flex items-center justify-between pt-1.5 font-mono text-[10px] tabular-nums text-ink-muted">
+                <div className="flex items-center justify-between pt-1.5 font-mono text-xs tabular-nums text-ink-muted">
                   {[0, 7, 14, 21, summary.days.length - 1]
                     .filter((idx, pos, arr) => summary.days[idx] && arr.indexOf(idx) === pos)
                     .map((idx) => {

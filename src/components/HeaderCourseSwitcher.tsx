@@ -46,7 +46,7 @@ export const HeaderCourseSwitcher = memo(function HeaderCourseSwitcher({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label="Oynatma listesi değiştir"
-        className="inline-flex items-center gap-1.5 max-w-full rounded-md px-2 py-1 -mx-1 font-semibold text-ink hover:bg-surface-hover transition-colors min-w-0"
+        className="inline-flex min-h-[36px] items-center gap-1.5 max-w-full rounded-md px-2.5 py-1.5 -mx-1 font-semibold text-ink hover:bg-surface-hover transition-colors min-w-0"
       >
         <span className="truncate">{activeCourse.title}</span>
         <ChevronDown
@@ -75,7 +75,7 @@ export const HeaderCourseSwitcher = memo(function HeaderCourseSwitcher({
                   onSelectCourse(course.id);
                   setOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left text-xs transition-colors ${
+                className={`flex w-full min-h-[38px] items-center justify-between gap-2.5 px-3.5 py-2 text-left text-xs sm:text-sm transition-colors ${
                   isSelected
                     ? 'bg-primary/10 font-semibold text-primary dark:bg-primary/15 dark:text-accent'
                     : 'font-medium text-ink-body hover:bg-surface-hover hover:text-ink'

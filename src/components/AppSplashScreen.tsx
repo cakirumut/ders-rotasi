@@ -46,7 +46,7 @@ export const AppSplashScreen = memo(function AppSplashScreen({
         </div>
       </div>
 
-      <p className="text-[11px] text-ink-muted text-center">
+      <p className="text-xs sm:text-sm text-ink-muted text-center">
         Kişisel Video Ders & Çalışma Takip Uygulaması
       </p>
     </div>
@@ -69,7 +69,7 @@ export const WorkspaceLoadingSkeleton = memo(function WorkspaceLoadingSkeleton()
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1.5">
           <div className="h-6 w-48 rounded-md bg-line/70 dark:bg-surface-hover animate-pulse" />
-          <p className="text-xs font-medium text-ink-muted">
+          <p className="text-xs sm:text-sm font-medium text-ink-muted">
             Derslerin ve çalışma programın hazırlanıyor...
           </p>
         </div>

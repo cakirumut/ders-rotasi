@@ -166,11 +166,11 @@ export const AgsCounterModal = memo(function AgsCounterModal({
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-5 sm:px-7 py-5 space-y-5">
           {/* Exam Switcher + Companion Quick Status */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
             <div
               role="group"
               aria-label="Sınav oturumu seçimi"
-              className="inline-flex items-center gap-1 rounded-xl bg-surface-hover dark:bg-page p-1 border border-line self-start"
+              className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-surface-hover dark:bg-page p-1 border border-line self-start"
             >
               {AGS_EXAM_ORDER.map((examId) => {
                 const session = AGS_EXAM_SESSIONS[examId];
@@ -181,7 +181,7 @@ export const AgsCounterModal = memo(function AgsCounterModal({
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => setSelectedExam(examId)}
-                    className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                       isSelected
                         ? 'bg-primary text-on-primary shadow-xs'
                         : 'text-ink-body hover:text-ink'
@@ -196,13 +196,13 @@ export const AgsCounterModal = memo(function AgsCounterModal({
             <button
               type="button"
               onClick={() => setSelectedExam(companionExamId)}
-              className="text-left sm:text-right text-xs text-ink-muted hover:text-primary transition-colors whitespace-nowrap"
+              className="inline-flex min-h-[34px] items-center text-left sm:text-right text-xs text-ink-muted hover:text-primary transition-colors whitespace-nowrap"
             >
               <span>{companionSession.shortTitle}: </span>
-              <span className="font-mono font-semibold tabular-nums text-ink">
+              <span className="ml-1 font-mono font-semibold tabular-nums text-ink">
                 {companionParts.isPassed ? 'Tamamlandı' : `${companionParts.days} gün`}
               </span>
-              <span className="ml-1 text-[11px] opacity-80">({companionSession.dateLabel})</span>
+              <span className="ml-1 text-xs opacity-80">({companionSession.dateLabel})</span>
             </button>
           </div>
 
@@ -288,7 +288,7 @@ export const AgsCounterModal = memo(function AgsCounterModal({
                   style={{ width: `${activeParts.progressPercent}%` }}
                 />
               </div>
-              <div className="flex items-center justify-between text-[11px] text-ink-muted tabular-nums">
+              <div className="flex items-center justify-between text-xs text-ink-muted tabular-nums">
                 <span>26 Temmuz 2026 (Önceki AGS)</span>
                 <span>{activeSession.dateLabel}</span>
               </div>
@@ -320,13 +320,13 @@ export const AgsCounterModal = memo(function AgsCounterModal({
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold truncate">{milestone.label}</p>
-                        <p className="text-[11px] text-ink-muted truncate">
+                        <p className="text-xs text-ink-muted truncate">
                           {milestone.detail}
                         </p>
                       </div>
                       <div className="text-right shrink-0">
                         <p className="font-mono text-xs tabular-nums">{milestone.dateText}</p>
-                        <p className="text-[11px] text-ink-muted">
+                        <p className="text-xs text-ink-muted">
                           {status === 'completed'
                             ? 'Tamamlandı'
                             : status === 'active'
@@ -352,7 +352,7 @@ export const AgsCounterModal = memo(function AgsCounterModal({
                 </h4>
               </div>
 
-              <div className="space-y-3 text-xs leading-relaxed text-ink-body">
+              <div className="space-y-3 text-xs sm:text-sm leading-relaxed text-ink-body">
                 <div>
                   <p className="font-semibold text-ink">
                     {activeSession.shortTitle} · {activeSession.examDurationNote}
@@ -369,7 +369,7 @@ export const AgsCounterModal = memo(function AgsCounterModal({
                   </p>
                 </div>
 
-                <p className="text-[11px] text-ink-muted">
+                <p className="text-xs text-ink-muted">
                   Kaynak: ÖSYM 2027 Sınav Takvimi
                 </p>
               </div>
@@ -379,13 +379,13 @@ export const AgsCounterModal = memo(function AgsCounterModal({
 
         {/* Footer */}
         <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-line bg-surface-hover/55 dark:bg-page/45 shrink-0">
-          <p className="text-[11px] text-ink-muted truncate">
+          <p className="text-xs text-ink-muted truncate">
             Saat dilimi: Türkiye (UTC+03:00)
           </p>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-line-strong bg-surface px-4 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
+            className="min-h-[36px] rounded-lg border border-line-strong bg-surface px-4 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
           >
             Kapat
           </button>

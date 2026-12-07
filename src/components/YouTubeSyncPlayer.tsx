@@ -413,12 +413,12 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
         />
         {embedError && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#061A1F] p-6 text-center text-[#E6F3F1]">
-            <p className="max-w-md text-xs leading-relaxed text-[#C2DAD8]">{embedError}</p>
+            <p className="max-w-md text-xs sm:text-sm leading-relaxed text-[#C2DAD8]">{embedError}</p>
             <a
               href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#4CC3D1] px-4 py-2 text-xs font-semibold text-[#061A1F] hover:bg-[#6FD3DE] transition-colors"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#4CC3D1] px-4 py-2 text-xs sm:text-sm font-semibold text-[#061A1F] hover:bg-[#6FD3DE] transition-colors"
             >
               <span>YouTube&apos;da İzle</span>
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />

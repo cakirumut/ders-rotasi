@@ -76,7 +76,7 @@ export const CategorySelect = memo(function CategorySelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        className={`inline-flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs sm:text-sm font-medium text-ink-body hover:bg-surface-hover hover:text-ink focus:border-primary focus:outline-none transition-colors ${
+        className={`inline-flex min-h-[38px] items-center justify-between gap-2 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs sm:text-sm font-medium text-ink-body hover:bg-surface-hover hover:text-ink focus:border-primary focus:outline-none transition-colors ${
           fullWidth ? 'w-full' : ''
         }`}
       >
@@ -112,7 +112,7 @@ export const CategorySelect = memo(function CategorySelect({
                   onChange(categoryOption);
                   setOpen(false);
                 }}
-                className={`flex w-full min-h-[44px] items-center justify-between gap-2.5 px-3.5 py-2 text-left text-xs sm:text-sm transition-colors ${
+                className={`flex w-full min-h-[38px] items-center justify-between gap-2.5 px-3.5 py-2 text-left text-xs sm:text-sm transition-colors ${
                   isSelected
                     ? 'bg-primary/10 font-semibold text-primary dark:text-accent'
                     : 'font-medium text-ink-body hover:bg-surface-hover hover:text-ink'

@@ -129,7 +129,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
         }
         title={busyLabel ?? googleUser.displayName}
         data-testid="user-profile-trigger"
-        className="inline-flex items-center gap-2.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover pl-1.5 pr-2.5 py-1.5 text-left hover:bg-surface-hover dark:hover:bg-line transition-colors"
+        className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover pl-1.5 pr-2.5 py-1 text-left hover:bg-surface-hover dark:hover:bg-line transition-colors"
       >
         {googleUser.photoURL ? (
           <img
@@ -167,7 +167,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
           role="dialog"
           aria-label="Kullanıcı Profili"
           data-testid="user-profile-popover"
-          className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-xl border border-line-strong dark:border-line bg-surface shadow-lg overflow-hidden z-50"
+          className="absolute right-0 mt-2 w-[min(22rem,92vw)] rounded-xl border border-line-strong dark:border-line bg-surface shadow-lg overflow-hidden z-50"
         >
           {/* Profile Identity Section */}
           <div className="p-4 border-b border-line">
@@ -192,7 +192,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 <p className="text-xs text-ink-muted truncate">
                   {googleUser.email}
                 </p>
-                <p className="mt-1 text-[11px] font-medium text-success-ink dark:text-accent">
+                <p className="mt-1 text-xs font-medium text-success-ink dark:text-accent">
                   Bulut eşitleme aktif
                 </p>
               </div>
@@ -210,7 +210,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
               <span>Bulut ve Eşitleme</span>
             </div>
 
-            <div className="text-[11px] text-ink-muted space-y-1">
+            <div className="text-xs text-ink-muted space-y-1">
               <p className="flex items-center gap-1.5 font-mono tabular-nums">
                 {(cloudStatus === 'loading' || cloudStatus === 'syncing') && (
                   <Loader2 className="h-3 w-3 animate-spin text-primary shrink-0" aria-hidden="true" />
@@ -230,7 +230,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={cloudStatus === 'loading' || cloudStatus === 'syncing'}
                 onClick={onSyncNow}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${cloudStatus === 'syncing' ? 'animate-spin' : ''}`}
@@ -242,7 +242,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={cloudStatus === 'loading' || cloudStatus === 'syncing'}
                 onClick={onReloadFromCloud}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <RefreshCw
                   className={`h-3.5 w-3.5 ${cloudStatus === 'loading' ? 'animate-spin' : ''}`}
@@ -268,7 +268,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
               )}
             </div>
 
-            <p className="text-[11px] text-ink-muted leading-relaxed">
+            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
               İnternet veya bulut erişimi olmadığında verilerini tek bir JSON dosyasıyla saklayıp geri yükle.
             </p>
 
@@ -286,7 +286,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={isRestoringBackup}
                 onClick={onExportBackup}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Yedek Al</span>
@@ -296,7 +296,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 type="button"
                 disabled={isRestoringBackup}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
+                className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 {isRestoringBackup ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -316,7 +316,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                 setOpen(false);
                 void onGoogleSignOut();
               }}
-              className="flex w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-2 text-xs font-medium text-ink-body hover:border-danger-line hover:bg-danger-soft hover:text-danger-ink transition-colors whitespace-nowrap"
+              className="flex min-h-[36px] w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-1.5 text-xs font-medium text-ink-body hover:border-danger-line hover:bg-danger-soft hover:text-danger-ink transition-colors whitespace-nowrap"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Oturumu Kapat</span>

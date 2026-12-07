@@ -52,7 +52,7 @@ export function TrashModal({
               >
                 Çöp Kutusu
               </h2>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs sm:text-sm text-ink-muted">
                 Silinen oynatma listelerini buradan geri yükleyebilir veya kalıcı olarak silebilirsin.
               </p>
             </div>
@@ -61,7 +61,7 @@ export function TrashModal({
             type="button"
             onClick={onClose}
             aria-label="Çöp kutusunu kapat"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors shrink-0"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors shrink-0"
           >
             <X className="h-4 w-4" />
           </button>
@@ -73,7 +73,7 @@ export function TrashModal({
               <p className="text-sm font-medium text-ink">
                 Çöp kutun boş.
               </p>
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs sm:text-sm text-ink-muted">
                 Sildiğin oynatma listeleri kalıcı silmeden önce burada güvenle bekler.
               </p>
             </div>
@@ -100,7 +100,7 @@ export function TrashModal({
                       <button
                         type="button"
                         onClick={() => onRestoreCourse(course.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-brand-sky/40 bg-accent/30 dark:bg-surface-hover px-3 py-1.5 text-xs font-semibold text-primary hover:bg-accent/45 dark:hover:bg-line transition-colors whitespace-nowrap"
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-brand-sky/40 bg-accent/30 dark:bg-surface-hover px-3 py-1.5 text-xs font-semibold text-primary hover:bg-accent/45 dark:hover:bg-line transition-colors whitespace-nowrap"
                       >
                         <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Geri Yükle</span>
@@ -108,7 +108,7 @@ export function TrashModal({
                       <button
                         type="button"
                         onClick={() => onRequestPermanentDelete(course)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-danger-ink hover:border-danger-line hover:bg-danger-soft transition-colors whitespace-nowrap"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-line-strong px-3 py-1.5 text-xs font-medium text-danger-ink hover:border-danger-line hover:bg-danger-soft transition-colors whitespace-nowrap"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Kalıcı Sil</span>
@@ -121,12 +121,12 @@ export function TrashModal({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-t border-line bg-surface-hover/55 dark:bg-page/45 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-line bg-surface-hover/55 dark:bg-page/45 shrink-0">
           {trashedCourses.length > 0 ? (
             <button
               type="button"
               onClick={onRequestEmptyTrash}
-              className="text-xs font-semibold text-danger-ink hover:underline whitespace-nowrap"
+              className="inline-flex min-h-[36px] items-center px-2 text-xs font-semibold text-danger-ink hover:underline whitespace-nowrap"
             >
               Çöp Kutusunu Boşalt ({trashedCourses.length})
             </button>
@@ -136,7 +136,7 @@ export function TrashModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-line-strong bg-surface px-4 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
+            className="min-h-[36px] rounded-lg border border-line-strong bg-surface px-4 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
           >
             Kapat
           </button>

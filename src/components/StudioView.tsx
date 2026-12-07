@@ -407,7 +407,7 @@ export const StudioView = React.memo(function StudioView({
   return (
     <div className="space-y-6">
       {/* Studio Top Strip: Lesson Info, Layout Mode & Switcher */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted font-mono tabular-nums">
             <span>
@@ -433,13 +433,13 @@ export const StudioView = React.memo(function StudioView({
           </h1>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setTheaterMode((m) => !m)}
             aria-pressed={theaterMode}
             title={theaterMode ? 'Standart görünüme geç' : 'Geniş görünüme geç'}
-            className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
+            className="hidden lg:inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
           >
             {theaterMode ? (
               <>
@@ -459,7 +459,7 @@ export const StudioView = React.memo(function StudioView({
             disabled={!prevVideo}
             onClick={() => prevVideo && onSelectVideo(prevVideo.id)}
             aria-label="Önceki video"
-            className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             <span>Önceki</span>
@@ -469,7 +469,7 @@ export const StudioView = React.memo(function StudioView({
             disabled={!nextVideo}
             onClick={() => nextVideo && onSelectVideo(nextVideo.id)}
             aria-label="Sonraki video"
-            className="inline-flex items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
             <span>Sonraki</span>
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -526,14 +526,14 @@ export const StudioView = React.memo(function StudioView({
                 <button
                   type="button"
                   onClick={() => handleStepWatched(5 * 60)}
-                  className="rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] px-3 py-2 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
+                  className="min-h-[36px] rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] px-3 py-1.5 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
                 >
                   +5 dk ilerle
                 </button>
                 <button
                   type="button"
                   onClick={() => handleStepWatched(15 * 60)}
-                  className="rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] px-3 py-2 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
+                  className="min-h-[36px] rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] px-3 py-1.5 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
                 >
                   +15 dk ilerle
                 </button>
@@ -541,7 +541,7 @@ export const StudioView = React.memo(function StudioView({
                   <button
                     type="button"
                     onClick={() => commitSeek(0)}
-                    className="rounded-lg border border-[#2A5965] px-3 py-2 text-xs text-[#C2DAD8] hover:text-[#E6F3F1] hover:border-[#4CC3D1] transition-colors whitespace-nowrap"
+                    className="min-h-[36px] rounded-lg border border-[#2A5965] px-3 py-1.5 text-xs text-[#C2DAD8] hover:text-[#E6F3F1] hover:border-[#4CC3D1] transition-colors whitespace-nowrap"
                   >
                     Sıfırla
                   </button>
@@ -616,14 +616,14 @@ export const StudioView = React.memo(function StudioView({
                     <button
                       type="button"
                       onClick={() => handleStepWatched(-15)}
-                      className="rounded-md border border-line-strong px-2 py-1 font-mono text-[11px] tabular-nums text-ink-body hover:bg-surface-hover transition-colors"
+                      className="min-h-[30px] min-w-[34px] rounded-md border border-line-strong px-2 py-1 font-mono text-xs tabular-nums text-ink-body hover:bg-surface-hover transition-colors"
                     >
                       -15 sn
                     </button>
                     <button
                       type="button"
                       onClick={() => handleStepWatched(15)}
-                      className="rounded-md border border-line-strong px-2 py-1 font-mono text-[11px] tabular-nums text-ink-body hover:bg-surface-hover transition-colors"
+                      className="min-h-[30px] min-w-[34px] rounded-md border border-line-strong px-2 py-1 font-mono text-xs tabular-nums text-ink-body hover:bg-surface-hover transition-colors"
                     >
                       +15 sn
                     </button>
@@ -633,7 +633,7 @@ export const StudioView = React.memo(function StudioView({
                     <div
                       role="group"
                       aria-label="Oynatma hızı"
-                      className="flex items-center gap-1 rounded-md bg-surface-tint p-0.5"
+                      className="flex flex-wrap items-center gap-1 rounded-md bg-surface-tint p-1"
                     >
                       {SPEED_OPTIONS.map((speed) => {
                         const active = course.plan.playbackSpeed === speed;
@@ -643,7 +643,7 @@ export const StudioView = React.memo(function StudioView({
                             type="button"
                             onClick={() => onUpdatePlaybackSpeed(speed)}
                             aria-pressed={active}
-                            className={`rounded-sm px-1.5 py-0.5 font-mono text-[11px] tabular-nums transition-colors ${
+                            className={`min-h-[30px] min-w-[34px] rounded-sm px-2 py-1 font-mono text-xs tabular-nums transition-colors ${
                               active
                                 ? 'bg-surface text-ink dark:text-accent font-semibold shadow-xs'
                                 : 'text-ink-muted hover:text-ink'
@@ -665,7 +665,7 @@ export const StudioView = React.memo(function StudioView({
                   type="button"
                   onClick={() => onToggleComplete(video.id)}
                   aria-pressed={video.completed}
-                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
                     video.completed
                       ? 'bg-success text-white hover:bg-success-hover'
                       : 'bg-primary hover:bg-primary-hover text-on-primary'
@@ -679,7 +679,7 @@ export const StudioView = React.memo(function StudioView({
                   <button
                     type="button"
                     onClick={handleCompleteAndNext}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 dark:border-primary/40 bg-surface-tint px-3 py-2 text-xs font-semibold text-ink dark:text-accent hover:bg-accent/40 dark:hover:bg-line transition-colors whitespace-nowrap"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/30 dark:border-primary/40 bg-surface-tint px-3.5 py-2 text-xs font-semibold text-ink dark:text-accent hover:bg-accent/40 dark:hover:bg-line transition-colors whitespace-nowrap"
                   >
                     <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Tamamla ve Sonraki</span>
@@ -690,7 +690,7 @@ export const StudioView = React.memo(function StudioView({
                   type="button"
                   onClick={() => onToggleBookmark(video.id)}
                   aria-pressed={Boolean(video.bookmarked)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                     video.bookmarked
                       ? 'border-warning-line bg-warning-soft text-warning-ink'
                       : 'border-line-strong bg-surface dark:bg-surface-hover text-ink-body hover:bg-surface-hover dark:hover:bg-line'
@@ -706,7 +706,7 @@ export const StudioView = React.memo(function StudioView({
                   href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtubeId)}&t=${Math.floor(watchedSec)}s`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-primary transition-colors whitespace-nowrap"
+                  className="inline-flex min-h-[34px] items-center gap-1 px-2 py-1.5 text-xs font-medium text-ink-muted hover:text-primary transition-colors whitespace-nowrap"
                 >
                   <span>YouTube&apos;da aç</span>
                   <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
@@ -721,8 +721,8 @@ export const StudioView = React.memo(function StudioView({
           aria-label="Ders akışı"
           className={`${queueColClass} rounded-xl border border-line bg-surface overflow-hidden`}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 border-b border-line">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-col gap-3 px-5 py-3.5 border-b border-line">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-sm font-semibold text-ink">
                 Ders Akışı
               </h2>
@@ -733,7 +733,7 @@ export const StudioView = React.memo(function StudioView({
 
             <div className="flex flex-wrap items-center gap-2">
               {course.videos.length > 6 && (
-                <div className="relative">
+                <div className="relative flex-1 min-w-[160px]">
                   <Search
                     className="h-3.5 w-3.5 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
                     aria-hidden="true"
@@ -744,17 +744,17 @@ export const StudioView = React.memo(function StudioView({
                     onChange={(e) => setQueueSearch(e.target.value)}
                     placeholder="Derste ara..."
                     aria-label="Ders akışında ara"
-                    className="w-40 rounded-md border border-line-strong bg-surface-hover/55 dark:bg-surface-hover pl-8 pr-2.5 py-1 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+                    className="min-h-[36px] w-full rounded-md border border-line-strong bg-surface-hover/55 dark:bg-surface-hover pl-8 pr-2.5 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
                   />
                 </div>
               )}
 
-              <div className="flex items-center gap-1 rounded-md bg-surface-tint p-0.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1 rounded-md bg-surface-tint p-1 text-xs">
                 <button
                   type="button"
                   onClick={() => setQueueFilter('all')}
                   aria-pressed={queueFilter === 'all'}
-                  className={`rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[30px] rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
                     queueFilter === 'all'
                       ? 'bg-surface text-ink font-semibold shadow-xs'
                       : 'text-ink-muted hover:text-ink'
@@ -766,7 +766,7 @@ export const StudioView = React.memo(function StudioView({
                   type="button"
                   onClick={() => setQueueFilter('remaining')}
                   aria-pressed={queueFilter === 'remaining'}
-                  className={`rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[30px] rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
                     queueFilter === 'remaining'
                       ? 'bg-surface text-ink font-semibold shadow-xs'
                       : 'text-ink-muted hover:text-ink'
@@ -778,7 +778,7 @@ export const StudioView = React.memo(function StudioView({
                   type="button"
                   onClick={() => setQueueFilter('bookmarked')}
                   aria-pressed={queueFilter === 'bookmarked'}
-                  className={`rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[30px] rounded-sm px-2 py-1 font-medium transition-colors whitespace-nowrap ${
                     queueFilter === 'bookmarked'
                       ? 'bg-surface text-ink font-semibold shadow-xs'
                       : 'text-ink-muted hover:text-ink'
@@ -791,7 +791,7 @@ export const StudioView = React.memo(function StudioView({
           </div>
 
           {filteredQueueVideos.length === 0 ? (
-            <p className="px-5 py-8 text-center text-xs text-ink-muted">
+            <p className="px-5 py-8 text-center text-xs sm:text-sm text-ink-muted">
               Seçili filtreyle eşleşen ders videosu bulunamadı.
             </p>
           ) : (
@@ -813,7 +813,7 @@ export const StudioView = React.memo(function StudioView({
                       type="button"
                       onClick={() => onSelectVideo(item.id)}
                       aria-current={isCurrent ? 'true' : undefined}
-                      className={`flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left text-xs transition-colors ${
+                      className={`flex min-h-[38px] w-full items-center justify-between gap-3 px-5 py-2 text-left text-xs transition-colors ${
                         isCurrent
                           ? 'bg-accent/30 dark:bg-surface-hover text-ink dark:text-accent font-semibold'
                           : 'text-ink-body hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60'
@@ -825,7 +825,7 @@ export const StudioView = React.memo(function StudioView({
                             <Check className="h-3 w-3" aria-hidden="true" />
                           </span>
                         ) : (
-                          <span className="font-mono text-[11px] tabular-nums text-ink-muted w-5 text-center shrink-0">
+                          <span className="font-mono text-xs tabular-nums text-ink-muted w-6 text-center shrink-0">
                             {String(idx + 1).padStart(2, '0')}
                           </span>
                         )}
@@ -848,11 +848,11 @@ export const StudioView = React.memo(function StudioView({
                           />
                         )}
                         {partialPct > 0 && (
-                          <span className="font-mono text-[10px] tabular-nums text-primary">
+                          <span className="font-mono text-xs tabular-nums text-primary">
                             %{partialPct}
                           </span>
                         )}
-                        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                        <span className="font-mono text-xs tabular-nums text-ink-muted">
                           {formatDurationClock(item.durationSeconds)}
                         </span>
                       </div>

@@ -597,7 +597,7 @@ export const PomodoroTool = memo(function PomodoroTool({
       <header className="shrink-0 bg-surface border-b border-line px-4 sm:px-6 lg:px-8 py-3">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface-tint text-primary dark:text-accent">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-tint text-primary dark:text-accent">
               <Timer className="h-5 w-5" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -618,9 +618,9 @@ export const PomodoroTool = memo(function PomodoroTool({
             type="button"
             onClick={onClose}
             aria-label="Odak sayacını kapat"
-            className="inline-flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-semibold text-ink-body hover:bg-surface-hover hover:text-ink transition-colors shrink-0"
+            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink-body hover:bg-surface-hover hover:text-ink transition-colors shrink-0"
           >
-            <X className="h-5 w-5" aria-hidden="true" />
+            <X className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Kapat</span>
           </button>
         </div>
@@ -681,7 +681,7 @@ export const PomodoroTool = memo(function PomodoroTool({
               type="button"
               aria-pressed={modeTab === 'video'}
               onClick={() => setModeTab('video')}
-              className={`min-h-12 inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
+              className={`min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
                 modeTab === 'video'
                   ? 'bg-primary text-on-primary shadow-xs'
                   : 'text-ink-body hover:bg-surface-hover hover:text-ink'
@@ -695,7 +695,7 @@ export const PomodoroTool = memo(function PomodoroTool({
               type="button"
               aria-pressed={modeTab === 'free'}
               onClick={() => setModeTab('free')}
-              className={`min-h-12 inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
+              className={`min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
                 modeTab === 'free'
                   ? 'bg-primary text-on-primary shadow-xs'
                   : 'text-ink-body hover:bg-surface-hover hover:text-ink'
@@ -827,16 +827,16 @@ export const PomodoroTool = memo(function PomodoroTool({
                 </div>
               )}
 
-              {/* Primary Timer Controls (>= 48px touch targets) */}
-              <div className="flex flex-wrap items-center justify-center gap-3">
+              {/* Primary Timer Controls */}
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
                 {timer.phase === 'idle' ? (
                   <button
                     type="button"
                     disabled={modeTab === 'video' && !selectedCandidate}
                     onClick={handlePrimaryStart}
-                    className="min-h-12 flex-1 min-w-[160px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none"
+                    className="h-11 flex-1 min-w-[160px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-on-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none"
                   >
-                    <Play className="h-5 w-5" aria-hidden="true" />
+                    <Play className="h-4 w-4" aria-hidden="true" />
                     <span>
                       {modeTab === 'video' && !selectedCandidate
                         ? 'Önce Ders ve Video Seç'
@@ -848,15 +848,15 @@ export const PomodoroTool = memo(function PomodoroTool({
                     <button
                       type="button"
                       onClick={timer.startNextPhase}
-                      className="min-h-12 flex-1 min-w-[150px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors motion-reduce:transition-none"
+                      className="h-11 flex-1 min-w-[150px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors motion-reduce:transition-none"
                     >
-                      <Play className="h-5 w-5" aria-hidden="true" />
+                      <Play className="h-4 w-4" aria-hidden="true" />
                       <span>Sonraki</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmResetOpen(true)}
-                      className="min-h-12 min-w-[120px] inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-semibold text-ink-body hover:bg-surface-hover hover:text-ink transition-colors motion-reduce:transition-none"
+                      className="min-h-[40px] min-w-[110px] inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-semibold text-ink-body hover:bg-surface-hover hover:text-ink transition-colors motion-reduce:transition-none"
                     >
                       <RotateCcw className="h-4 w-4" aria-hidden="true" />
                       <span>Sıfırla</span>
@@ -868,18 +868,18 @@ export const PomodoroTool = memo(function PomodoroTool({
                       <button
                         type="button"
                         onClick={timer.pause}
-                        className="min-h-12 flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors motion-reduce:transition-none"
+                        className="h-11 flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors motion-reduce:transition-none"
                       >
-                        <Pause className="h-5 w-5" aria-hidden="true" />
+                        <Pause className="h-4 w-4" aria-hidden="true" />
                         <span>Duraklat</span>
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={timer.resume}
-                        className="min-h-12 flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors motion-reduce:transition-none"
+                        className="h-11 flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors motion-reduce:transition-none"
                       >
-                        <Play className="h-5 w-5" aria-hidden="true" />
+                        <Play className="h-4 w-4" aria-hidden="true" />
                         <span>Devam</span>
                       </button>
                     )}
@@ -887,7 +887,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                     <button
                       type="button"
                       onClick={timer.skip}
-                      className="min-h-12 min-w-[110px] inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-hover transition-colors motion-reduce:transition-none"
+                      className="min-h-[40px] min-w-[100px] inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-semibold text-ink hover:bg-surface-hover transition-colors motion-reduce:transition-none"
                     >
                       <SkipForward className="h-4 w-4" aria-hidden="true" />
                       <span>Atla</span>
@@ -896,7 +896,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                     <button
                       type="button"
                       onClick={() => setConfirmResetOpen(true)}
-                      className="min-h-12 min-w-[110px] inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-semibold text-ink-body hover:bg-surface-hover hover:text-ink transition-colors motion-reduce:transition-none"
+                      className="min-h-[40px] min-w-[100px] inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-sm font-semibold text-ink-body hover:bg-surface-hover hover:text-ink transition-colors motion-reduce:transition-none"
                     >
                       <RotateCcw className="h-4 w-4" aria-hidden="true" />
                       <span>Sıfırla</span>
@@ -933,13 +933,13 @@ export const PomodoroTool = memo(function PomodoroTool({
                       <p className="text-sm font-medium text-ink">
                         Bekleyen video bulunamadı
                       </p>
-                      <p className="text-xs text-ink-muted leading-relaxed">
+                      <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
                         Derslerinde tamamlanmamış video yok. Dilersen Serbest odak modunda sayaç başlatabilirsin.
                       </p>
                       <button
                         type="button"
                         onClick={() => setModeTab('free')}
-                        className="min-h-12 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                        className="min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                       >
                         <Coffee className="h-4 w-4" aria-hidden="true" />
                         <span>Serbest Odak Moduna Geç</span>
@@ -979,7 +979,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                               );
                             }
                           }}
-                          className="min-h-12 w-full flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-surface-tint/70 px-4 py-3 text-left hover:bg-surface-tint transition-colors"
+                          className="min-h-[40px] w-full flex items-center justify-between gap-3 rounded-xl border border-primary/30 bg-surface-tint/70 px-4 py-2.5 text-left hover:bg-surface-tint transition-colors"
                         >
                           <div className="min-w-0 space-y-0.5">
                             <p className="text-xs font-semibold text-primary dark:text-accent">
@@ -1005,7 +1005,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                             onChange={(e) => setCourseSearch(e.target.value)}
                             placeholder="Ders veya kategori ara..."
                             aria-label="Dersler içinde ara"
-                            className="min-h-12 w-full rounded-xl border border-line-strong bg-surface-hover/50 dark:bg-surface-hover pl-10 pr-4 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+                            className="min-h-[40px] w-full rounded-xl border border-line-strong bg-surface-hover/50 dark:bg-surface-hover pl-10 pr-4 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
                           />
                         </div>
                       )}
@@ -1031,7 +1031,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                                 <button
                                   type="button"
                                   onClick={() => handleSelectCourse(summary)}
-                                  className={`min-h-12 w-full flex items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition-colors ${
+                                  className={`min-h-[40px] w-full flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-left transition-colors ${
                                     isRunningCourse
                                       ? 'border-primary bg-surface-tint text-ink'
                                       : 'border-line bg-surface hover:bg-surface-hover text-ink'
@@ -1095,7 +1095,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                         <button
                           type="button"
                           onClick={() => setSelectedCourseId(null)}
-                          className="min-h-12 inline-flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-3.5 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors"
+                          className="min-h-[38px] inline-flex items-center gap-2 rounded-xl border border-line-strong bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors"
                         >
                           <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
                           <span>Derslere Dön</span>
@@ -1148,7 +1148,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                                   selectedCandidate.effectiveRemainingSeconds
                                 )
                               }
-                              className="min-h-12 flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                              className="min-h-[38px] flex-1 min-w-[140px] inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                             >
                               <Play className="h-4 w-4" aria-hidden="true" />
                               <span>
@@ -1165,7 +1165,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                                     selectedCandidate.video.id
                                   )
                                 }
-                                className="min-h-12 inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors"
+                                className="min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl border border-line-strong bg-surface px-4 py-2 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors"
                               >
                                 <ExternalLink className="h-4 w-4" aria-hidden="true" />
                                 <span>Çalışma Ortamında Aç</span>
@@ -1178,7 +1178,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                       {/* Filter / Search within Selected Course */}
                       {(selectedCourseSummary.todayCount + selectedCourseSummary.overdueCount > 0 ||
                         selectedCourseVideos.length > 6) && (
-                        <div className="flex flex-col sm:flex-row gap-2.5">
+                        <div className="flex flex-col xl:flex-row gap-2.5">
                           {selectedCourseSummary.todayCount + selectedCourseSummary.overdueCount > 0 && (
                             <div
                               role="group"
@@ -1189,7 +1189,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                                 type="button"
                                 aria-pressed={videoFilter === 'all'}
                                 onClick={() => setVideoFilter('all')}
-                                className={`min-h-12 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                                className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                                   videoFilter === 'all'
                                     ? 'bg-surface text-ink shadow-xs'
                                     : 'text-ink-muted hover:text-ink'
@@ -1201,7 +1201,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                                 type="button"
                                 aria-pressed={videoFilter === 'planned'}
                                 onClick={() => setVideoFilter('planned')}
-                                className={`min-h-12 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+                                className={`min-h-[34px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                                   videoFilter === 'planned'
                                     ? 'bg-surface text-ink shadow-xs'
                                     : 'text-ink-muted hover:text-ink'
@@ -1227,7 +1227,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                                 onChange={(e) => setVideoSearch(e.target.value)}
                                 placeholder="Videolarda ara..."
                                 aria-label="Ders videolarında ara"
-                                className="min-h-12 w-full rounded-xl border border-line-strong bg-surface-hover/50 dark:bg-surface-hover pl-10 pr-4 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+                                className="min-h-[40px] w-full rounded-xl border border-line-strong bg-surface-hover/50 dark:bg-surface-hover pl-10 pr-4 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
                               />
                             </div>
                           )}
@@ -1256,7 +1256,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                                   type="button"
                                   onClick={() => setSelectedVideoKey(item.key)}
                                   aria-pressed={isSelected}
-                                  className={`min-h-12 w-full flex items-center justify-between gap-3 px-3.5 py-3 text-left transition-colors ${
+                                  className={`min-h-[40px] w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors ${
                                     isSelected
                                       ? 'bg-surface-tint text-ink'
                                       : 'bg-surface hover:bg-surface-hover text-ink-body'
@@ -1306,7 +1306,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                     <h3 className="font-display text-base font-bold text-ink">
                       Serbest Odak Oturumu
                     </h3>
-                    <p className="text-xs text-ink-muted leading-relaxed">
+                    <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
                       Belirli bir videoya bağlı olmadan {timer.settings.focusMinutes} dakikalık
                       odak blokları başlat. Tamamlanan her odak bloğu günlük çalışma sürene
                       eklenir.
@@ -1316,9 +1316,9 @@ export const PomodoroTool = memo(function PomodoroTool({
                   <button
                     type="button"
                     onClick={timer.startFree}
-                    className="min-h-12 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                    className="h-11 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                   >
-                    <Play className="h-5 w-5" aria-hidden="true" />
+                    <Play className="h-4 w-4" aria-hidden="true" />
                     <span>
                       {timer.phase !== 'idle' && timer.mode === 'video'
                         ? `Serbest Odak Başlat (${timer.settings.focusMinutes} dk)`
@@ -1328,7 +1328,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                 </section>
               )}
 
-              {/* Settings Panel (Tablet >= 48px stepper buttons) */}
+              {/* Settings Panel */}
               <section
                 aria-label="Pomodoro süre ayarları"
                 className="rounded-2xl border border-line bg-surface overflow-hidden"
@@ -1337,7 +1337,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                   type="button"
                   onClick={() => setSettingsExpanded((prev) => !prev)}
                   aria-expanded={settingsExpanded}
-                  className="min-h-12 w-full flex items-center justify-between gap-3 px-5 py-3 text-left hover:bg-surface-hover transition-colors"
+                  className="min-h-[40px] w-full flex items-center justify-between gap-3 px-5 py-2.5 text-left hover:bg-surface-hover transition-colors"
                 >
                   <span className="inline-flex items-center gap-2.5 text-sm font-bold text-ink">
                     <SlidersHorizontal className="h-4 w-4 text-primary" aria-hidden="true" />
@@ -1399,12 +1399,12 @@ export const PomodoroTool = memo(function PomodoroTool({
                               aria-label={`${item.label} azalt`}
                               disabled={value <= limits.min}
                               onClick={() => stepSetting(item.key, -item.step)}
-                              className="min-h-12 min-w-12 inline-flex items-center justify-center rounded-xl border border-line-strong bg-surface text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                             >
                               <Minus className="h-4 w-4" aria-hidden="true" />
                             </button>
 
-                            <span className="min-w-[64px] text-center font-mono text-sm font-bold text-ink tabular-nums">
+                            <span className="min-w-[60px] text-center font-mono text-sm font-bold text-ink tabular-nums">
                               {value} {item.unit}
                             </span>
 
@@ -1413,7 +1413,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                               aria-label={`${item.label} artır`}
                               disabled={value >= limits.max}
                               onClick={() => stepSetting(item.key, item.step)}
-                              className="min-h-12 min-w-12 inline-flex items-center justify-center rounded-xl border border-line-strong bg-surface text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                             >
                               <Plus className="h-4 w-4" aria-hidden="true" />
                             </button>

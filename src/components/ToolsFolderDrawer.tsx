@@ -52,7 +52,7 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
         aria-labelledby="tools-folder-heading"
         data-testid="tools-folder-drawer"
         className={`fixed z-50 inset-x-4 top-20 mx-auto max-w-sm lg:mx-0 lg:inset-x-auto lg:top-[84px] lg:w-[324px] ${
-          sidebarOpen ? 'lg:left-[274px]' : 'lg:left-5'
+          sidebarOpen ? 'lg:left-[290px]' : 'lg:left-5'
         } rounded-2xl border border-line-strong dark:border-line bg-surface/95 backdrop-blur-md shadow-xl p-5 space-y-4 transition-[transform,opacity] duration-150`}
       >
         {/* Folder Header */}
@@ -68,7 +68,7 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
               >
                 Araçlar Klasörü
               </h2>
-              <p className="text-[11px] text-ink-muted truncate">
+              <p className="text-xs text-ink-muted truncate">
                 {tools.length > 0 ? `${tools.length} çalışma aracı` : 'Çalışma araçları alanı'}
               </p>
             </div>
@@ -78,7 +78,7 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
             type="button"
             onClick={onClose}
             aria-label="Araçlar klasörünü kapat"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -116,7 +116,7 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
             <p className="text-xs font-semibold text-ink">
               Araç klasörü hazır
             </p>
-            <p className="text-[11px] text-ink-muted leading-relaxed">
+            <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
               Ekleyeceğin çalışma araçları ve mini uygulamalar burada yer alacak.
             </p>
           </div>

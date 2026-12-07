@@ -1240,7 +1240,7 @@ export default function App() {
               type="button"
               onClick={handleToggleTheme}
               aria-label={state.theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-              className="inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
+              className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
             >
               {state.theme === 'dark' ? (
                 <>
@@ -1283,7 +1283,7 @@ export default function App() {
                     <h2 className="text-sm font-semibold text-ink">
                       Otomatik Çalışma Çizelgesi
                     </h2>
-                    <p className="text-xs text-ink-muted leading-relaxed">
+                    <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
                       Seçtiğin çalışma günleri ve günlük dakika bütçene göre videoları dengeli biçimde günlere böler.
                     </p>
                   </div>
@@ -1296,7 +1296,7 @@ export default function App() {
                     <h2 className="text-sm font-semibold text-ink">
                       Her Liste İçin Ayrı İstatistikler
                     </h2>
-                    <p className="text-xs text-ink-muted leading-relaxed">
+                    <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
                       Her oynatma listesi için tamamlanma yüzdesini, kalan süreyi, tahmini bitiş tarihini ve serini takip et.
                     </p>
                   </div>
@@ -1309,7 +1309,7 @@ export default function App() {
                     <h2 className="text-sm font-semibold text-ink">
                       Odaklanmış Çalışma Ortamı
                     </h2>
-                    <p className="text-xs text-ink-muted leading-relaxed">
+                    <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
                       Dikkatin dağılmadan video izle, oynatma hızını ve ilerlemeni anlık takip et; tüm verilerin her cihazdan erişilebilir kalsın.
                     </p>
                   </div>
@@ -1331,7 +1331,7 @@ export default function App() {
                     <h2 className="font-display text-xl font-bold tracking-tight text-ink">
                       Oturum Aç
                     </h2>
-                    <p className="text-xs text-ink-muted">
+                    <p className="text-xs sm:text-sm text-ink-muted">
                       Verilerin Google hesabınla bulutta saklanır
                     </p>
                   </div>
@@ -1348,7 +1348,7 @@ export default function App() {
                   />
                 </div>
 
-                <p className="text-[11px] text-ink-muted leading-relaxed text-center">
+                <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-center">
                   Kendi oynatma listelerini ve çalışma çizelgeni bulutta güvenle saklamak için Google hesabınla giriş yap.
                 </p>
 
@@ -1407,7 +1407,7 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
         <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-surface/95 backdrop-blur-xs border-b border-line shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex flex-1 items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -1464,7 +1464,7 @@ export default function App() {
                 onClick={handleOpenPomodoro}
                 data-testid="pomodoro-header-badge"
                 aria-label="Odak sayacını aç"
-                className={`inline-flex min-h-12 items-center gap-2 rounded-xl border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                   pomodoroTimer.phaseEnded
                     ? 'border-warning-line bg-warning-soft text-warning-ink hover:bg-warning-soft/80'
                     : pomodoroTimer.phase === 'break'
@@ -1540,7 +1540,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleReloadFromCloud}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-danger-line bg-surface px-3 py-1.5 text-xs font-semibold text-danger-ink hover:bg-danger-soft transition-colors whitespace-nowrap"
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-danger-line bg-surface px-3 py-1.5 text-xs font-semibold text-danger-ink hover:bg-danger-soft transition-colors whitespace-nowrap"
                 >
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Tekrar Dene</span>
@@ -1549,7 +1549,7 @@ export default function App() {
                   type="button"
                   onClick={() => setCloudError(null)}
                   aria-label="Uyarıyı kapat"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-danger-ink hover:bg-danger-soft"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md text-danger-ink hover:bg-danger-soft"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -1582,7 +1582,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenAddModal}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Liste Ekle</span>
@@ -1591,7 +1591,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleOpenTrash}
-                    className="inline-flex items-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2.5 text-sm font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-sm font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors"
                   >
                     <span>Çöp Kutusunu Aç ({trashedCourses.length})</span>
                   </button>

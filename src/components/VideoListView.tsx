@@ -168,7 +168,7 @@ export const VideoListView = React.memo(function VideoListView({
             <button
               type="button"
               onClick={() => onOpenInStudio(resumeVideo.id)}
-              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+              className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
             >
               <MonitorPlay className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
@@ -182,7 +182,7 @@ export const VideoListView = React.memo(function VideoListView({
               setShowAddRow((v) => !v);
               setAddError('');
             }}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3.5 py-1.5 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap shrink-0"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Video Ekle</span>
@@ -232,7 +232,7 @@ export const VideoListView = React.memo(function VideoListView({
             <div className="sm:col-span-2 flex items-end">
               <button
                 type="submit"
-                className="w-full rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+                className="w-full min-h-[38px] rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
               >
                 Listeye Ekle
               </button>
@@ -243,8 +243,8 @@ export const VideoListView = React.memo(function VideoListView({
       )}
 
       {/* Search & Filter Toolbar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
+      <div className="flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[200px] lg:max-w-md">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-ink-muted"
             aria-hidden="true"
@@ -255,14 +255,14 @@ export const VideoListView = React.memo(function VideoListView({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Video başlığı ara..."
             aria-label="Video ara"
-            className="w-full rounded-lg border border-line-strong dark:border-line bg-surface pl-9 pr-3 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+            className="w-full min-h-[38px] rounded-lg border border-line-strong dark:border-line bg-surface pl-9 pr-3 py-1.5 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
           />
         </div>
 
         <div
           role="group"
           aria-label="Durum filtresi"
-          className="inline-flex items-center gap-1 rounded-lg bg-surface-tint p-1 overflow-x-auto"
+          className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-tint p-1 max-w-full"
         >
           {(
             [
@@ -277,7 +277,7 @@ export const VideoListView = React.memo(function VideoListView({
               type="button"
               onClick={() => setFilter(tab.id)}
               aria-pressed={filter === tab.id}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium tabular-nums transition-colors whitespace-nowrap shrink-0 ${
+              className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors whitespace-nowrap shrink-0 ${
                 filter === tab.id
                   ? 'bg-surface text-ink shadow-xs font-semibold'
                   : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -302,7 +302,7 @@ export const VideoListView = React.memo(function VideoListView({
                 setSearchQuery('');
                 setFilter('all');
               }}
-              className="text-xs font-medium text-primary hover:underline"
+              className="inline-flex min-h-[34px] items-center justify-center px-3 text-xs sm:text-sm font-medium text-primary hover:underline"
             >
               Filtreleri temizle
             </button>
@@ -339,7 +339,7 @@ export const VideoListView = React.memo(function VideoListView({
                       key={video.id}
                       className="hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
                     >
-                      <td className="py-3 pl-4 pr-2 align-middle">
+                      <td className="py-2 pl-2.5 pr-1 align-middle">
                         <button
                           type="button"
                           onClick={() => onToggleComplete(video.id)}
@@ -349,21 +349,25 @@ export const VideoListView = React.memo(function VideoListView({
                               ? `"${video.title}" tamamlandı işaretini kaldır`
                               : `"${video.title}" videosunu tamamlandı işaretle`
                           }
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
-                            video.completed
-                              ? 'border-success bg-success text-white'
-                              : 'border-line-strong bg-surface dark:bg-surface-hover hover:border-primary'
-                          }`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                         >
-                          {video.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
+                          <span
+                            className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                              video.completed
+                                ? 'border-success bg-success text-white'
+                                : 'border-line-strong bg-surface dark:bg-surface-hover'
+                            }`}
+                          >
+                            {video.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
+                          </span>
                         </button>
                       </td>
 
-                      <td className="py-3 px-3 align-middle max-w-md">
+                      <td className="py-2 px-3 align-middle max-w-md">
                         <button
                           type="button"
                           onClick={() => onOpenInStudio(video.id)}
-                          className={`block text-left font-medium hover:text-primary transition-colors ${
+                          className={`block py-1 text-left font-medium hover:text-primary transition-colors ${
                             video.completed
                               ? 'line-through text-ink-muted dark:text-ink-muted/70'
                               : 'text-ink'
@@ -394,7 +398,7 @@ export const VideoListView = React.memo(function VideoListView({
                         </td>
                       )}
 
-                      <td className="py-3 pl-3 pr-4 align-middle text-right whitespace-nowrap">
+                      <td className="py-2 pl-2 pr-3 align-middle text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
@@ -407,15 +411,15 @@ export const VideoListView = React.memo(function VideoListView({
                                 : 'text-ink-muted hover:text-ink hover:bg-surface-hover'
                             }`}
                           >
-                            <Bookmark className="h-3.5 w-3.5" />
+                            <Bookmark className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() => onOpenInStudio(video.id)}
                             aria-label={`"${video.title}" videosunu çalışma ortamında çalış`}
-                            className="inline-flex h-8 items-center gap-1 rounded-md border border-line-strong px-2.5 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors"
+                            className="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-line-strong px-2.5 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors"
                           >
-                            <Play className="h-3 w-3" aria-hidden="true" />
+                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Çalış</span>
                           </button>
                           <button
@@ -424,7 +428,7 @@ export const VideoListView = React.memo(function VideoListView({
                             aria-label={`"${video.title}" videosunu sil`}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-ink-muted hover:text-danger-ink hover:bg-danger-soft transition-colors"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </td>

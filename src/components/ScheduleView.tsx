@@ -229,7 +229,7 @@ export const ScheduleView = React.memo(function ScheduleView({
             <button
               type="button"
               onClick={onOpenVideos}
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex min-h-[38px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
             >
               <ListVideo className="h-4 w-4" aria-hidden="true" />
               <span>Video Listesine Git</span>
@@ -256,14 +256,14 @@ export const ScheduleView = React.memo(function ScheduleView({
                 <button
                   type="button"
                   onClick={() => setAddingCategory(true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
+                  className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Yeni</span>
                 </button>
               )}
               {onAddCategory && addingCategory && (
-                <form onSubmit={handleCreateInlineCategory} className="inline-flex items-center gap-1.5">
+                <form onSubmit={handleCreateInlineCategory} className="inline-flex flex-wrap items-center gap-1.5">
                   <input
                     type="text"
                     value={newCategoryName}
@@ -272,12 +272,12 @@ export const ScheduleView = React.memo(function ScheduleView({
                     maxLength={40}
                     autoFocus
                     aria-label="Yeni kategori adı"
-                    className="w-36 rounded-lg border border-primary bg-surface px-2.5 py-1 text-xs text-ink focus:outline-none"
+                    className="min-h-[34px] w-36 rounded-lg border border-primary bg-surface px-2.5 py-1.5 text-xs text-ink focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!newCategoryName.trim()}
-                    className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary disabled:opacity-40"
+                    className="min-h-[34px] rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary disabled:opacity-40"
                   >
                     Ekle
                   </button>
@@ -287,7 +287,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                       setAddingCategory(false);
                       setNewCategoryName('');
                     }}
-                    className="rounded-lg border border-line-strong px-2 py-1 text-xs text-ink-muted hover:text-ink"
+                    className="min-h-[34px] rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-muted hover:text-ink"
                   >
                     İptal
                   </button>
@@ -302,21 +302,21 @@ export const ScheduleView = React.memo(function ScheduleView({
               <button
                 type="button"
                 onClick={() => handleSelectGoalMode('days')}
-                className="rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
+                className="min-h-[34px] rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
               >
                 Gün Sayısına Bağla
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectGoalMode('date')}
-                className="rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
+                className="min-h-[34px] rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
               >
                 Hedef Tarih Belirle
               </button>
               <button
                 type="button"
                 onClick={() => handleSelectGoalMode('minutes')}
-                className="rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
+                className="min-h-[34px] rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
               >
                 Günlük Süre Seç
               </button>
@@ -339,12 +339,12 @@ export const ScheduleView = React.memo(function ScheduleView({
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {hasOverrides && (
             <button
               type="button"
               onClick={onClearManualOverrides}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Otomatik Sırala</span>
@@ -353,13 +353,13 @@ export const ScheduleView = React.memo(function ScheduleView({
           <div
             role="group"
             aria-label="Çizelge görünümü"
-            className="inline-flex items-center gap-1 rounded-lg bg-surface-tint p-1"
+            className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-tint p-1"
           >
             <button
               type="button"
               onClick={() => setLayoutMode('list')}
               aria-pressed={layoutMode === 'list'}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 layoutMode === 'list'
                   ? 'bg-surface text-ink shadow-xs'
                   : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -371,7 +371,7 @@ export const ScheduleView = React.memo(function ScheduleView({
               type="button"
               onClick={() => setLayoutMode('grid')}
               aria-pressed={layoutMode === 'grid'}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`min-h-[32px] rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 layoutMode === 'grid'
                   ? 'bg-surface text-ink shadow-xs'
                   : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -390,7 +390,7 @@ export const ScheduleView = React.memo(function ScheduleView({
       >
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-5">
           {/* Smart Finish Goal / Daily Budget */}
-          <div className="xl:col-span-5 space-y-2.5">
+          <div className="md:col-span-2 xl:col-span-5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-ink dark:text-ink-body">
                 Bitirme Hedefi
@@ -398,13 +398,13 @@ export const ScheduleView = React.memo(function ScheduleView({
                 <div
                   role="group"
                   aria-label="Bitirme hedefi türü"
-                  className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-surface-tint p-0.5"
+                  className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-tint p-1"
                 >
                   <button
                     type="button"
                     onClick={() => handleSelectGoalMode('days')}
                     aria-pressed={currentGoalMode === 'days'}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                       currentGoalMode === 'days'
                         ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
                         : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -416,7 +416,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                     type="button"
                     onClick={() => handleSelectGoalMode('date')}
                     aria-pressed={currentGoalMode === 'date'}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                       currentGoalMode === 'date'
                         ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
                         : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -428,7 +428,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                     type="button"
                     onClick={() => handleSelectGoalMode('minutes')}
                     aria-pressed={currentGoalMode === 'minutes'}
-                    className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                    className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                       currentGoalMode === 'minutes'
                         ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
                         : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -440,7 +440,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                     type="button"
                     onClick={() => handleSelectGoalMode('free')}
                     aria-pressed={false}
-                    className="rounded-md px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap text-ink-body dark:text-ink-muted hover:text-ink"
+                    className="min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap text-ink-body dark:text-ink-muted hover:text-ink"
                   >
                     Serbest
                   </button>
@@ -486,7 +486,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                       onClick={() =>
                         updatePlanWithSyncedPace({ goalMode: 'days', targetDays: preset })
                       }
-                      className={`rounded-md px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                      className={`min-h-[30px] min-w-[36px] rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
                         currentTargetDays === preset
                           ? 'bg-primary text-on-primary font-semibold'
                           : 'border border-line-strong bg-surface-hover/55 dark:bg-surface-hover text-ink-body hover:bg-surface-tint dark:hover:bg-line'
@@ -501,7 +501,7 @@ export const ScheduleView = React.memo(function ScheduleView({
 
             {currentGoalMode === 'date' && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="target-end-date-input"
                     className="text-xs text-ink-body"
@@ -521,7 +521,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                         });
                       }
                     }}
-                    className="rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
+                    className="min-h-[34px] rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -541,7 +541,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                             targetEndDate: nextDate,
                           })
                         }
-                        className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                        className={`min-h-[30px] min-w-[36px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                           currentTargetEndDate === nextDate
                             ? 'bg-primary text-on-primary font-semibold'
                             : 'border border-line-strong bg-surface-hover/55 dark:bg-surface-hover text-ink-body hover:bg-surface-tint dark:hover:bg-line'
@@ -586,7 +586,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                   }
                   className="w-full accent-primary cursor-pointer"
                 />
-                <div className="flex justify-between text-[11px] font-mono tabular-nums text-ink-muted">
+                <div className="flex justify-between text-xs font-mono tabular-nums text-ink-muted">
                   <span>{MIN_DAILY_MINUTES} dk</span>
                   <span>240 dk</span>
                   <span>{MAX_DAILY_MINUTES} dk</span>
@@ -596,18 +596,18 @@ export const ScheduleView = React.memo(function ScheduleView({
           </div>
 
           {/* Playback Speed */}
-          <div className="xl:col-span-2 space-y-2">
+          <div className="md:col-span-2 xl:col-span-2 space-y-2">
             <span className="block text-xs font-semibold text-ink dark:text-ink-body">
               İzleme Hızı
             </span>
-            <div className="flex items-center gap-1 rounded-lg bg-surface-tint p-1">
+            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-surface-tint p-1">
               {SPEED_OPTIONS.map((spd) => (
                 <button
                   key={spd}
                   type="button"
                   onClick={() => updatePlanWithSyncedPace({ playbackSpeed: spd })}
                   aria-pressed={course.plan.playbackSpeed === spd}
-                  className={`flex-1 rounded-md py-1.5 font-mono text-xs font-medium tabular-nums transition-colors ${
+                  className={`min-h-[32px] min-w-[36px] flex-1 rounded-md px-1.5 py-1 font-mono text-xs font-medium tabular-nums transition-colors ${
                     course.plan.playbackSpeed === spd
                       ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
                       : 'text-ink-body dark:text-ink-muted hover:text-ink'
@@ -620,11 +620,11 @@ export const ScheduleView = React.memo(function ScheduleView({
           </div>
 
           {/* Study Days */}
-          <div className="xl:col-span-3 space-y-2">
+          <div className="md:col-span-2 xl:col-span-3 space-y-2">
             <span className="block text-xs font-semibold text-ink dark:text-ink-body">
               Çalışma Günleri
             </span>
-            <div className="grid grid-cols-7 gap-1">
+            <div className="flex flex-wrap gap-1.5">
               {WEEKDAY_ORDER.map((dayIdx) => {
                 const active = course.plan.studyDays.includes(dayIdx);
                 return (
@@ -633,7 +633,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                     type="button"
                     onClick={() => toggleStudyDay(dayIdx)}
                     aria-pressed={active}
-                    className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                    className={`min-h-[34px] min-w-[36px] flex-1 rounded-md py-1.5 text-xs font-medium transition-colors ${
                       active
                         ? 'bg-primary text-on-primary font-semibold'
                         : 'bg-surface-tint text-ink-body dark:text-ink-muted hover:bg-line'
@@ -647,7 +647,7 @@ export const ScheduleView = React.memo(function ScheduleView({
           </div>
 
           {/* Start Date */}
-          <div className="xl:col-span-2 space-y-2">
+          <div className="md:col-span-2 xl:col-span-2 space-y-2">
             <label
               htmlFor="plan-start-date"
               className="block text-xs font-semibold text-ink dark:text-ink-body"
@@ -661,7 +661,7 @@ export const ScheduleView = React.memo(function ScheduleView({
               onChange={(e) => {
                 if (e.target.value) updatePlanWithSyncedPace({ startDate: e.target.value });
               }}
-              className="w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
+              className="min-h-[34px] w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
             />
           </div>
         </div>
@@ -729,14 +729,14 @@ export const ScheduleView = React.memo(function ScheduleView({
               <button
                 type="button"
                 onClick={() => setAddingCategory(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
+                className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Yeni</span>
               </button>
             )}
             {onAddCategory && addingCategory && (
-              <form onSubmit={handleCreateInlineCategory} className="inline-flex items-center gap-1.5">
+              <form onSubmit={handleCreateInlineCategory} className="inline-flex flex-wrap items-center gap-1.5">
                 <input
                   type="text"
                   value={newCategoryName}
@@ -745,12 +745,12 @@ export const ScheduleView = React.memo(function ScheduleView({
                   maxLength={40}
                   autoFocus
                   aria-label="Yeni kategori adı"
-                  className="w-36 rounded-lg border border-primary bg-surface px-2.5 py-1 text-xs text-ink focus:outline-none"
+                  className="min-h-[34px] w-36 rounded-lg border border-primary bg-surface px-2.5 py-1.5 text-xs text-ink focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!newCategoryName.trim()}
-                  className="rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary disabled:opacity-40"
+                  className="min-h-[34px] rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary disabled:opacity-40"
                 >
                   Ekle
                 </button>
@@ -760,7 +760,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                     setAddingCategory(false);
                     setNewCategoryName('');
                   }}
-                  className="rounded-lg border border-line-strong px-2 py-1 text-xs text-ink-muted hover:text-ink"
+                  className="min-h-[34px] rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-muted hover:text-ink"
                 >
                   İptal
                 </button>
@@ -856,7 +856,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                         key={video.id}
                         className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
                       >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           <button
                             type="button"
                             onClick={() => onToggleComplete(video.id)}
@@ -866,13 +866,17 @@ export const ScheduleView = React.memo(function ScheduleView({
                                 ? `"${video.title}" tamamlandı işaretini kaldır`
                                 : `"${video.title}" videosunu tamamlandı işaretle`
                             }
-                            className={`inline-flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors ${
-                              video.completed
-                                ? 'border-success bg-success text-white'
-                                : 'border-line-strong bg-surface dark:bg-surface-hover hover:border-primary'
-                            }`}
+                            className="inline-flex h-8 w-8 -ml-1.5 shrink-0 items-center justify-center rounded-lg group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
-                            {video.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
+                            <span
+                              className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                                video.completed
+                                  ? 'border-success bg-success text-white'
+                                  : 'border-line-strong bg-surface dark:bg-surface-hover group-hover:border-primary'
+                              }`}
+                            >
+                              {video.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
+                            </span>
                           </button>
                           <div className="min-w-0 flex-1">
                             <p
@@ -884,7 +888,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                             >
                               {video.title}
                             </p>
-                            <div className="text-xs text-ink-muted font-mono tabular-nums flex items-center gap-2 mt-0.5">
+                            <div className="text-xs text-ink-muted font-mono tabular-nums flex flex-wrap items-center gap-2 mt-0.5">
                               <span>{formatDurationClock(video.durationSeconds)}</span>
                               {(course.plan.playbackSpeed !== 1 || course.plan.bufferMinutesPerVideo > 0) && (
                                 <>
@@ -920,9 +924,9 @@ export const ScheduleView = React.memo(function ScheduleView({
                             type="button"
                             onClick={() => onOpenInStudio(video.id)}
                             aria-label={`"${video.title}" videosunu çalışma ortamında aç`}
-                            className="inline-flex items-center gap-1 rounded-md border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
+                            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line-strong px-2.5 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
                           >
-                            <Play className="h-3 w-3" aria-hidden="true" />
+                            <Play className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Aç</span>
                           </button>
                         </div>
@@ -949,7 +953,7 @@ export const ScheduleView = React.memo(function ScheduleView({
               <div className="space-y-3">
                 <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-line">
                   <div>
-                    <span className={`font-mono text-[11px] tabular-nums ${day.isToday ? 'text-primary dark:text-accent font-semibold' : 'text-ink-muted'}`}>
+                    <span className={`font-mono text-xs tabular-nums ${day.isToday ? 'text-primary dark:text-accent font-semibold' : 'text-ink-muted'}`}>
                       {idx + 1}. Gün {day.isToday ? '· Bugün' : ''}
                     </span>
                     <h3 className="font-display text-sm font-semibold text-ink">
@@ -961,33 +965,37 @@ export const ScheduleView = React.memo(function ScheduleView({
                   </span>
                 </div>
 
-                <ul className="space-y-2">
+                <ul className="space-y-1">
                   {day.videos.map((video) => (
-                    <li key={video.id} className="flex items-start gap-2 text-xs">
+                    <li key={video.id} className="flex items-start gap-1 text-xs">
                       <button
                         type="button"
                         onClick={() => onToggleComplete(video.id)}
                         aria-pressed={video.completed}
                         aria-label={`"${video.title}" durumunu değiştir`}
-                        className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
-                          video.completed
-                            ? 'border-success bg-success text-white'
-                            : 'border-line-strong'
-                        }`}
+                        className="-ml-1.5 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
-                        {video.completed && <Check className="h-2.5 w-2.5 stroke-[2.5]" />}
+                        <span
+                          className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+                            video.completed
+                              ? 'border-success bg-success text-white'
+                              : 'border-line-strong group-hover:border-primary'
+                          }`}
+                        >
+                          {video.completed && <Check className="h-2.5 w-2.5 stroke-[2.5]" />}
+                        </span>
                       </button>
                       <button
                         type="button"
                         onClick={() => onOpenInStudio(video.id)}
-                        className={`text-left leading-snug hover:text-primary transition-colors ${
+                        className={`flex-1 py-1 text-left leading-snug hover:text-primary transition-colors ${
                           video.completed
                             ? 'line-through text-ink-muted dark:text-ink-muted/70'
                             : 'text-ink'
                         }`}
                       >
                         {video.title}{' '}
-                        <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                        <span className="font-mono text-xs text-ink-muted tabular-nums">
                           ({formatDurationClock(video.durationSeconds)})
                         </span>
                       </button>
@@ -996,7 +1004,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                 </ul>
               </div>
 
-              <div className="pt-2 border-t border-line flex items-center justify-between text-[11px] text-ink-muted font-mono tabular-nums">
+              <div className="pt-2 border-t border-line flex items-center justify-between text-xs text-ink-muted font-mono tabular-nums">
                 <span>
                   {day.completedCount}/{day.videos.length} tamamlandı
                 </span>

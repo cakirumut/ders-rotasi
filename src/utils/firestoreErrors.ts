@@ -93,7 +93,13 @@ export function formatFirestoreErrorTurkish(error: unknown, fallbackAction = 'E�
   if (code === 'permission-denied' || lower.includes('missing or insufficient permissions')) {
     return `${fallbackAction} yetki nedeniyle reddedildi. Google hesabınla yeniden giriş yapıp tekrar dene.`;
   }
-  if (code === 'unavailable' || lower.includes('offline') || lower.includes('network')) {
+  if (code === 'unavailable' || lower.includes('network')) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === true) {
+      return 'Buluta şu an ulaşılamıyor; bağlantı kurulunca eşitlenecek.';
+    }
+    return 'Çevrimdışısın; bağlantı gelince eşitlenecek.';
+  }
+  if (lower.includes('offline')) {
     return 'Çevrimdışısın; bağlantı gelince eşitlenecek.';
   }
   if (code === 'unauthenticated') {
