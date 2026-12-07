@@ -117,7 +117,7 @@ export const ToolsFolderDrawer = memo(function ToolsFolderDrawer({
               Araç klasörü hazır
             </p>
             <p className="text-[11px] text-ink-muted leading-relaxed">
-              Ekleyeceğiniz çalışma araçları ve mini uygulamalar burada yer alacak.
+              Ekleyeceğin çalışma araçları ve mini uygulamalar burada yer alacak.
             </p>
           </div>
         )}

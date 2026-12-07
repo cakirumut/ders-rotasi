@@ -54,9 +54,9 @@ export const PWAInstallButton = memo(function PWAInstallButton() {
                 </button>
               </div>
               <ol className="text-xs text-ink-body space-y-2.5 list-decimal list-inside">
-                <li>Safari tarayıcısının alt kısmındaki <strong>Paylaş</strong> (Share) simgesine dokunun.</li>
-                <li>Açılan menüde aşağı kaydırıp <strong>Ana Ekrana Ekle</strong> (Add to Home Screen) seçeneğini seçin.</li>
-                <li>Sağ üst köşeden <strong>Ekle</strong> butonuna basarak tamamlayın.</li>
+                <li>Safari tarayıcısının alt kısmındaki <strong>Paylaş</strong> (Share) simgesine dokun.</li>
+                <li>Açılan menüde aşağı kaydırıp <strong>Ana Ekrana Ekle</strong> (Add to Home Screen) seçeneğini seç.</li>
+                <li>Sağ üst köşeden <strong>Ekle</strong> butonuna basarak tamamla.</li>
               </ol>
               <button
                 type="button"

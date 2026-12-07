@@ -109,7 +109,7 @@ export async function signInForYouTube(
   const result = await signInWithPopup(auth, provider);
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (!credential?.accessToken) {
-    throw new Error('YouTube erişim anahtarı alınamadı. Lütfen tekrar deneyin.');
+    throw new Error('YouTube erişim anahtarı alınamadı. Tekrar dene.');
   }
   const snapshot = tokenStore.setToken('youtube', result.user.uid, credential.accessToken);
   return {

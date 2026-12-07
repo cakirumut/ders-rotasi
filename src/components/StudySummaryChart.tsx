@@ -75,8 +75,8 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
               type="button"
               onClick={onRebuildSummary}
               disabled={rebuildingSummary}
-              aria-label="Çalışma özetini Firebase verilerinden yeniden oluştur"
-              title="Çalışma özetini Firebase ders verilerinden yeniden hesapla ve güncelle"
+              aria-label="Çalışma özetini güncel derslerinden yeniden oluştur"
+              title="Çalışma özetini güncel ders verilerinden yeniden hesapla ve güncelle"
               className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               <RefreshCw
@@ -178,7 +178,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
             Bu dönem için henüz çalışma kaydı yok
           </p>
           <p className="text-xs text-ink-muted">
-            Çalışma Ortamında video izledikçe veya ders tamamladıkça günlük grafiğiniz burada oluşur.
+            Çalışma Ortamında video izledikçe veya ders tamamladıkça günlük grafiğin burada oluşur.
           </p>
         </div>
       ) : (

@@ -82,28 +82,28 @@ export const UserProfileMenu = memo(function UserProfileMenu({
   const busyLabel = isRestoringBackup
     ? 'JSON yedeği yükleniyor...'
     : cloudStatus === 'loading'
-      ? 'Firebase verileri yükleniyor...'
+      ? 'Veriler yükleniyor...'
       : cloudStatus === 'syncing'
-        ? 'Değişiklikler Firebase’e yazılıyor...'
+        ? 'Kaydediliyor...'
         : null;
 
   const renderStatusText = () => {
     if (!isOnline) {
-      return 'Çevrimdışı · Bağlanınca otomatik eşitlenecek';
+      return 'Çevrimdışısın; bağlantı gelince eşitlenecek';
     }
     switch (cloudStatus) {
       case 'loading':
-        return 'Firebase verileri yükleniyor...';
+        return 'Veriler yükleniyor...';
       case 'syncing':
-        return 'Değişiklikler Firebase’e yazılıyor...';
+        return 'Kaydediliyor...';
       case 'pending':
-        return 'Değişiklikler kaydedilmek üzere bekliyor...';
+        return 'Kaydedilmeyi bekliyor...';
       case 'error':
-        return 'Bulut eşitleme hatası';
+        return 'Eşitleme hatası';
       case 'synced':
         return `Son eşitleme: ${formatCloudTimeTurkish(cloudLastSyncedAt)}`;
       default:
-        return 'Firebase veritabanı hazır';
+        return 'Hazır';
     }
   };
 
@@ -193,13 +193,13 @@ export const UserProfileMenu = memo(function UserProfileMenu({
                   {googleUser.email}
                 </p>
                 <p className="mt-1 text-[11px] font-medium text-success-ink dark:text-accent">
-                  Firebase veritabanı aktif
+                  Bulut eşitleme aktif
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Firebase Cloud Sync Section */}
+          {/* Cloud Sync Section */}
           <div className="p-3.5 border-b border-line space-y-2.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
               {isOnline ? (
@@ -207,7 +207,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
               ) : (
                 <CloudOff className="h-3.5 w-3.5 text-warning-ink" aria-hidden="true" />
               )}
-              <span>Firebase Veritabanı ve Eşitleme</span>
+              <span>Bulut ve Eşitleme</span>
             </div>
 
             <div className="text-[11px] text-ink-muted space-y-1">
@@ -269,7 +269,7 @@ export const UserProfileMenu = memo(function UserProfileMenu({
             </div>
 
             <p className="text-[11px] text-ink-muted leading-relaxed">
-              İnternet veya bulut erişimi olmadığında verilerinizi tek bir JSON dosyasıyla saklayıp geri yükleyin.
+              İnternet veya bulut erişimi olmadığında verilerini tek bir JSON dosyasıyla saklayıp geri yükle.
             </p>
 
             <input

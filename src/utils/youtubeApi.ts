@@ -52,7 +52,7 @@ async function ytFetchJson<T>(url: string, accessToken: string): Promise<T> {
 
   if (res.status === 401) {
     throw new YouTubeAuthError(
-      'Google oturumunuzun süresi doldu. Lütfen tekrar "Google ile Bağlan" butonuna tıklayın.',
+      'Google oturumunun süresi doldu. Tekrar "Google ile Bağlan" butonuna tıkla.',
       401
     );
   }
@@ -184,7 +184,7 @@ export async function fetchAuthenticatedYouTubePlaylist(
   }
 
   if (orderedRawItems.length === 0) {
-    throw new Error('Bu oynatma listesinde hesabınızın erişebildiği video bulunamadı.');
+    throw new Error('Bu oynatma listesinde hesabının erişebildiği video bulunamadı.');
   }
 
   // 3. Batch-fetch video durations & refined titles (chunks of 50)

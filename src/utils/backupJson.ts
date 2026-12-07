@@ -169,7 +169,7 @@ export function parseBackupJson(rawText: string): ParseBackupResult {
   if (byteLength > MAX_BACKUP_FILE_BYTES) {
     return {
       ok: false,
-      error: 'Yedek dosyası 10 MB sınırını aşıyor. Lütfen geçerli bir DersRotası yedeği seçin.',
+      error: 'Yedek dosyası 10 MB sınırını aşıyor. Geçerli bir DersRotası yedeği seç.',
     };
   }
 

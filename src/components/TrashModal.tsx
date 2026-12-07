@@ -53,7 +53,7 @@ export function TrashModal({
                 Çöp Kutusu
               </h2>
               <p className="text-xs text-ink-muted">
-                Silinen oynatma listelerini buradan geri yükleyebilir veya kalıcı olarak silebilirsiniz.
+                Silinen oynatma listelerini buradan geri yükleyebilir veya kalıcı olarak silebilirsin.
               </p>
             </div>
           </div>
@@ -71,10 +71,10 @@ export function TrashModal({
           {trashedCourses.length === 0 ? (
             <div className="py-10 text-center space-y-2">
               <p className="text-sm font-medium text-ink">
-                Çöp kutunuz boş.
+                Çöp kutun boş.
               </p>
               <p className="text-xs text-ink-muted">
-                Sildiğiniz oynatma listeleri kalıcı silmeden önce burada güvenle bekler.
+                Sildiğin oynatma listeleri kalıcı silmeden önce burada güvenle bekler.
               </p>
             </div>
           ) : (

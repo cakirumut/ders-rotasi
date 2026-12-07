@@ -70,7 +70,7 @@ export const WorkspaceLoadingSkeleton = memo(function WorkspaceLoadingSkeleton()
         <div className="space-y-1.5">
           <div className="h-6 w-48 rounded-md bg-line/70 dark:bg-surface-hover animate-pulse" />
           <p className="text-xs font-medium text-ink-muted">
-            Dersleriniz ve çalışma programınız hazırlanıyor...
+            Derslerin ve çalışma programın hazırlanıyor...
           </p>
         </div>
         <div

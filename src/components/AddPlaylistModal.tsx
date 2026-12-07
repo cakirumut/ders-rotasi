@@ -228,7 +228,7 @@ export function AddPlaylistModal({
   const handleAddCategorySubmit = () => {
     const trimmed = newCategoryInput.trim();
     if (!trimmed) {
-      setCategoryError('Lütfen bir kategori adı girin.');
+      setCategoryError('Bir kategori adı gir.');
       return;
     }
     const added = onAddCategory(trimmed);
@@ -301,7 +301,7 @@ export function AddPlaylistModal({
           if (err instanceof YouTubeAuthError && err.status === 401) {
             onYouTubeTokenExpired();
             setFetchError(
-              'YouTube erişim süresi doldu. Yukarıdan "YouTube Erişimini Aç" butonuna tıklayın.'
+              'YouTube erişim süresi doldu. Yukarıdan "YouTube Erişimini Aç" butonuna tıkla.'
             );
             return;
           }
@@ -313,7 +313,7 @@ export function AddPlaylistModal({
       const currentUser = auth.currentUser;
       if (!currentUser) {
         if (reqId === fetchReqIdRef.current) {
-          setFetchError('Oynatma listesi getirmek için Google hesabınızla giriş yapın.');
+          setFetchError('Oynatma listesi getirmek için Google hesabınla giriş yap.');
         }
         return;
       }
@@ -348,11 +348,11 @@ export function AddPlaylistModal({
           setFetchError(baseErr);
         } else if (googleUser) {
           setFetchError(
-            `${baseErr} Katıl üyeliğine özel veya gizli bir listeyse yukarıdan "YouTube Erişimini Aç" butonuna tıklayın.`
+            `${baseErr} Katıl üyeliğine özel veya gizli bir listeyse yukarıdan "YouTube Erişimini Aç" butonuna tıkla.`
           );
         } else {
           setFetchError(
-            `${baseErr} Katıl üyeliğine özel veya gizli bir listeyse yukarıdan "YouTube ile Bağlan" seçeneğini kullanın.`
+            `${baseErr} Katıl üyeliğine özel veya gizli bir listeyse yukarıdan "YouTube ile Bağlan" seçeneğini kullan.`
           );
         }
         return;
@@ -362,7 +362,7 @@ export function AddPlaylistModal({
       applyPlaylistMetadata(typed);
     } catch {
       if (reqId === fetchReqIdRef.current) {
-        setFetchError('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+        setFetchError('Sunucuya ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.');
       }
     } finally {
       if (reqId === fetchReqIdRef.current) {
@@ -379,7 +379,7 @@ export function AddPlaylistModal({
     const listId = extractYouTubePlaylistId(playlistUrl);
     if (!listId) {
       setFetchError(
-        'Geçerli bir YouTube oynatma listesi linki girin (ör. https://www.youtube.com/playlist?list=PL...).'
+        'Geçerli bir YouTube oynatma listesi linki gir (ör. https://www.youtube.com/playlist?list=PL...).'
       );
       return;
     }
@@ -400,7 +400,7 @@ export function AddPlaylistModal({
 
   const handleCreate = () => {
     if (!fetched || fetched.videos.length === 0) {
-      setFetchError('Önce geçerli bir YouTube oynatma listesi bağlantısı getirmeniz gerekiyor.');
+      setFetchError('Önce geçerli bir YouTube oynatma listesi bağlantısı getirmen gerekiyor.');
       return;
     }
 
@@ -490,7 +490,7 @@ export function AddPlaylistModal({
                     YouTube bağlı · {googleUser.email || googleUser.displayName}
                   </p>
                   <p className="text-[11px] text-ink-muted mt-0.5">
-                    Katıl üyeliğine özel ve hesabınıza açık oynatma listeleri otomatik okunur.
+                    Katıl üyeliğine özel ve hesabına açık oynatma listeleri otomatik okunur.
                   </p>
                 </div>
               ) : googleUser ? (
@@ -500,7 +500,7 @@ export function AddPlaylistModal({
                       {googleUser.displayName} · YouTube erişimi kapalı
                     </p>
                     <p className="text-[11px] text-ink-muted mt-0.5">
-                      Katıl veya özel listeler için YouTube erişimini tek tıkla açın.
+                      Katıl veya özel listeler için YouTube erişimini tek tıkla aç.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -522,7 +522,7 @@ export function AddPlaylistModal({
                 <>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-ink">
-                      Katıl videoları ve özel listeler için YouTube&apos;a bağlanın
+                      Katıl videoları ve özel listeler için YouTube&apos;a bağlan
                     </p>
                     <p className="text-[11px] text-ink-muted mt-0.5">
                       Herkese açık listeler giriş yapmadan da eklenebilir.
@@ -850,7 +850,7 @@ export function AddPlaylistModal({
                       htmlFor="modal-target-days"
                       className="text-xs font-medium text-ink-body"
                     >
-                      Bu listeyi kaç çalışma gününde bitirmek istersiniz?
+                      Bu listeyi kaç çalışma gününde bitirmek istersin?
                     </label>
                     <span className="font-mono text-xs font-bold tabular-nums text-primary dark:text-accent shrink-0">
                       {targetDays} günde bitir
@@ -903,7 +903,7 @@ export function AddPlaylistModal({
                       htmlFor="modal-target-end-date"
                       className="text-xs font-medium text-ink-body"
                     >
-                      Hangi tarihe kadar bitirmek istersiniz?
+                      Hangi tarihe kadar bitirmek istersin?
                     </label>
                     <input
                       id="modal-target-end-date"
@@ -975,7 +975,7 @@ export function AddPlaylistModal({
                     Takvim ve Bitiş Tarihi Olmadan Takip
                   </p>
                   <p className="text-xs text-ink-body leading-relaxed">
-                    Bu liste günlük çalışma çizelgesine bağlanmaz; gecikme uyarısı veya tahmini bitiş tarihi oluşturulmaz. Yalnızca video ilerlemenizi ve kalan sürenizi takip edersiniz. İsterseniz daha sonra programa dönüştürebilirsiniz.
+                    Bu liste günlük çalışma çizelgesine bağlanmaz; gecikme uyarısı veya tahmini bitiş tarihi oluşturulmaz. Yalnızca video ilerlemeni ve kalan süreni takip edersin. İstersen daha sonra programa dönüştürebilirsin.
                   </p>
                 </div>
               )}

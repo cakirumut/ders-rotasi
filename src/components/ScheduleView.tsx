@@ -218,7 +218,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                 Serbest Çalışma Modu Aktif
               </h2>
               <p className="text-sm text-ink-body leading-relaxed">
-                Bu derste günlük çalışma takvimi, tahmini bitiş tarihi veya gecikme uyarısı uygulanmaz. İlerlemenizi doğrudan video listesi üzerinden dilediğiniz tempoda takip edebilirsiniz.
+                Bu derste günlük çalışma takvimi, tahmini bitiş tarihi veya gecikme uyarısı uygulanmaz. İlerlemeni doğrudan video listesi üzerinden dilediğin tempoda takip edebilirsin.
               </p>
               <p className="font-mono text-xs tabular-nums text-ink-muted">
                 {completedCount}/{course.videos.length} video tamamlandı · Kalan{' '}
@@ -335,7 +335,7 @@ export const ScheduleView = React.memo(function ScheduleView({
             Çalışma Çizelgesi
           </h1>
           <p className="text-sm text-ink-muted mt-1">
-            Bitirme hedefinizi, çalışma günlerinizi veya izleme hızınızı seçin; videolar sırası bozulmadan günlere dengeli dağıtılır.
+            Bitirme hedefini, çalışma günlerini veya izleme hızını seç; videolar sırası bozulmadan günlere dengeli dağıtılır.
           </p>
         </div>
 

@@ -819,10 +819,10 @@ export const PomodoroTool = memo(function PomodoroTool({
                   </p>
                   <p className="text-xs">
                     {timer.endedReason === 'stale'
-                      ? 'Süre 2 dakikadan önce dolduğu için dakika kaydedilmedi. Hazır olduğunuzda Sonraki ile devam edin.'
+                      ? 'Süre 2 dakikadan önce dolduğu için dakika kaydedilmedi. Hazır olduğunda Sonraki ile devam et.'
                       : timer.phase === 'focus'
-                        ? `${timer.breakKind === 'long' ? 'Uzun' : 'Kısa'} molaya geçmek için Sonraki düğmesine dokunun.`
-                        : 'Bir sonraki odak bloğu için Sonraki düğmesine dokunun.'}
+                        ? `${timer.breakKind === 'long' ? 'Uzun' : 'Kısa'} molaya geçmek için Sonraki düğmesine dokun.`
+                        : 'Bir sonraki odak bloğu için Sonraki düğmesine dokun.'}
                   </p>
                 </div>
               )}
@@ -839,7 +839,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                     <Play className="h-5 w-5" aria-hidden="true" />
                     <span>
                       {modeTab === 'video' && !selectedCandidate
-                        ? 'Önce Ders ve Video Seçin'
+                        ? 'Önce Ders ve Video Seç'
                         : 'Başlat'}
                     </span>
                   </button>
@@ -915,7 +915,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                 <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface-tint/60 px-3.5 py-3 text-xs text-ink-body">
                   <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" aria-hidden="true" />
                   <span>
-                    Serbest odak modunda tamamlanan bloklar günlük çalışma sürenize otomatik eklenir.
+                    Serbest odak modunda tamamlanan bloklar günlük çalışma sürene otomatik eklenir.
                   </span>
                 </div>
               )}
@@ -934,7 +934,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                         Bekleyen video bulunamadı
                       </p>
                       <p className="text-xs text-ink-muted leading-relaxed">
-                        Derslerinizde tamamlanmamış video yok. Dilerseniz Serbest odak modunda sayaç başlatabilirsiniz.
+                        Derslerinde tamamlanmamış video yok. Dilersen Serbest odak modunda sayaç başlatabilirsin.
                       </p>
                       <button
                         type="button"
@@ -951,10 +951,10 @@ export const PomodoroTool = memo(function PomodoroTool({
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <h3 className="font-display text-base font-bold text-ink">
-                            1. Ders Seçin
+                            1. Ders Seç
                           </h3>
                           <p className="text-xs text-ink-muted">
-                            Bir ders seçtiğinizde o dersin video listesi açılır
+                            Bir ders seçtiğinde o dersin video listesi açılır
                           </p>
                         </div>
                         <span className="text-xs font-medium text-ink-muted tabular-nums shrink-0">
@@ -1012,7 +1012,7 @@ export const PomodoroTool = memo(function PomodoroTool({
 
                       {filteredCourses.length === 0 ? (
                         <p className="rounded-xl border border-line px-4 py-6 text-center text-xs text-ink-muted">
-                          Aramanızla eşleşen ders bulunamadı.
+                          Aramanla eşleşen ders bulunamadı.
                         </p>
                       ) : (
                         <ul
@@ -1308,7 +1308,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                     </h3>
                     <p className="text-xs text-ink-muted leading-relaxed">
                       Belirli bir videoya bağlı olmadan {timer.settings.focusMinutes} dakikalık
-                      odak blokları başlatın. Tamamlanan her odak bloğu günlük çalışma sürenize
+                      odak blokları başlat. Tamamlanan her odak bloğu günlük çalışma sürene
                       eklenir.
                     </p>
                   </div>
@@ -1432,7 +1432,7 @@ export const PomodoroTool = memo(function PomodoroTool({
       <ConfirmActionModal
         open={confirmResetOpen}
         title="Odak Sayacını Sıfırla"
-        description="Mevcut odak veya mola oturumu sıfırlanacak ve sayaç başlangıç durumuna dönecektir. Devam etmek istiyor musunuz?"
+        description="Mevcut odak veya mola oturumu sıfırlanacak ve sayaç başlangıç durumuna dönecek. Devam etmek istiyor musun?"
         confirmLabel="Sıfırla"
         tone="warning"
         onConfirm={() => {

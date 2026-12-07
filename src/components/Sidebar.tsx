@@ -419,7 +419,7 @@ export const Sidebar = memo(function Sidebar({
 
         {courses.length === 0 ? (
           <p className="px-3 py-4 text-xs text-ink-muted">
-            Henüz kayıtlı oynatma listeniz yok.
+            Henüz kayıtlı oynatma listen yok.
           </p>
         ) : (
           <div className="space-y-3">

@@ -77,7 +77,7 @@ export function handleFirestoreError(
   throw new StructuredFirestoreError(errInfo, extractFirebaseErrorCode(error), error);
 }
 
-export function formatFirestoreErrorTurkish(error: unknown, fallbackAction = 'Bulut işlemi'): string {
+export function formatFirestoreErrorTurkish(error: unknown, fallbackAction = 'Eşitleme'): string {
   const code = extractFirebaseErrorCode(error);
   const rawMessage =
     error instanceof StructuredFirestoreError
@@ -88,22 +88,22 @@ export function formatFirestoreErrorTurkish(error: unknown, fallbackAction = 'Bu
   const lower = rawMessage.toLowerCase();
 
   if (code === 'resource-exhausted' || lower.includes('quota exceeded')) {
-    return 'Firestore günlük ücretsiz kullanım kotası doldu. Değişiklikleriniz bu cihazda saklanmaya devam eder; kota ertesi gün yenilenir.';
+    return 'Günlük eşitleme kotası doldu. Değişikliklerin bu cihazda saklanmaya devam eder; kota ertesi gün yenilenir.';
   }
   if (code === 'permission-denied' || lower.includes('missing or insufficient permissions')) {
-    return `${fallbackAction} yetki nedeniyle reddedildi. Google hesabınızla yeniden giriş yapıp tekrar deneyin.`;
+    return `${fallbackAction} yetki nedeniyle reddedildi. Google hesabınla yeniden giriş yapıp tekrar dene.`;
   }
   if (code === 'unavailable' || lower.includes('offline') || lower.includes('network')) {
-    return 'Bulut sunucusuna şu an ulaşılamıyor. Çevrimdışı önbellek aktif; bağlantı geldiğinde otomatik eşitlenecek.';
+    return 'Çevrimdışısın; bağlantı gelince eşitlenecek.';
   }
   if (code === 'unauthenticated') {
-    return 'Bulut veritabanına erişmek için Google hesabınızla giriş yapmanız gerekiyor.';
+    return 'Verilerine erişmek için Google hesabınla giriş yapman gerekiyor.';
   }
   if (code === 'invalid-argument' || lower.includes('exceeds the maximum allowed size') || lower.includes('1 mb')) {
-    return 'Ders verisi Firestore belge sınırını (1 MB) veya alan kısıtlarını aşıyor. Video sayısını azaltıp tekrar deneyin.';
+    return 'Ders verisi 1 MB boyut sınırını veya alan kısıtlarını aşıyor. Video sayısını azaltıp tekrar dene.';
   }
   if (rawMessage && !rawMessage.startsWith('{') && rawMessage.length <= 220) {
     return rawMessage;
   }
-  return `${fallbackAction} sırasında bir hata oluştu. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.`;
+  return `${fallbackAction} sırasında bir hata oluştu. İnternet bağlantını kontrol edip tekrar dene.`;
 }

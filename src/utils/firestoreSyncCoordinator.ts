@@ -221,9 +221,7 @@ export class FirestoreSyncCoordinator {
         this.deps.onStatusChange(this.deps.isOnline() ? 'synced' : 'offline');
         if (manual) {
           this.deps.onFeedback?.(
-            wroteAny
-              ? 'Değişiklikler Firebase veritabanına kaydedildi.'
-              : 'Verileriniz Firebase veritabanı ile güncel.'
+            wroteAny ? 'Kaydedildi.' : 'Veriler güncel.'
           );
         }
         this.queuedFlush = false;
@@ -270,14 +268,14 @@ export class FirestoreSyncCoordinator {
           }
           this.deps.onStatusChange(this.deps.isOnline() ? 'pending' : 'offline');
           if (manual) {
-            this.deps.onFeedback?.('Değişiklikler Firebase veritabanına kaydedildi.');
+            this.deps.onFeedback?.('Kaydedildi.');
           }
           return true;
         }
 
         this.deps.onStatusChange(this.deps.isOnline() ? 'synced' : 'offline');
         if (manual) {
-          this.deps.onFeedback?.('Değişiklikler Firebase veritabanına kaydedildi.');
+          this.deps.onFeedback?.('Kaydedildi.');
         }
         return true;
       } catch (err) {

@@ -201,7 +201,7 @@ export default function App() {
         if (err === null) {
           setCloudError(null);
         } else {
-          setCloudError(formatFirestoreErrorTurkish(err, 'Firebase kaydı'));
+          setCloudError(formatFirestoreErrorTurkish(err, 'Eşitleme'));
         }
       },
       onFeedback: (msg) => setFeedback(msg),
@@ -263,7 +263,7 @@ export default function App() {
           setCloudReady(true);
           setCloudStatus(navigator.onLine ? 'synced' : 'offline');
           if (notifyLoaded) {
-            setFeedback('Firebase veritabanınız hazır.');
+            setFeedback('Hazır.');
           }
           return;
         }
@@ -286,13 +286,13 @@ export default function App() {
         setCloudReady(true);
         setCloudStatus(navigator.onLine ? 'synced' : 'offline');
         if (notifyLoaded) {
-          setFeedback('Firebase veritabanından en güncel veriler yüklendi.');
+          setFeedback('En güncel veriler yüklendi.');
         }
       } catch (err) {
         if (activeSyncUidRef.current !== uid) return;
         setCloudReady(false);
         setCloudStatus('error');
-        setCloudError(formatFirestoreErrorTurkish(err, 'Firebase verilerini yükleme'));
+        setCloudError(formatFirestoreErrorTurkish(err, 'Verileri yükleme'));
       }
     },
     []
@@ -463,7 +463,7 @@ export default function App() {
       return 'Google giriş penceresi kapatıldı.';
     }
     if (code === 'auth/popup-blocked') {
-      return 'Tarayıcı açılır pencereyi engelledi. İzin verip tekrar deneyin.';
+      return 'Tarayıcı açılır pencereyi engelledi. İzin verip tekrar dene.';
     }
     return fallback;
   };
@@ -474,9 +474,9 @@ export default function App() {
       const result = await signInWithGoogle();
       setGoogleUser(result.profile);
       setYouTubeAccessToken(result.youtubeAccessToken);
-      setFeedback(`Hoş geldiniz, ${result.profile.displayName}.`);
+      setFeedback(`Hoş geldin, ${result.profile.displayName}.`);
     } catch (err) {
-      setFeedback(formatPopupAuthError(err, 'Google ile giriş yapılamadı. Lütfen tekrar deneyin.'));
+      setFeedback(formatPopupAuthError(err, 'Google ile giriş yapılamadı. Tekrar dene.'));
     } finally {
       setGoogleAuthLoading(false);
     }
@@ -495,7 +495,7 @@ export default function App() {
       );
       return result.accessToken;
     } catch (err) {
-      setFeedback(formatPopupAuthError(err, 'YouTube hesabına bağlanılamadı. Lütfen tekrar deneyin.'));
+      setFeedback(formatPopupAuthError(err, 'YouTube hesabına bağlanılamadı. Tekrar dene.'));
       return null;
     } finally {
       setYouTubeAuthLoading(false);
@@ -587,7 +587,7 @@ export default function App() {
       setCloudLastSyncedAt(snapshot.updatedAtIso ?? new Date().toISOString());
 
       await syncCoordinatorRef.current?.flushNow(false);
-      setFeedback('Çalışma özeti Firebase verilerinden yeniden oluşturuldu ve güncellendi.');
+      setFeedback('Çalışma özeti ders verilerinden yeniden oluşturuldu ve güncellendi.');
     } catch (err) {
       setFeedback(formatFirestoreErrorTurkish(err, 'Çalışma özetini yeniden oluşturma'));
     } finally {
@@ -628,7 +628,7 @@ export default function App() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setFeedback(`JSON yedeği indirildi (${filename}).`);
     } catch {
-      setFeedback('JSON yedek dosyası oluşturulamadı. Lütfen tekrar deneyin.');
+      setFeedback('JSON yedek dosyası oluşturulamadı. Tekrar dene.');
     }
   }, []);
 
@@ -637,7 +637,7 @@ export default function App() {
       setIsRestoringBackup(true);
       try {
         if (file.size > MAX_BACKUP_FILE_BYTES) {
-          setFeedback('Yedek dosyası 10 MB sınırını aşıyor. Lütfen geçerli bir DersRotası yedeği seçin.');
+          setFeedback('Yedek dosyası 10 MB sınırını aşıyor. Geçerli bir DersRotası yedeği seç.');
           return;
         }
         const text = await file.text();
@@ -837,7 +837,7 @@ export default function App() {
 
   const handleCreateCourse = useCallback((course: CoursePlaylist) => {
     if (stateRef.current.courses.length >= 50) {
-      setFeedback('En fazla 50 oynatma listesi saklanabilir. Çöp kutusunu boşaltıp tekrar deneyin.');
+      setFeedback('En fazla 50 oynatma listesi saklanabilir. Çöp kutusunu boşaltıp tekrar dene.');
       return;
     }
     setState((prev) => {
@@ -856,26 +856,6 @@ export default function App() {
         ? `"${course.title}" serbest çalışma listesi olarak eklendi.`
         : `"${course.title}" için çalışma çizelgesi oluşturuldu.`
     );
-  }, []);
-
-  const handleLoadSampleCourses = useCallback(async () => {
-    const { createSeedState } = await import('./data/seedData');
-    const seed = createSeedState();
-    setState((prev) => {
-      const existingIds = new Set(prev.courses.map((c) => c.id));
-      const newSeedCourses = seed.courses.filter((c) => !existingIds.has(c.id));
-      const mergedCategories = Array.from(new Set([...prev.categories, ...seed.categories])).slice(0, 30);
-      const nextCourses = [...newSeedCourses, ...prev.courses].slice(0, 50);
-      const firstActive = nextCourses.find((c) => !c.deletedAt);
-      return {
-        ...prev,
-        courses: nextCourses,
-        activeCourseId: firstActive?.id ?? prev.activeCourseId,
-        categories: mergedCategories,
-        dailyLog: Object.keys(prev.dailyLog).length > 0 ? prev.dailyLog : seed.dailyLog,
-      };
-    });
-    setFeedback('Örnek ders programları yüklendi.');
   }, []);
 
   const handleRenameCourse = useCallback((courseId: string, newTitle: string) => {
@@ -1036,7 +1016,7 @@ export default function App() {
       case 'trash-course':
         return {
           title: 'Oynatma listesi çöp kutusuna taşınsın mı?',
-          description: `"${pendingConfirm.course.title}" (${pendingConfirm.course.videos.length} video) çöp kutusuna taşınacak. İstediğiniz zaman çöp kutusundan geri yükleyebilirsiniz.`,
+          description: `"${pendingConfirm.course.title}" (${pendingConfirm.course.videos.length} video) çöp kutusuna taşınacak. İstediğin zaman çöp kutusundan geri yükleyebilirsin.`,
           confirmLabel: 'Çöp Kutusuna Taşı',
           tone: 'warning' as const,
         };
@@ -1068,7 +1048,7 @@ export default function App() {
             pendingConfirm.parsed.stats.trashedCourses > 0
               ? `, ${pendingConfirm.parsed.stats.trashedCourses} çöp kutusu dersi`
               : ''
-          } (${pendingConfirm.parsed.stats.totalVideos} video) ve ${pendingConfirm.parsed.stats.dailyLogDays} günlük kayıt yüklenecek. Mevcut çalışma verilerinizin yerini alacaktır.`,
+          } (${pendingConfirm.parsed.stats.totalVideos} video) ve ${pendingConfirm.parsed.stats.dailyLogDays} günlük kayıt yüklenecek. Mevcut çalışma verilerinin yerini alacak.`,
           confirmLabel: 'Yedeği Geri Yükle',
           tone: 'warning' as const,
         };
@@ -1330,7 +1310,7 @@ export default function App() {
                       Odaklanmış Çalışma Ortamı
                     </h2>
                     <p className="text-xs text-ink-muted leading-relaxed">
-                      Dikkatin dağılmadan video izle, oynatma hızını ve ilerlemeni anlık takip et; tüm verilerin Firebase veritabanında her cihazdan erişilebilir kalsın.
+                      Dikkatin dağılmadan video izle, oynatma hızını ve ilerlemeni anlık takip et; tüm verilerin her cihazdan erişilebilir kalsın.
                     </p>
                   </div>
                 </li>
@@ -1349,10 +1329,10 @@ export default function App() {
                   />
                   <div>
                     <h2 className="font-display text-xl font-bold tracking-tight text-ink">
-                      Oturum Açın
+                      Oturum Aç
                     </h2>
                     <p className="text-xs text-ink-muted">
-                      Verileriniz Google hesabınızla bulutta saklanır
+                      Verilerin Google hesabınla bulutta saklanır
                     </p>
                   </div>
                 </div>
@@ -1369,7 +1349,7 @@ export default function App() {
                 </div>
 
                 <p className="text-[11px] text-ink-muted leading-relaxed text-center">
-                  Kendi oynatma listelerinizi ve çalışma çizelgenizi bulutta güvenle saklamak için Google hesabınızla giriş yapın.
+                  Kendi oynatma listelerini ve çalışma çizelgeni bulutta güvenle saklamak için Google hesabınla giriş yap.
                 </p>
 
                 {feedback && (
@@ -1542,7 +1522,7 @@ export default function App() {
             >
               <CloudOff className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                Çevrimdışı moddasınız. Değişiklikleriniz Firebase çevrimdışı önbelleğinde tutulur ve bağlantı döndüğünde otomatik eşitlenir.
+                Çevrimdışısın; bağlantı gelince eşitlenecek.
               </span>
             </div>
           )}
@@ -1586,26 +1566,26 @@ export default function App() {
               dailyLog={state.dailyLog}
               onSelectCourseView={handleSelectCourseView}
               onToggleCompleteInCourse={handleToggleCompleteInCourse}
-              onLoadSampleCourses={handleLoadSampleCourses}
+              onOpenAddPlaylist={handleOpenAddModal}
               onRebuildSummary={handleRebuildStudySummaryFromFirebase}
               rebuildingSummary={rebuildingSummary}
             />
           ) : !activeCourse ? (
             <section className="rounded-xl border border-line-strong dark:border-line bg-surface px-6 py-16 text-center max-w-xl mx-auto space-y-4">
               <h1 className="font-display text-2xl font-bold text-ink">
-                İlk Çalışma Programınızı Oluşturun
+                İlk Çalışma Programını Oluştur
               </h1>
               <p className="text-sm text-ink-muted leading-relaxed">
-                Bir YouTube oynatma listesi bağlantısı yapıştırın; DersRotası sizin için günlük çalışma çizelgesini ve tahmini bitiş tarihini hemen oluştursun.
+                Bir YouTube oynatma listesi bağlantısı yapıştır; DersRotası senin için günlük çalışma çizelgesini ve tahmini bitiş tarihini hemen oluştursun.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={handleOpenAddModal}
-                  className="inline-flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-on-primary hover:bg-primary-hover transition-colors"
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Oynatma Listesi Ekle</span>
+                  <span>Liste Ekle</span>
                 </button>
                 {trashedCourses.length > 0 && (
                   <button
@@ -1739,7 +1719,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-primary dark:border-primary/40 bg-primary dark:bg-ink px-4 py-2.5 text-xs font-medium text-on-primary shadow-lg whitespace-nowrap max-w-[92vw] truncate"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-primary dark:border-primary/40 bg-primary dark:bg-ink px-4 py-2.5 text-xs font-medium text-on-primary shadow-lg max-w-[min(92vw,32rem)] text-center leading-snug"
         >
           {feedback}
         </div>

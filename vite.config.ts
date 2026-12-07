@@ -23,7 +23,7 @@ export default defineConfig(() => {
           id: '/',
           name: 'DersRotası — Video Ders & Çalışma Programı',
           short_name: 'DersRotası',
-          description: 'Video oynatma listelerinden kişisel ders çalışma programı ve çizelgesi oluşturan, Google hesabınızla bulutta güvenle saklanan etkileşimli çalışma takip uygulaması.',
+          description: 'Video oynatma listelerinden kişisel ders çalışma programı ve çizelgesi oluşturan, Google hesabınla bulutta güvenle saklanan etkileşimli çalışma takip uygulaması.',
           theme_color: '#0E6B78',
           background_color: '#EDF2EF',
           display: 'standalone',

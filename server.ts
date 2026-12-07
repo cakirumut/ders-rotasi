@@ -223,7 +223,7 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
   }
 
   throw new Error(
-    'Oynatma listesi gizli, silinmiş veya herkese açık değil. Gizli veya üyelere özel listeler için YouTube hesabınızla bağlanarak listeyi alabilirsiniz.'
+    'Oynatma listesi gizli, silinmiş veya herkese açık değil. Gizli veya üyelere özel listeler için YouTube hesabınla bağlanarak listeyi alabilirsin.'
   );
 }
 
@@ -255,7 +255,7 @@ function playlistRateLimiter(req: express.Request, res: express.Response, next: 
   record.count += 1;
   if (record.count > maxRequests) {
     res.status(429).json({
-      error: 'Çok fazla istek gönderdiniz. Lütfen 1 dakika bekleyip tekrar deneyin.',
+      error: 'Çok fazla istek gönderdin. 1 dakika bekleyip tekrar dene.',
     });
     return;
   }
@@ -311,7 +311,7 @@ async function startServer() {
     if (!playlistId) {
       res.status(400).json({
         error:
-          'Geçerli bir YouTube oynatma listesi bağlantısı girin (ör. youtube.com/playlist?list=...).',
+          'Geçerli bir YouTube oynatma listesi bağlantısı gir (ör. youtube.com/playlist?list=...).',
       });
       return;
     }
@@ -322,7 +322,7 @@ async function startServer() {
     } catch (err) {
       const message =
         err instanceof Error && err.name === 'AbortError'
-          ? 'YouTube yanıt vermedi (zaman aşımı). İnternet bağlantınızı kontrol edin veya videoları manuel yapıştırın.'
+          ? 'YouTube yanıt vermedi (zaman aşımı). İnternet bağlantını kontrol et veya daha sonra tekrar dene.'
           : err instanceof Error
             ? err.message
             : 'Oynatma listesi alınamadı.';

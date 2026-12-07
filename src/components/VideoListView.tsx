@@ -76,11 +76,11 @@ export const VideoListView = React.memo(function VideoListView({
     const trimmed = newTitle.trim();
     const parsedSeconds = parseDurationText(newDuration);
     if (!trimmed) {
-      setAddError('Lütfen bir video başlığı girin.');
+      setAddError('Bir video başlığı gir.');
       return;
     }
     if (parsedSeconds < 30) {
-      setAddError('Geçerli bir süre girin (ör. 18:30 veya 25 dk).');
+      setAddError('Geçerli bir süre gir (ör. 18:30 veya 25 dk).');
       return;
     }
     setAddError('');

@@ -367,11 +367,11 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                 const code = event.data;
                 if (code === 101 || code === 150 || code === 153) {
                   setEmbedError(
-                    'Bu video kanal sahibi tarafından gömülü oynatmaya kapatılmış veya tarayıcıda YouTube oturumu gerektiriyor. YouTube üzerinde açıp izleyebilirsiniz.'
+                    'Bu video kanal sahibi tarafından gömülü oynatmaya kapatılmış veya tarayıcıda YouTube oturumu gerektiriyor. YouTube üzerinde açıp izleyebilirsin.'
                   );
                 } else {
                   setEmbedError(
-                    'Video oynatıcıda açılamadı. Üyelik (Katıl) videosuysa bu tarayıcıda YouTube hesabınızın açık olduğundan emin olun.'
+                    'Video oynatıcıda açılamadı. Üyelik (Katıl) videosuysa bu tarayıcıda YouTube hesabının açık olduğundan emin ol.'
                   );
                 }
                 onLiveTimeRef.current(initialStartRef.current, 0, 'error', videoId);

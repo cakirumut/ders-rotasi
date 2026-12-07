@@ -330,7 +330,7 @@ export const StudioView = React.memo(function StudioView({
     return (
       <div className="rounded-xl border border-line bg-surface p-12 text-center">
         <p className="text-sm text-ink-body">
-          Çalışmak için oynatma listenizde en az bir video bulunmalıdır.
+          Çalışmak için oynatma listende en az bir video bulunmalıdır.
         </p>
       </div>
     );

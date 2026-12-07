@@ -29,7 +29,7 @@ export function createPlaylistAuthMiddleware(deps: PlaylistAuthDeps) {
     const idToken = extractBearerToken(req.headers.authorization);
     if (!idToken) {
       res.status(401).json({
-        error: 'Oturum doğrulaması gerekli. Lütfen Google hesabınızla giriş yapın.',
+        error: 'Oturum doğrulaması gerekli. Google hesabınla giriş yap.',
       });
       return;
     }
@@ -38,14 +38,14 @@ export function createPlaylistAuthMiddleware(deps: PlaylistAuthDeps) {
       const decoded = await deps.verifyIdToken(idToken);
       if (!decoded?.uid || decoded.uid !== allowedUid) {
         res.status(403).json({
-          error: 'Bu işlem için yetkiniz bulunmuyor.',
+          error: 'Bu işlem için yetkin bulunmuyor.',
         });
         return;
       }
       next();
     } catch {
       res.status(401).json({
-        error: 'Geçersiz veya süresi dolmuş oturum. Lütfen tekrar giriş yapın.',
+        error: 'Geçersiz veya süresi dolmuş oturum. Tekrar giriş yap.',
       });
     }
   };

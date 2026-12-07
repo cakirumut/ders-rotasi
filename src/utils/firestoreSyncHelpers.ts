@@ -256,7 +256,7 @@ export function buildCourseDocData(
 
   if (byteSize > MAX_COURSE_DOC_BYTES) {
     throw new Error(
-      `"${mutableFields.title}" dersi Firestore 1 MB belge sınırına yaklaştı (${Math.round(byteSize / 1024)} KB). Video sayısını azaltarak tekrar deneyin.`
+      `"${mutableFields.title}" dersi 1 MB bulut boyut sınırına yaklaştı (${Math.round(byteSize / 1024)} KB). Video sayısını azaltarak tekrar dene.`
     );
   }
 
