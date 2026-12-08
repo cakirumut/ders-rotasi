@@ -31,7 +31,7 @@ import { useTodayIso } from '../hooks/useTodayIso';
 interface ScheduleViewProps {
   course: CoursePlaylist;
   schedule: ScheduledDay[];
-  onUpdatePlan: (patch: Partial<StudyPlanSettings>) => void;
+  onUpdatePlan: (patch: Partial<StudyPlanSettings>, notifyMessage?: string) => void;
   onMoveVideoToDate: (videoId: string, newDateIso: string) => void;
   onClearManualOverrides: () => void;
   onReplanOverdue?: () => void;
@@ -284,7 +284,7 @@ export const ScheduleView = React.memo(function ScheduleView({
         patch.dailyMinutes = Math.max(15, Math.min(600, nextPace.avgMinutesPerDay));
       }
     }
-    onUpdatePlan(patch);
+    onUpdatePlan(patch, 'Programınız uygulandı.');
   };
 
   const toggleDraftStudyDay = (dayIndex: number) => {
@@ -299,15 +299,24 @@ export const ScheduleView = React.memo(function ScheduleView({
   };
 
   const handleApplyDraftPlan = () => {
-    if (!hasDirtyDraft) return;
-    onUpdatePlan({ ...draftPlan, studyDays: [...draftPlan.studyDays] });
+    if (hasDirtyDraft) {
+      onUpdatePlan(
+        { ...draftPlan, studyDays: [...draftPlan.studyDays] },
+        'Programınız uygulandı.'
+      );
+    } else {
+      onUpdatePlan(
+        { ...course.plan, studyDays: [...course.plan.studyDays] },
+        'Programınız uygulandı.'
+      );
+    }
     setJustApplied(true);
     if (applyTimerRef.current !== null) {
       window.clearTimeout(applyTimerRef.current);
     }
     applyTimerRef.current = window.setTimeout(() => {
       setJustApplied(false);
-    }, 2600);
+    }, 3500);
   };
 
   const handleDiscardDraftPlan = () => {
@@ -867,6 +876,8 @@ export const ScheduleView = React.memo(function ScheduleView({
           <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
             {hasDirtyDraft ? (
               <span
+                role="status"
+                aria-live="polite"
                 data-testid="schedule-draft-status"
                 className="text-xs font-medium text-primary dark:text-accent mr-1"
               >
@@ -874,10 +885,13 @@ export const ScheduleView = React.memo(function ScheduleView({
               </span>
             ) : justApplied ? (
               <span
+                role="status"
+                aria-live="polite"
                 data-testid="schedule-draft-status"
-                className="text-xs font-medium text-success-ink mr-1"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-success/35 bg-success/10 px-2.5 py-1 text-xs font-semibold text-success-ink"
               >
-                Program güncellendi
+                <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Programınız uygulandı</span>
               </span>
             ) : null}
 
@@ -895,16 +909,19 @@ export const ScheduleView = React.memo(function ScheduleView({
             <button
               type="button"
               onClick={handleApplyDraftPlan}
-              disabled={!hasDirtyDraft}
               data-testid="apply-schedule-btn"
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 hasDirtyDraft
-                  ? 'bg-primary hover:bg-primary-hover text-on-primary shadow-xs cursor-pointer'
-                  : 'bg-surface-tint text-ink-muted cursor-not-allowed'
+                  ? 'bg-primary hover:bg-primary-hover text-on-primary shadow-xs'
+                  : justApplied
+                    ? 'bg-success text-white shadow-xs'
+                    : 'border border-primary/40 bg-primary-soft/60 hover:bg-primary-soft text-primary dark:text-accent'
               }`}
             >
               <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Programı Uygula</span>
+              <span>
+                {!hasDirtyDraft && justApplied ? 'Program Uygulandı' : 'Programı Uygula'}
+              </span>
             </button>
           </div>
         </div>

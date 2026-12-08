@@ -878,11 +878,14 @@ export default function App() {
   );
 
   const handleUpdatePlan = useCallback(
-    (patch: Partial<StudyPlanSettings>) => {
+    (patch: Partial<StudyPlanSettings>, notifyMessage?: string) => {
       updateActiveCourse((course) => ({
         ...course,
         plan: { ...course.plan, ...patch },
       }));
+      if (notifyMessage) {
+        setFeedback(notifyMessage);
+      }
     },
     [updateActiveCourse]
   );
