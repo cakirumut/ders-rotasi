@@ -10,8 +10,10 @@ import {
   planFocusBlocks,
   resolveExpiredTimerState,
   sanitizePomodoroState,
+  shouldSyncPauseWithVideo,
   type PomodoroEndedReason,
   type PomodoroMode,
+  type PomodoroPauseReason,
   type PomodoroPersistedState,
   type PomodoroPhase,
   type PomodoroSettings,
@@ -27,6 +29,7 @@ export interface UsePomodoroTimerResult {
   running: boolean;
   endsAt: number | null;
   remainingMs: number | null;
+  pauseReason: PomodoroPauseReason;
   blockMinutes: number[];
   blockIndex: number;
   completedBlocks: number;
@@ -43,7 +46,9 @@ export interface UsePomodoroTimerResult {
   startFree: () => void;
   startVideo: (target: PomodoroTarget, totalEffectiveSeconds: number) => void;
   pause: () => void;
+  pauseByVideo: (courseId: string, videoId: string) => void;
   resume: () => void;
+  resumeByVideo: (courseId: string, videoId: string) => void;
   startNextPhase: () => void;
   skip: () => void;
   reset: () => void;
@@ -304,6 +309,7 @@ export function usePomodoroTimer({
       running: true,
       endsAt: now + focusMins * 60_000,
       remainingMs: null,
+      pauseReason: null,
       blockMinutes: [focusMins],
       blockIndex: 0,
       mode: 'free',
@@ -327,6 +333,7 @@ export function usePomodoroTimer({
         running: true,
         endsAt: now + firstBlockMins * 60_000,
         remainingMs: null,
+        pauseReason: null,
         blockMinutes,
         blockIndex: 0,
         mode: 'video',
@@ -337,23 +344,41 @@ export function usePomodoroTimer({
     [commitState]
   );
 
+  const pauseWithReason = useCallback(
+    (reason: Exclude<PomodoroPauseReason, null>) => {
+      const current = stateRef.current;
+      if (!current.running || current.endsAt === null || current.phase === 'idle') return;
+      const now = Date.now();
+      setNowMs(now);
+      const remaining = Math.max(0, current.endsAt - now);
+      if (remaining === 0) {
+        reconcileClock(now, true);
+        return;
+      }
+      commitState({
+        ...current,
+        running: false,
+        endsAt: null,
+        remainingMs: remaining,
+        pauseReason: reason,
+      });
+    },
+    [commitState, reconcileClock]
+  );
+
   const pause = useCallback(() => {
-    const current = stateRef.current;
-    if (!current.running || current.endsAt === null || current.phase === 'idle') return;
-    const now = Date.now();
-    setNowMs(now);
-    const remaining = Math.max(0, current.endsAt - now);
-    if (remaining === 0) {
-      reconcileClock(now, true);
-      return;
-    }
-    commitState({
-      ...current,
-      running: false,
-      endsAt: null,
-      remainingMs: remaining,
-    });
-  }, [commitState, reconcileClock]);
+    pauseWithReason('manual');
+  }, [pauseWithReason]);
+
+  const pauseByVideo = useCallback(
+    (courseId: string, videoId: string) => {
+      const current = stateRef.current;
+      if (!current.running) return;
+      if (!shouldSyncPauseWithVideo(current, courseId, videoId)) return;
+      pauseWithReason('video');
+    },
+    [pauseWithReason]
+  );
 
   const resume = useCallback(() => {
     const current = stateRef.current;
@@ -368,8 +393,31 @@ export function usePomodoroTimer({
       running: true,
       endsAt: now + remaining,
       remainingMs: null,
+      pauseReason: null,
     });
   }, [commitState]);
+
+  const resumeByVideo = useCallback(
+    (courseId: string, videoId: string) => {
+      const current = stateRef.current;
+      if (current.running || current.phase === 'idle') return;
+      if (current.pauseReason !== 'video') return;
+      if (!shouldSyncPauseWithVideo(current, courseId, videoId)) return;
+      const remaining = current.remainingMs ?? 0;
+      if (remaining <= 0) return;
+      const now = Date.now();
+      setNowMs(now);
+      setEndedReason(null);
+      commitState({
+        ...current,
+        running: true,
+        endsAt: now + remaining,
+        remainingMs: null,
+        pauseReason: null,
+      });
+    },
+    [commitState]
+  );
 
   const advanceToNextPhase = useCallback(
     (current: PomodoroPersistedState, now: number) => {
@@ -385,6 +433,7 @@ export function usePomodoroTimer({
           running: true,
           endsAt: now + breakMins * 60_000,
           remainingMs: null,
+          pauseReason: null,
           loggedCurrentBlock: false,
         });
         return;
@@ -400,6 +449,7 @@ export function usePomodoroTimer({
               running: false,
               endsAt: null,
               remainingMs: null,
+              pauseReason: null,
               blockIndex: 0,
               loggedCurrentBlock: false,
             });
@@ -412,6 +462,7 @@ export function usePomodoroTimer({
             running: true,
             endsAt: now + nextMins * 60_000,
             remainingMs: null,
+            pauseReason: null,
             blockIndex: nextBlockIndex,
             loggedCurrentBlock: false,
           });
@@ -425,6 +476,7 @@ export function usePomodoroTimer({
           running: true,
           endsAt: now + focusMins * 60_000,
           remainingMs: null,
+          pauseReason: null,
           blockMinutes: [focusMins],
           blockIndex: 0,
           loggedCurrentBlock: false,
@@ -483,8 +535,13 @@ export function usePomodoroTimer({
     (partial: Partial<PomodoroSettings>) => {
       const current = stateRef.current;
       const nextSettings = clampSettings({ ...current.settings, ...partial });
+      const nextPauseReason =
+        !nextSettings.pauseWithVideo && !current.running && current.pauseReason === 'video'
+          ? 'manual'
+          : current.pauseReason;
       commitState({
         ...current,
+        pauseReason: nextPauseReason,
         settings: nextSettings,
         blockMinutes:
           current.phase === 'idle' && current.mode === 'free'
@@ -515,6 +572,7 @@ export function usePomodoroTimer({
     running: state.running,
     endsAt: state.endsAt,
     remainingMs: state.remainingMs,
+    pauseReason: state.pauseReason,
     blockMinutes: state.blockMinutes,
     blockIndex: state.blockIndex,
     completedBlocks: state.completedBlocks,
@@ -531,7 +589,9 @@ export function usePomodoroTimer({
     startFree,
     startVideo,
     pause,
+    pauseByVideo,
     resume,
+    resumeByVideo,
     startNextPhase,
     skip,
     reset,

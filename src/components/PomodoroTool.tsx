@@ -791,7 +791,9 @@ export const PomodoroTool = memo(function PomodoroTool({
                           ? 'Çalışıyor'
                           : timer.phase === 'idle'
                             ? 'Başlamaya hazır'
-                            : 'Duraklatıldı'}
+                            : timer.pauseReason === 'video'
+                              ? 'Video durduğu için duraklatıldı'
+                              : 'Duraklatıldı'}
                     </span>
                   </div>
                 </div>
@@ -1421,6 +1423,27 @@ export const PomodoroTool = memo(function PomodoroTool({
                         </div>
                       );
                     })}
+
+                    <div className="pt-2 border-t border-line">
+                      <label className="flex items-start justify-between gap-3 py-1 cursor-pointer">
+                        <div className="min-w-0 space-y-0.5">
+                          <span className="block text-sm font-medium text-ink">
+                            Video durunca sayacı duraklat
+                          </span>
+                          <span className="block text-xs text-ink-muted leading-relaxed">
+                            Seçili video Çalışma Ortamında 5 sn durursa odak sayacı durur, oynatınca devam eder.
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={timer.settings.pauseWithVideo}
+                          onChange={(e) =>
+                            timer.updateSettings({ pauseWithVideo: e.target.checked })
+                          }
+                          className="mt-1 h-5 w-5 shrink-0 rounded border-line-strong text-primary accent-primary cursor-pointer"
+                        />
+                      </label>
+                    </div>
                   </div>
                 )}
               </section>

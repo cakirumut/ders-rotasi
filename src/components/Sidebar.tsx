@@ -36,10 +36,8 @@ interface SidebarProps {
   theme: 'light' | 'dark';
   mobileOpen: boolean;
   desktopOpen: boolean;
-  toolsOpen: boolean;
   onCloseMobile: () => void;
   onSelectView: (view: ActiveView) => void;
-  onToggleTools: () => void;
   onSelectCourse: (courseId: string) => void;
   onRenameCourse: (courseId: string, newTitle: string) => void;
   onMoveCourse: (courseId: string, direction: 'up' | 'down', scopeIds: string[]) => void;
@@ -54,6 +52,7 @@ const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ cl
   { id: 'schedule', label: 'Çalışma Çizelgesi', icon: CalendarDays },
   { id: 'videos', label: 'Video Listesi', icon: ListVideo },
   { id: 'studio', label: 'Çalışma Ortamı', icon: MonitorPlay },
+  { id: 'tools', label: 'Araçlar', icon: LayoutGrid },
 ];
 
 export const Sidebar = memo(function Sidebar({
@@ -65,10 +64,8 @@ export const Sidebar = memo(function Sidebar({
   theme,
   mobileOpen,
   desktopOpen,
-  toolsOpen,
   onCloseMobile,
   onSelectView,
-  onToggleTools,
   onSelectCourse,
   onRenameCourse,
   onMoveCourse,
@@ -413,33 +410,6 @@ export const Sidebar = memo(function Sidebar({
             </button>
           );
         })}
-
-        {/* Tools App-Folder Trigger */}
-        <button
-          type="button"
-          onClick={() => {
-            onToggleTools();
-            onCloseMobile();
-          }}
-          aria-expanded={toolsOpen}
-          aria-controls="tools-folder-drawer"
-          className={`flex min-h-[40px] w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
-            toolsOpen
-              ? 'bg-surface-tint text-primary dark:text-accent font-semibold'
-              : 'text-ink-body hover:bg-surface-hover hover:text-ink'
-          }`}
-        >
-          <span className="inline-flex items-center gap-3 min-w-0">
-            <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>Araçlar</span>
-          </span>
-          <ChevronRight
-            className={`h-4 w-4 shrink-0 transition-transform duration-150 ${
-              toolsOpen ? 'translate-x-0.5' : ''
-            }`}
-            aria-hidden="true"
-          />
-        </button>
       </nav>
 
       {/* Saved Playlists */}

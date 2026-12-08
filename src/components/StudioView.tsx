@@ -42,6 +42,11 @@ interface StudioViewProps {
   ) => void;
   onLogStudyMinutes: (minutes: number) => void;
   onUpdatePlaybackSpeed?: (speed: number) => void;
+  onPlaybackStatusChange?: (
+    courseId: string,
+    videoId: string,
+    status: PlayerSyncStatus | 'inactive'
+  ) => void;
 }
 
 type QueueFilter = 'all' | 'remaining' | 'bookmarked';
@@ -66,6 +71,7 @@ export const StudioView = React.memo(function StudioView({
   onUpdateWatchedSeconds,
   onLogStudyMinutes,
   onUpdatePlaybackSpeed,
+  onPlaybackStatusChange,
 }: StudioViewProps) {
   const resolvedVideoId = useMemo(() => {
     if (activeVideoId && course.videos.some((v) => v.id === activeVideoId)) {
@@ -103,6 +109,13 @@ export const StudioView = React.memo(function StudioView({
   );
   const onLogStudyMinutesRef = useRef(onLogStudyMinutes);
   onLogStudyMinutesRef.current = onLogStudyMinutes;
+  const onPlaybackStatusChangeRef = useRef(onPlaybackStatusChange);
+  onPlaybackStatusChangeRef.current = onPlaybackStatusChange;
+  const lastReportedStatusRef = useRef<{
+    courseId: string;
+    videoId: string;
+    status: PlayerSyncStatus | 'inactive';
+  } | null>(null);
 
   const [liveSeconds, setLiveSeconds] = useState<number>(() =>
     video ? (video.completed ? video.durationSeconds : video.watchedSeconds) : 0
@@ -126,10 +139,16 @@ export const StudioView = React.memo(function StudioView({
     pendingPlaybackSecRef.current = 0;
   }, []);
 
-  // Flush any trailing >=30s partial watch time when switching videos or leaving StudioView
+  // Flush any trailing >=30s partial watch time and clear active playback status when switching videos or leaving StudioView
   useEffect(() => {
+    const currentCourseId = course.id;
+    const currentVideoId = video?.id;
     return () => {
       flushPartialPendingSeconds();
+      if (currentVideoId) {
+        lastReportedStatusRef.current = null;
+        onPlaybackStatusChangeRef.current?.(currentCourseId, currentVideoId, 'inactive');
+      }
     };
   }, [course.id, video?.id, flushPartialPendingSeconds]);
 
@@ -191,6 +210,17 @@ export const StudioView = React.memo(function StudioView({
       }
 
       if (isScrubbingRef.current) return;
+
+      const lastReported = lastReportedStatusRef.current;
+      if (
+        !lastReported ||
+        lastReported.courseId !== course.id ||
+        lastReported.videoId !== video.id ||
+        lastReported.status !== status
+      ) {
+        lastReportedStatusRef.current = { courseId: course.id, videoId: video.id, status };
+        onPlaybackStatusChangeRef.current?.(course.id, video.id, status);
+      }
 
       const roundedCur = Math.max(0, Math.min(resolvedDuration, Math.round(currentSec)));
       setLiveSeconds(roundedCur);
@@ -273,7 +303,7 @@ export const StudioView = React.memo(function StudioView({
         }
       }
     },
-    [video, course.plan.playbackSpeed, onUpdateWatchedSeconds, onLogStudyMinutes]
+    [course.id, video, course.plan.playbackSpeed, onUpdateWatchedSeconds, onLogStudyMinutes]
   );
 
   const handleVideoEnded = useCallback(

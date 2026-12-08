@@ -3,10 +3,12 @@ export interface PomodoroSettings {
   shortBreakMinutes: number;
   longBreakMinutes: number;
   longBreakEvery: number;
+  pauseWithVideo: boolean;
 }
 
 export type PomodoroPhase = 'idle' | 'focus' | 'break';
 export type PomodoroMode = 'video' | 'free';
+export type PomodoroPauseReason = 'manual' | 'video' | null;
 
 export interface PomodoroTarget {
   courseId: string;
@@ -18,6 +20,7 @@ export interface PomodoroPersistedState {
   running: boolean;
   endsAt: number | null;
   remainingMs: number | null;
+  pauseReason: PomodoroPauseReason;
   blockMinutes: number[];
   blockIndex: number;
   completedBlocks: number;
@@ -29,6 +32,7 @@ export interface PomodoroPersistedState {
 
 export const POMODORO_STORAGE_KEY = 'dersrotasi.pomodoro.v1';
 export const STALE_EXPIRATION_THRESHOLD_MS = 2 * 60 * 1000;
+export const VIDEO_PAUSE_SYNC_DELAY_MS = 5000;
 
 export const POMODORO_SETTING_LIMITS = {
   focusMinutes: { min: 10, max: 90, defaultValue: 25 },
@@ -42,6 +46,7 @@ export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
   shortBreakMinutes: POMODORO_SETTING_LIMITS.shortBreakMinutes.defaultValue,
   longBreakMinutes: POMODORO_SETTING_LIMITS.longBreakMinutes.defaultValue,
   longBreakEvery: POMODORO_SETTING_LIMITS.longBreakEvery.defaultValue,
+  pauseWithVideo: true,
 };
 
 function clampIntField(value: unknown, min: number, max: number, fallback: number): number {
@@ -82,6 +87,10 @@ export function clampSettings(raw: unknown): PomodoroSettings {
       POMODORO_SETTING_LIMITS.longBreakEvery.max,
       DEFAULT_POMODORO_SETTINGS.longBreakEvery
     ),
+    pauseWithVideo:
+      typeof record.pauseWithVideo === 'boolean'
+        ? record.pauseWithVideo
+        : DEFAULT_POMODORO_SETTINGS.pauseWithVideo,
   };
 }
 
@@ -159,6 +168,7 @@ export function createDefaultPomodoroState(
     running: false,
     endsAt: null,
     remainingMs: null,
+    pauseReason: null,
     blockMinutes: [safeSettings.focusMinutes],
     blockIndex: 0,
     completedBlocks: 0,
@@ -236,6 +246,7 @@ export function sanitizePomodoroState(raw: unknown): PomodoroPersistedState {
       running: false,
       endsAt: null,
       remainingMs: null,
+      pauseReason: null,
       blockMinutes: mode === 'free' ? [settings.focusMinutes] : blockMinutes,
       blockIndex: 0,
       completedBlocks,
@@ -256,6 +267,7 @@ export function sanitizePomodoroState(raw: unknown): PomodoroPersistedState {
       running: true,
       endsAt: record.endsAt,
       remainingMs: null,
+      pauseReason: null,
       blockMinutes,
       blockIndex,
       completedBlocks,
@@ -274,11 +286,20 @@ export function sanitizePomodoroState(raw: unknown): PomodoroPersistedState {
     return createDefaultPomodoroState(settings);
   }
 
+  const roundedRemaining = Math.round(record.remainingMs);
+  const pauseReason: PomodoroPauseReason =
+    roundedRemaining === 0
+      ? null
+      : record.pauseReason === 'video'
+        ? 'video'
+        : 'manual';
+
   return {
     phase,
     running: false,
     endsAt: null,
-    remainingMs: Math.round(record.remainingMs),
+    remainingMs: roundedRemaining,
+    pauseReason,
     blockMinutes,
     blockIndex,
     completedBlocks,
@@ -320,6 +341,7 @@ export function resolveExpiredTimerState(
         running: false,
         endsAt: null,
         remainingMs: 0,
+        pauseReason: null,
         loggedCurrentBlock: true,
       },
       endedReason: 'stale',
@@ -338,6 +360,7 @@ export function resolveExpiredTimerState(
       running: false,
       endsAt: null,
       remainingMs: 0,
+      pauseReason: null,
       completedBlocks: isFocus ? state.completedBlocks + 1 : state.completedBlocks,
       loggedCurrentBlock: true,
     },
@@ -376,5 +399,22 @@ export function getPhaseTotalMs(state: PomodoroPersistedState): number {
       ? (state.blockMinutes[state.blockIndex] ?? state.settings.focusMinutes)
       : state.settings.focusMinutes;
   return focusMins * 60_000;
+}
+
+export function shouldSyncPauseWithVideo(
+  state: Pick<
+    PomodoroPersistedState,
+    'phase' | 'mode' | 'target' | 'settings' | 'running' | 'remainingMs'
+  >,
+  courseId: string | null | undefined,
+  videoId: string | null | undefined
+): boolean {
+  if (!state.settings.pauseWithVideo) return false;
+  if (state.mode !== 'video' || state.phase !== 'focus' || !state.target) return false;
+  if (!courseId || !videoId) return false;
+  if (state.target.courseId !== courseId || state.target.videoId !== videoId) return false;
+  // Do not sync if the phase has already naturally ended (remainingMs === 0 while stopped)
+  if (!state.running && state.remainingMs === 0) return false;
+  return true;
 }
 

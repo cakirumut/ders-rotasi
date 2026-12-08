@@ -12,6 +12,7 @@ import {
   planFocusBlocks,
   resolveExpiredTimerState,
   sanitizePomodoroState,
+  shouldSyncPauseWithVideo,
 } from './pomodoro';
 
 test('planFocusBlocks distributes video durations evenly without tiny trailing blocks (focus=25)', () => {
@@ -54,12 +55,14 @@ test('clampSettings validates ranges and falls back cleanly on corrupted inputs'
       shortBreakMinutes: -5,
       longBreakMinutes: 2.6,
       longBreakEvery: 99,
+      pauseWithVideo: false,
     }),
     {
       focusMinutes: 90,
       shortBreakMinutes: 1,
       longBreakMinutes: 5,
       longBreakEvery: 8,
+      pauseWithVideo: false,
     }
   );
 
@@ -75,6 +78,7 @@ test('clampSettings validates ranges and falls back cleanly on corrupted inputs'
       shortBreakMinutes: 30,
       longBreakMinutes: 60,
       longBreakEvery: 2,
+      pauseWithVideo: true,
     }
   );
 
@@ -84,12 +88,14 @@ test('clampSettings validates ranges and falls back cleanly on corrupted inputs'
       shortBreakMinutes: '10',
       longBreakMinutes: 20,
       longBreakEvery: 3,
+      pauseWithVideo: 'yes',
     }),
     {
       focusMinutes: 25,
       shortBreakMinutes: 5,
       longBreakMinutes: 20,
       longBreakEvery: 3,
+      pauseWithVideo: true,
     }
   );
 });
@@ -143,6 +149,7 @@ test('sanitizePomodoroState resets corrupted payloads and preserves valid persis
     running: true,
     endsAt: 1_700_000_000_000,
     remainingMs: null,
+    pauseReason: null,
     blockMinutes: [26, 26],
     blockIndex: 1,
     completedBlocks: 3,
@@ -153,10 +160,30 @@ test('sanitizePomodoroState resets corrupted payloads and preserves valid persis
       shortBreakMinutes: 5,
       longBreakMinutes: 20,
       longBreakEvery: 4,
+      pauseWithVideo: false,
     },
     loggedCurrentBlock: false,
   };
   assert.deepEqual(sanitizePomodoroState(valid), valid);
+
+  const pausedByVideo = sanitizePomodoroState({
+    ...valid,
+    running: false,
+    endsAt: null,
+    remainingMs: 600_000,
+    pauseReason: 'video',
+  });
+  assert.equal(pausedByVideo.pauseReason, 'video');
+
+  // Legacy paused state without pauseReason defaults to 'manual'
+  const legacyPaused = sanitizePomodoroState({
+    ...valid,
+    running: false,
+    endsAt: null,
+    remainingMs: 600_000,
+    pauseReason: undefined,
+  });
+  assert.equal(legacyPaused.pauseReason, 'manual');
 });
 
 test('resolveExpiredTimerState handles <2m natural finish vs >=2m stale expiration and never logs video mode', () => {
@@ -229,3 +256,52 @@ test('computeEarlyFinishFreeMinutes floors full minutes >= 1 in free mode only a
   };
   assert.equal(computeEarlyFinishFreeMinutes(videoRunning, now), 0);
 });
+
+test('shouldSyncPauseWithVideo only returns true in video focus phase for matching target when enabled', () => {
+  const baseVideoFocus = {
+    ...createDefaultPomodoroState(),
+    phase: 'focus' as const,
+    running: true,
+    endsAt: 1_700_000_000_000,
+    mode: 'video' as const,
+    target: { courseId: 'c1', videoId: 'v1' },
+  };
+
+  assert.equal(shouldSyncPauseWithVideo(baseVideoFocus, 'c1', 'v1'), true);
+  assert.equal(shouldSyncPauseWithVideo(baseVideoFocus, 'c1', 'v2'), false);
+  assert.equal(shouldSyncPauseWithVideo(baseVideoFocus, 'c2', 'v1'), false);
+  assert.equal(shouldSyncPauseWithVideo(baseVideoFocus, null, 'v1'), false);
+
+  // Disabled in settings
+  assert.equal(
+    shouldSyncPauseWithVideo(
+      { ...baseVideoFocus, settings: { ...baseVideoFocus.settings, pauseWithVideo: false } },
+      'c1',
+      'v1'
+    ),
+    false
+  );
+
+  // Break phase or free mode or idle or naturally ended
+  assert.equal(shouldSyncPauseWithVideo({ ...baseVideoFocus, phase: 'break' }, 'c1', 'v1'), false);
+  assert.equal(shouldSyncPauseWithVideo({ ...baseVideoFocus, phase: 'idle' }, 'c1', 'v1'), false);
+  assert.equal(shouldSyncPauseWithVideo({ ...baseVideoFocus, mode: 'free' }, 'c1', 'v1'), false);
+  assert.equal(
+    shouldSyncPauseWithVideo(
+      { ...baseVideoFocus, running: false, remainingMs: 0 },
+      'c1',
+      'v1'
+    ),
+    false
+  );
+  // Paused with remaining time still allows auto-resume check
+  assert.equal(
+    shouldSyncPauseWithVideo(
+      { ...baseVideoFocus, running: false, remainingMs: 42_000 },
+      'c1',
+      'v1'
+    ),
+    true
+  );
+});
+

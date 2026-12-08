@@ -57,8 +57,9 @@ import {
   flushDirtyStateToCloud,
   loadUserCloudSnapshot,
 } from './utils/firestoreSync';
-import { formatClock } from './utils/pomodoro';
+import { VIDEO_PAUSE_SYNC_DELAY_MS, formatClock } from './utils/pomodoro';
 import { usePomodoroTimer } from './hooks/usePomodoroTimer';
+import type { PlayerSyncStatus } from './components/YouTubeSyncPlayer';
 import { Sidebar } from './components/Sidebar';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
@@ -69,8 +70,8 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { AppSplashScreen, WorkspaceLoadingSkeleton } from './components/AppSplashScreen';
 
 // Code-split secondary views, drawers & modals so initial bundle stays minimal and fast
-const ToolsFolderDrawer = lazy(() =>
-  import('./components/ToolsFolderDrawer').then((m) => ({ default: m.ToolsFolderDrawer }))
+const ToolsView = lazy(() =>
+  import('./components/ToolsView').then((m) => ({ default: m.ToolsView }))
 );
 const ScheduleView = lazy(() =>
   import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
@@ -99,6 +100,7 @@ const VIEW_LABELS: Record<ActiveView, string> = {
   schedule: 'Çalışma Çizelgesi',
   videos: 'Video Listesi',
   studio: 'Çalışma Ortamı',
+  tools: 'Araçlar',
 };
 
 type PendingConfirmAction =
@@ -152,7 +154,6 @@ export default function App() {
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
-  const [toolsFolderOpen, setToolsFolderOpen] = useState(false);
   const [agsCounterOpen, setAgsCounterOpen] = useState(false);
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
@@ -316,7 +317,6 @@ export default function App() {
         setActiveVideoId(null);
         setAddModalOpen(false);
         setTrashModalOpen(false);
-        setToolsFolderOpen(false);
         setAgsCounterOpen(false);
         setPomodoroOpen(false);
         setIsRestoringBackup(false);
@@ -601,7 +601,6 @@ export default function App() {
     setActiveView('home');
     setAddModalOpen(false);
     setTrashModalOpen(false);
-    setToolsFolderOpen(false);
     setAgsCounterOpen(false);
     setPomodoroOpen(false);
     const skippedNote =
@@ -1113,26 +1112,70 @@ export default function App() {
     onLogStudyMinutes: handleLogStudyMinutes,
   });
 
+  const playedStudioKeyRef = useRef<string | null>(null);
+  const videoPauseTimerRef = useRef<number | null>(null);
+
+  const clearVideoPauseTimer = useCallback(() => {
+    if (videoPauseTimerRef.current !== null) {
+      window.clearTimeout(videoPauseTimerRef.current);
+      videoPauseTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!pomodoroTimer.settings.pauseWithVideo || pomodoroTimer.phase !== 'focus') {
+      clearVideoPauseTimer();
+    }
+  }, [pomodoroTimer.settings.pauseWithVideo, pomodoroTimer.phase, clearVideoPauseTimer]);
+
+  useEffect(() => {
+    return () => {
+      clearVideoPauseTimer();
+    };
+  }, [clearVideoPauseTimer]);
+
+  const handleStudioPlaybackStatusChange = useCallback(
+    (courseId: string, videoId: string, status: PlayerSyncStatus | 'inactive') => {
+      const key = `${courseId}:${videoId}`;
+      if (status === 'playing') {
+        clearVideoPauseTimer();
+        playedStudioKeyRef.current = key;
+        pomodoroTimer.resumeByVideo(courseId, videoId);
+        return;
+      }
+
+      if (status === 'paused') {
+        if (playedStudioKeyRef.current !== key) return;
+        clearVideoPauseTimer();
+        videoPauseTimerRef.current = window.setTimeout(() => {
+          videoPauseTimerRef.current = null;
+          pomodoroTimer.pauseByVideo(courseId, videoId);
+        }, VIDEO_PAUSE_SYNC_DELAY_MS);
+        return;
+      }
+
+      if (status === 'ended' || status === 'inactive' || status === 'error') {
+        clearVideoPauseTimer();
+        if (playedStudioKeyRef.current === key && (status === 'ended' || status === 'inactive')) {
+          playedStudioKeyRef.current = null;
+        }
+      }
+    },
+    [clearVideoPauseTimer, pomodoroTimer.pauseByVideo, pomodoroTimer.resumeByVideo]
+  );
+
   const handleSelectCourse = useCallback((id: string) => {
     const selected = stateRef.current.courses.find((c) => c.id === id);
     const isFree = selected?.plan.goalMode === 'free';
     setState((prev) => ({ ...prev, activeCourseId: id }));
     setActiveVideoId(null);
-    setActiveView((prevView) => (prevView === 'home' ? (isFree ? 'videos' : 'schedule') : prevView));
-    setToolsFolderOpen(false);
+    setActiveView((prevView) =>
+      prevView === 'home' || prevView === 'tools' ? (isFree ? 'videos' : 'schedule') : prevView
+    );
   }, []);
 
   const handleSelectView = useCallback((view: ActiveView) => {
     setActiveView(view);
-    setToolsFolderOpen(false);
-  }, []);
-
-  const handleToggleTools = useCallback(() => {
-    setToolsFolderOpen((open) => !open);
-  }, []);
-
-  const handleCloseTools = useCallback(() => {
-    setToolsFolderOpen(false);
   }, []);
 
   const handleOpenAgsCounter = useCallback(() => {
@@ -1150,26 +1193,6 @@ export default function App() {
   const handleClosePomodoro = useCallback(() => {
     setPomodoroOpen(false);
   }, []);
-
-  const folderTools = useMemo(
-    () => [
-      {
-        id: 'ags-oabt-counter',
-        name: 'AGS & ÖABT Sayacı',
-        description: '2027 MEB-AGS ve ÖABT sınavlarına kalan süreyi canlı takip et',
-        icon: Timer,
-        onOpen: handleOpenAgsCounter,
-      },
-      {
-        id: 'pomodoro',
-        name: 'Odak Sayacı',
-        description: 'Video sürelerine göre pomodoro',
-        icon: Timer,
-        onOpen: handleOpenPomodoro,
-      },
-    ],
-    [handleOpenAgsCounter, handleOpenPomodoro]
-  );
 
   const handleSelectCourseView = useCallback(
     (id: string, view: 'schedule' | 'videos' | 'studio', videoId?: string) => {
@@ -1380,10 +1403,8 @@ export default function App() {
         theme={state.theme}
         mobileOpen={mobileMenuOpen}
         desktopOpen={desktopSidebarOpen}
-        toolsOpen={toolsFolderOpen}
         onCloseMobile={handleCloseMobile}
         onSelectView={handleSelectView}
-        onToggleTools={handleToggleTools}
         onSelectCourse={handleSelectCourse}
         onRenameCourse={handleRenameCourse}
         onMoveCourse={handleMoveCourse}
@@ -1392,17 +1413,6 @@ export default function App() {
         onOpenAddModal={handleOpenAddModal}
         onToggleTheme={handleToggleTheme}
       />
-
-      {toolsFolderOpen && (
-        <Suspense fallback={null}>
-          <ToolsFolderDrawer
-            open
-            sidebarOpen={desktopSidebarOpen}
-            onClose={handleCloseTools}
-            tools={folderTools}
-          />
-        </Suspense>
-      )}
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
@@ -1418,12 +1428,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() =>
-                setDesktopSidebarOpen((open) => {
-                  if (open) setToolsFolderOpen(false);
-                  return !open;
-                })
-              }
+              onClick={() => setDesktopSidebarOpen((open) => !open)}
               aria-expanded={desktopSidebarOpen}
               aria-label={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
               title={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
@@ -1439,7 +1444,7 @@ export default function App() {
               <span className="font-semibold sm:font-medium text-ink sm:text-ink-muted whitespace-nowrap shrink-0">
                 {VIEW_LABELS[activeView]}
               </span>
-              {activeCourse && activeView !== 'home' && (
+              {activeCourse && activeView !== 'home' && activeView !== 'tools' && (
                 <>
                   <span
                     aria-hidden="true"
@@ -1485,7 +1490,9 @@ export default function App() {
                           ? pomodoroTimer.phase === 'focus'
                             ? 'Odak'
                             : 'Mola'
-                          : 'Duraklatıldı'
+                          : pomodoroTimer.pauseReason === 'video'
+                            ? 'Video durdu'
+                            : 'Duraklatıldı'
                       }`}
                 </span>
               </button>
@@ -1570,6 +1577,13 @@ export default function App() {
               onRebuildSummary={handleRebuildStudySummaryFromFirebase}
               rebuildingSummary={rebuildingSummary}
             />
+          ) : activeView === 'tools' ? (
+            <Suspense fallback={<ViewFallback />}>
+              <ToolsView
+                onOpenPomodoro={handleOpenPomodoro}
+                onOpenAgsCounter={handleOpenAgsCounter}
+              />
+            </Suspense>
           ) : !activeCourse ? (
             <section className="rounded-xl border border-line-strong dark:border-line bg-surface px-6 py-16 text-center max-w-xl mx-auto space-y-4">
               <h1 className="font-display text-2xl font-bold text-ink">
@@ -1641,6 +1655,7 @@ export default function App() {
                   onUpdateWatchedSeconds={handleUpdateWatchedSeconds}
                   onLogStudyMinutes={handleLogStudyMinutes}
                   onUpdatePlaybackSpeed={handleUpdatePlaybackSpeed}
+                  onPlaybackStatusChange={handleStudioPlaybackStatusChange}
                 />
               )}
             </Suspense>
