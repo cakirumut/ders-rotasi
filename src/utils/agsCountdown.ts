@@ -1,4 +1,12 @@
-export type AgsExamId = 'ags' | 'oabt';
+import type { CoursePlaylist } from '../types/study';
+import {
+  computeCourseMetrics,
+  computeSchedulePaceSummary,
+  generateStudySchedule,
+  getTodayIso,
+} from './scheduler';
+
+export type AgsExamId = 'ags';
 
 export interface AgsExamSession {
   id: AgsExamId;
@@ -7,6 +15,7 @@ export interface AgsExamSession {
   subtitle: string;
   targetIso: string;
   cycleStartIso: string;
+  examDateIso: string;
   dateLabel: string;
   dayTimeLabel: string;
   examDurationNote: string;
@@ -35,6 +44,48 @@ export interface CountdownParts {
   progressPercent: number;
 }
 
+export interface MilestoneCountdownInfo {
+  status: 'upcoming' | 'active' | 'completed';
+  daysRemaining: number | null;
+  labelText: string;
+}
+
+export type CourseExamReadinessStatus =
+  | 'completed'
+  | 'on-track'
+  | 'tight'
+  | 'late'
+  | 'unscheduled';
+
+export interface AgsCourseReadinessItem {
+  course: CoursePlaylist;
+  totalVideos: number;
+  completedVideos: number;
+  remainingVideos: number;
+  completionPercent: number;
+  remainingEffectiveSeconds: number;
+  estimatedFinishDate: string | null;
+  paceLabel: string;
+  daysBeforeExam: number | null;
+  status: CourseExamReadinessStatus;
+}
+
+export interface AgsCourseReadinessSummary {
+  examDateIso: string;
+  daysUntilExam: number;
+  totalPlannedCount: number;
+  completedPlannedCount: number;
+  onTrackCount: number;
+  tightCount: number;
+  lateCount: number;
+  freeCourseCount: number;
+  totalRemainingEffectiveSeconds: number;
+  requiredDailyMinutes: number;
+  items: AgsCourseReadinessItem[];
+}
+
+export const AGS_EXAM_DATE_ISO = '2027-05-08';
+
 export const AGS_EXAM_SESSIONS: Record<AgsExamId, AgsExamSession> = {
   ags: {
     id: 'ags',
@@ -43,28 +94,16 @@ export const AGS_EXAM_SESSIONS: Record<AgsExamId, AgsExamSession> = {
     subtitle: 'Millî Eğitim Bakanlığı Akademi Giriş Sınavı',
     targetIso: '2027-05-08T10:15:00+03:00',
     cycleStartIso: '2026-07-26T10:15:00+03:00',
+    examDateIso: AGS_EXAM_DATE_ISO,
     dateLabel: '8 Mayıs 2027',
     dayTimeLabel: 'Cumartesi · Saat 10:15',
-    examDurationNote: 'Tüm öğretmen adayları için zorunlu temel oturum',
+    examDurationNote: 'Tüm öğretmen adayları için temel oturum',
     scopeSummary:
       'Türkçe, Matematik, Tarih, Coğrafya, Eğitimin Temelleri ve Türk Millî Eğitim Sistemi ile mevzuat alanlarından oluşur.',
   },
-  oabt: {
-    id: 'oabt',
-    shortTitle: 'ÖABT',
-    title: 'ÖABT 2027',
-    subtitle: 'Öğretmenlik Alan Bilgisi Testi',
-    targetIso: '2027-05-09T10:15:00+03:00',
-    cycleStartIso: '2026-07-26T10:15:00+03:00',
-    dateLabel: '9 Mayıs 2027',
-    dayTimeLabel: 'Pazar · Saat 10:15',
-    examDurationNote: 'Branş bazlı öğretmenlik alan bilgisi oturumu',
-    scopeSummary:
-      'Adayın mezun olduğu öğretmenlik branşına özgü alan bilgisi ve alan eğitimi sorularını kapsar.',
-  },
 };
 
-export const AGS_EXAM_ORDER: AgsExamId[] = ['ags', 'oabt'];
+export const AGS_EXAM_SESSION = AGS_EXAM_SESSIONS.ags;
 
 export const AGS_2027_MILESTONES: AgsCalendarMilestone[] = [
   {
@@ -85,17 +124,10 @@ export const AGS_2027_MILESTONES: AgsCalendarMilestone[] = [
   },
   {
     id: 'ags-exam',
-    label: 'MEB-AGS Oturumu',
+    label: 'MEB-AGS Sınav Günü',
     dateText: '8 Mayıs 2027 · 10:15',
     detail: 'Cumartesi sabah oturumu',
     isoDate: '2027-05-08T10:15:00+03:00',
-  },
-  {
-    id: 'oabt-exam',
-    label: 'ÖABT Oturumu',
-    dateText: '9 Mayıs 2027 · 10:15',
-    detail: 'Pazar alan bilgisi oturumu',
-    isoDate: '2027-05-09T10:15:00+03:00',
   },
   {
     id: 'results',
@@ -118,6 +150,14 @@ function getIstanbulYmd(ms: number): string {
   const month = String(trDate.getUTCMonth() + 1).padStart(2, '0');
   const day = String(trDate.getUTCDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+export function diffYmdCalendarDays(fromYmd: string, toYmd: string): number {
+  const [fy, fm, fd] = fromYmd.split('-').map(Number);
+  const [ty, tm, td] = toYmd.split('-').map(Number);
+  const fromUtc = Date.UTC(fy, (fm || 1) - 1, fd || 1);
+  const toUtc = Date.UTC(ty, (tm || 1) - 1, td || 1);
+  return Math.round((toUtc - fromUtc) / MS_PER_DAY);
 }
 
 export function computeCountdownParts(
@@ -219,4 +259,142 @@ export function getMilestoneStatus(
   if (nowMs < startMs) return 'upcoming';
   if (Number.isFinite(endMs) && nowMs <= endMs) return 'active';
   return 'completed';
+}
+
+export function getMilestoneCountdownInfo(
+  milestone: AgsCalendarMilestone,
+  nowMs: number = Date.now()
+): MilestoneCountdownInfo {
+  const status = getMilestoneStatus(milestone, nowMs);
+  const nowYmd = getIstanbulYmd(nowMs);
+
+  if (status === 'completed') {
+    return {
+      status,
+      daysRemaining: null,
+      labelText: 'Tamamlandı',
+    };
+  }
+
+  if (status === 'active') {
+    const endMs = milestone.endIsoDate ? Date.parse(milestone.endIsoDate) : Date.parse(milestone.isoDate);
+    const daysLeft = Number.isFinite(endMs) ? Math.max(0, diffYmdCalendarDays(nowYmd, getIstanbulYmd(endMs))) : 0;
+    return {
+      status,
+      daysRemaining: daysLeft,
+      labelText: daysLeft === 0 ? 'Bugün son gün' : `Devam ediyor · son ${daysLeft} gün`,
+    };
+  }
+
+  const startMs = Date.parse(milestone.isoDate);
+  const daysUntil = Number.isFinite(startMs)
+    ? Math.max(0, diffYmdCalendarDays(nowYmd, getIstanbulYmd(startMs)))
+    : 0;
+  return {
+    status,
+    daysRemaining: daysUntil,
+    labelText: daysUntil === 0 ? 'Bugün' : `${daysUntil} gün kaldı`,
+  };
+}
+
+const READINESS_SORT_ORDER: Record<CourseExamReadinessStatus, number> = {
+  late: 0,
+  tight: 1,
+  unscheduled: 2,
+  'on-track': 3,
+  completed: 4,
+};
+
+export function buildAgsCourseReadinessSummary(
+  courses: CoursePlaylist[],
+  examDateIso: string = AGS_EXAM_DATE_ISO,
+  todayIso: string = getTodayIso()
+): AgsCourseReadinessSummary {
+  const activeCourses = courses.filter((c) => !c.deletedAt);
+  const freeCourseCount = activeCourses.filter(
+    (c) => (c.plan.goalMode ?? 'minutes') === 'free'
+  ).length;
+  const plannedCourses = activeCourses.filter(
+    (c) => (c.plan.goalMode ?? 'minutes') !== 'free'
+  );
+
+  const items: AgsCourseReadinessItem[] = plannedCourses.map((course) => {
+    const schedule = generateStudySchedule(course, todayIso);
+    const metrics = computeCourseMetrics(course, schedule, todayIso);
+    const pace = computeSchedulePaceSummary(course, schedule);
+
+    const isCompleted = metrics.totalVideos > 0 && metrics.remainingVideos === 0;
+    const daysBeforeExam = metrics.estimatedFinishDate
+      ? diffYmdCalendarDays(metrics.estimatedFinishDate, examDateIso)
+      : null;
+
+    let status: CourseExamReadinessStatus;
+    if (isCompleted) {
+      status = 'completed';
+    } else if (daysBeforeExam === null) {
+      status = 'unscheduled';
+    } else if (daysBeforeExam < 0) {
+      status = 'late';
+    } else if (daysBeforeExam <= 7) {
+      status = 'tight';
+    } else {
+      status = 'on-track';
+    }
+
+    return {
+      course,
+      totalVideos: metrics.totalVideos,
+      completedVideos: metrics.completedVideos,
+      remainingVideos: metrics.remainingVideos,
+      completionPercent: metrics.completionPercent,
+      remainingEffectiveSeconds: metrics.effectiveRemainingSeconds,
+      estimatedFinishDate: metrics.estimatedFinishDate,
+      paceLabel: pace.paceLabel,
+      daysBeforeExam,
+      status,
+    };
+  });
+
+  items.sort((a, b) => {
+    const orderDiff = READINESS_SORT_ORDER[a.status] - READINESS_SORT_ORDER[b.status];
+    if (orderDiff !== 0) return orderDiff;
+    if (a.estimatedFinishDate && b.estimatedFinishDate) {
+      return a.estimatedFinishDate.localeCompare(b.estimatedFinishDate);
+    }
+    return 0;
+  });
+
+  const daysUntilExam = Math.max(0, diffYmdCalendarDays(todayIso, examDateIso));
+  let completedPlannedCount = 0;
+  let onTrackCount = 0;
+  let tightCount = 0;
+  let lateCount = 0;
+  let totalRemainingEffectiveSeconds = 0;
+
+  for (const item of items) {
+    totalRemainingEffectiveSeconds += item.remainingEffectiveSeconds;
+    if (item.status === 'completed') completedPlannedCount++;
+    else if (item.status === 'on-track') onTrackCount++;
+    else if (item.status === 'tight') tightCount++;
+    else if (item.status === 'late') lateCount++;
+  }
+
+  const requiredDailyMinutes =
+    daysUntilExam > 0 && totalRemainingEffectiveSeconds > 0
+      ? Math.max(1, Math.ceil(totalRemainingEffectiveSeconds / 60 / daysUntilExam))
+      : 0;
+
+  return {
+    examDateIso,
+    daysUntilExam,
+    totalPlannedCount: items.length,
+    completedPlannedCount,
+    onTrackCount,
+    tightCount,
+    lateCount,
+    freeCourseCount,
+    totalRemainingEffectiveSeconds,
+    requiredDailyMinutes,
+    items,
+  };
 }

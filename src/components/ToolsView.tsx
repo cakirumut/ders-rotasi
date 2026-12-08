@@ -1,15 +1,42 @@
 import React from 'react';
 import { GraduationCap, Timer } from 'lucide-react';
+import type { CoursePlaylist } from '../types/study';
+import { AgsCounterView } from './AgsCounterView';
+
+export type ToolsSubView = 'menu' | 'ags-counter';
 
 interface ToolsViewProps {
+  subView: ToolsSubView;
+  courses: CoursePlaylist[];
+  onChangeSubView: (subView: ToolsSubView) => void;
   onOpenPomodoro: () => void;
-  onOpenAgsCounter: () => void;
+  onSelectCourseView: (
+    courseId: string,
+    view: 'schedule' | 'videos' | 'studio',
+    videoId?: string
+  ) => void;
+  onOpenAddPlaylist?: () => void;
 }
 
 export const ToolsView = React.memo(function ToolsView({
+  subView,
+  courses,
+  onChangeSubView,
   onOpenPomodoro,
-  onOpenAgsCounter,
+  onSelectCourseView,
+  onOpenAddPlaylist,
 }: ToolsViewProps) {
+  if (subView === 'ags-counter') {
+    return (
+      <AgsCounterView
+        courses={courses}
+        onBack={() => onChangeSubView('menu')}
+        onSelectCourseView={onSelectCourseView}
+        onOpenAddPlaylist={onOpenAddPlaylist}
+      />
+    );
+  }
+
   const tools = [
     {
       id: 'pomodoro',
@@ -18,10 +45,10 @@ export const ToolsView = React.memo(function ToolsView({
       onOpen: onOpenPomodoro,
     },
     {
-      id: 'ags-oabt-counter',
-      name: 'AGS & ÖABT Sayacı',
+      id: 'ags-counter',
+      name: 'AGS Sayacı',
       icon: GraduationCap,
-      onOpen: onOpenAgsCounter,
+      onOpen: () => onChangeSubView('ags-counter'),
     },
   ];
 
@@ -45,6 +72,7 @@ export const ToolsView = React.memo(function ToolsView({
                 key={tool.id}
                 type="button"
                 onClick={tool.onOpen}
+                data-testid={`tool-tile-${tool.id}`}
                 className="group flex min-h-[132px] flex-col items-center justify-center gap-3 rounded-xl border border-line bg-surface p-5 text-center hover:bg-surface-hover hover:border-line-strong transition-colors"
               >
                 <span className="inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-surface-tint text-primary dark:text-accent group-hover:scale-105 transition-transform motion-reduce:transition-none">

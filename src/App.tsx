@@ -72,6 +72,7 @@ import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { AppSplashScreen, WorkspaceLoadingSkeleton } from './components/AppSplashScreen';
+import type { ToolsSubView } from './components/ToolsView';
 
 // Code-split secondary views, drawers & modals so initial bundle stays minimal and fast
 const ToolsView = lazy(() =>
@@ -91,9 +92,6 @@ const AddPlaylistModal = lazy(() =>
 );
 const TrashModal = lazy(() =>
   import('./components/TrashModal').then((m) => ({ default: m.TrashModal }))
-);
-const AgsCounterModal = lazy(() =>
-  import('./components/AgsCounterModal').then((m) => ({ default: m.AgsCounterModal }))
 );
 const PomodoroTool = lazy(() =>
   import('./components/PomodoroTool').then((m) => ({ default: m.PomodoroTool }))
@@ -158,7 +156,7 @@ export default function App() {
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
-  const [agsCounterOpen, setAgsCounterOpen] = useState(false);
+  const [toolsSubView, setToolsSubView] = useState<ToolsSubView>('menu');
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
   const [rebuildingSummary, setRebuildingSummary] = useState(false);
@@ -321,7 +319,7 @@ export default function App() {
         setActiveVideoId(null);
         setAddModalOpen(false);
         setTrashModalOpen(false);
-        setAgsCounterOpen(false);
+        setToolsSubView('menu');
         setPomodoroOpen(false);
         setIsRestoringBackup(false);
         setPendingConfirm(null);
@@ -605,7 +603,7 @@ export default function App() {
     setActiveView('home');
     setAddModalOpen(false);
     setTrashModalOpen(false);
-    setAgsCounterOpen(false);
+    setToolsSubView('menu');
     setPomodoroOpen(false);
     const skippedNote =
       parsed.stats.skippedCourses > 0
@@ -1213,14 +1211,7 @@ export default function App() {
 
   const handleSelectView = useCallback((view: ActiveView) => {
     setActiveView(view);
-  }, []);
-
-  const handleOpenAgsCounter = useCallback(() => {
-    setAgsCounterOpen(true);
-  }, []);
-
-  const handleCloseAgsCounter = useCallback(() => {
-    setAgsCounterOpen(false);
+    setToolsSubView('menu');
   }, []);
 
   const handleOpenPomodoro = useCallback(() => {
@@ -1508,9 +1499,30 @@ export default function App() {
               )}
             </button>
             <nav aria-label="Konum" className="flex items-center gap-2 text-sm min-w-0">
-              <span className="font-semibold sm:font-medium text-ink sm:text-ink-muted whitespace-nowrap shrink-0">
-                {VIEW_LABELS[activeView]}
-              </span>
+              {activeView === 'tools' && toolsSubView === 'ags-counter' ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setToolsSubView('menu')}
+                    className="font-semibold sm:font-medium text-ink-muted hover:text-ink transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {VIEW_LABELS.tools}
+                  </button>
+                  <span
+                    aria-hidden="true"
+                    className="text-line-strong dark:text-brand-navy shrink-0"
+                  >
+                    /
+                  </span>
+                  <span className="font-semibold text-ink truncate">
+                    AGS Sayacı
+                  </span>
+                </>
+              ) : (
+                <span className="font-semibold sm:font-medium text-ink sm:text-ink-muted whitespace-nowrap shrink-0">
+                  {VIEW_LABELS[activeView]}
+                </span>
+              )}
               {activeCourse && activeView !== 'home' && activeView !== 'tools' && (
                 <>
                   <span
@@ -1648,8 +1660,12 @@ export default function App() {
           ) : activeView === 'tools' ? (
             <Suspense fallback={<ViewFallback />}>
               <ToolsView
+                subView={toolsSubView}
+                courses={activeCourses}
+                onChangeSubView={setToolsSubView}
                 onOpenPomodoro={handleOpenPomodoro}
-                onOpenAgsCounter={handleOpenAgsCounter}
+                onSelectCourseView={handleSelectCourseView}
+                onOpenAddPlaylist={handleOpenAddModal}
               />
             </Suspense>
           ) : !activeCourse ? (
@@ -1769,12 +1785,6 @@ export default function App() {
               setPendingConfirm({ kind: 'empty-trash', count: trashedCourses.length })
             }
           />
-        </Suspense>
-      )}
-
-      {agsCounterOpen && (
-        <Suspense fallback={null}>
-          <AgsCounterModal open={agsCounterOpen} onClose={handleCloseAgsCounter} />
         </Suspense>
       )}
 
