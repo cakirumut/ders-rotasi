@@ -67,8 +67,6 @@
   --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
-  --color-brand-cream: #EDF2EF;
-  --color-brand-lime: #5BB6DB;
   --color-brand-sky: #3FA9BE;
   --color-brand-navy: #0E4A57;
 }
@@ -121,6 +119,15 @@
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
 

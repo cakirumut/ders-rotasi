@@ -7,6 +7,7 @@ import {
   addVideoBookmark,
   deleteVideoBookmark,
   getPrimaryBookmarkSeconds,
+  isVideoBookmarked,
   sanitizeVideoBookmarks,
   updateVideoBookmarkNote,
 } from './videoBookmarks';
@@ -104,3 +105,19 @@ test('sanitizeVideoBookmarks drops invalid items, deduplicates ids, and sorts as
   assert.equal(sanitized[1].timeSeconds, 500);
   assert.notEqual(sanitized[0].id, sanitized[1].id);
 });
+
+test('isVideoBookmarked detects either legacy boolean flag or timestamped bookmarks', () => {
+  assert.equal(isVideoBookmarked(makeVideo()), false);
+  assert.equal(isVideoBookmarked(makeVideo({ bookmarked: true })), true);
+  assert.equal(
+    isVideoBookmarked(
+      makeVideo({
+        bookmarked: false,
+        bookmarks: [{ id: 'bm-1', timeSeconds: 42, note: 'Not' }],
+      })
+    ),
+    true
+  );
+  assert.equal(isVideoBookmarked(makeVideo({ bookmarked: false, bookmarks: [] })), false);
+});
+

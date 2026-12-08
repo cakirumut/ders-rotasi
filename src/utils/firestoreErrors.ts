@@ -9,7 +9,7 @@ export enum OperationType {
   WRITE = 'write',
 }
 
-export interface FirestoreErrorInfo {
+interface FirestoreErrorInfo {
   error: string;
   operationType: OperationType;
   path: string | null;
@@ -26,7 +26,7 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export class StructuredFirestoreError extends Error {
+class StructuredFirestoreError extends Error {
   readonly code: string;
   readonly info: FirestoreErrorInfo;
   readonly originalError: unknown;

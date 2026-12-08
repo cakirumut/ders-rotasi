@@ -312,7 +312,7 @@ export function sanitizePomodoroState(raw: unknown): PomodoroPersistedState {
 
 export type PomodoroEndedReason = 'natural' | 'stale' | null;
 
-export interface ExpiredPhaseResolution {
+interface ExpiredPhaseResolution {
   nextState: PomodoroPersistedState;
   endedReason: Exclude<PomodoroEndedReason, null>;
   minutesToLog: number;

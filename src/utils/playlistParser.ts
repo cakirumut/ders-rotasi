@@ -1,4 +1,4 @@
-export interface ParsedVideoDraft {
+interface ParsedVideoDraft {
   title: string;
   durationSeconds: number;
   youtubeId?: string;

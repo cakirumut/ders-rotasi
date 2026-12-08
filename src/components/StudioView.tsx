@@ -27,6 +27,7 @@ import {
   MAX_BOOKMARK_NOTE_LENGTH,
   MAX_BOOKMARKS_PER_VIDEO,
   getPrimaryBookmarkSeconds,
+  isVideoBookmarked,
 } from '../utils/videoBookmarks';
 import {
   computeCappedWallClockDeltaSeconds,
@@ -511,7 +512,7 @@ export const StudioView = React.memo(function StudioView({
   );
   const remainingTotalCount = course.videos.length - completedTotalCount;
   const bookmarkedTotalCount = useMemo(
-    () => course.videos.filter((v) => Boolean(v.bookmarked)).length,
+    () => course.videos.filter((v) => isVideoBookmarked(v)).length,
     [course.videos]
   );
 
@@ -521,7 +522,7 @@ export const StudioView = React.memo(function StudioView({
       .map((item, idx) => ({ item, idx }))
       .filter(({ item }) => {
         if (queueFilter === 'remaining' && item.completed) return false;
-        if (queueFilter === 'bookmarked' && !item.bookmarked) return false;
+        if (queueFilter === 'bookmarked' && !isVideoBookmarked(item)) return false;
         if (query && !item.title.toLocaleLowerCase('tr-TR').includes(query)) return false;
         return true;
       });
@@ -610,7 +611,7 @@ export const StudioView = React.memo(function StudioView({
   };
 
   const videoBookmarks = video.bookmarks ?? [];
-  const hasAnyBookmark = videoBookmarks.length > 0 || Boolean(video.bookmarked);
+  const hasAnyBookmark = isVideoBookmarked(video);
 
   const handleOpenBookmarkComposer = () => {
     if (!onAddBookmark) {

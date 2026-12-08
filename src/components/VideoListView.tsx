@@ -18,7 +18,7 @@ import {
 } from '../utils/playlistParser';
 import { formatTurkishShortDate, getEffectiveVideoSeconds } from '../utils/scheduler';
 import { MAX_VIDEOS_PER_COURSE } from '../utils/storage';
-import { getPrimaryBookmarkSeconds } from '../utils/videoBookmarks';
+import { getPrimaryBookmarkSeconds, isVideoBookmarked } from '../utils/videoBookmarks';
 
 interface VideoListViewProps {
   course: CoursePlaylist;
@@ -72,7 +72,7 @@ export const VideoListView = React.memo(function VideoListView({
     return course.videos.filter((video) => {
       if (filter === 'pending' && video.completed) return false;
       if (filter === 'completed' && !video.completed) return false;
-      if (filter === 'bookmarked' && !video.bookmarked) return false;
+      if (filter === 'bookmarked' && !isVideoBookmarked(video)) return false;
       if (!q) return true;
       return video.title.toLocaleLowerCase('tr-TR').includes(q);
     });
@@ -125,7 +125,7 @@ export const VideoListView = React.memo(function VideoListView({
         if (!firstPendingCandidate) firstPendingCandidate = v;
         if (!inProgressCandidate && (v.watchedSeconds || 0) > 0) inProgressCandidate = v;
       }
-      if (v.bookmarked) {
+      if (isVideoBookmarked(v)) {
         bookmarked += 1;
       }
     }
@@ -481,7 +481,7 @@ export const VideoListView = React.memo(function VideoListView({
                                 : 'Yer imi ekle veya kaldır'
                             }
                             className={`inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
-                              video.bookmarked || bookmarks.length > 0
+                              isVideoBookmarked(video)
                                 ? 'text-warning-ink bg-warning-soft'
                                 : 'text-ink-muted hover:text-ink hover:bg-surface-hover'
                             }`}

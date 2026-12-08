@@ -386,7 +386,7 @@ export const Sidebar = memo(function Sidebar({
       </div>
 
       {/* Primary Views */}
-      <nav aria-label="Ana menü" className="px-3 py-4 space-y-1 border-b border-line">
+      <nav aria-label="Ana menü" className="px-3 py-2.5 space-y-0.5 border-b border-line">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeView === item.id;
@@ -399,7 +399,7 @@ export const Sidebar = memo(function Sidebar({
                 onCloseMobile();
               }}
               aria-current={isActive ? 'page' : undefined}
-              className={`flex min-h-[40px] w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
                 isActive
                   ? 'bg-primary text-on-primary'
                   : 'text-ink-body hover:bg-surface-hover hover:text-ink'
@@ -413,9 +413,9 @@ export const Sidebar = memo(function Sidebar({
       </nav>
 
       {/* Saved Playlists */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3 py-4">
-        <div className="flex items-center justify-between px-2 mb-2.5">
-          <h2 className="text-xs font-semibold text-ink-muted">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3 pt-2.5 pb-3">
+        <div className="flex items-center justify-between gap-2 px-1.5 mb-2">
+          <h2 className="text-xs font-semibold text-ink-muted truncate">
             Oynatma Listelerim
           </h2>
           <button
@@ -424,44 +424,53 @@ export const Sidebar = memo(function Sidebar({
               onOpenAddModal();
               onCloseMobile();
             }}
-            className="inline-flex min-h-[32px] items-center gap-1 rounded-md bg-accent/35 dark:bg-accent/15 px-2.5 py-1 text-xs font-semibold text-primary dark:text-accent hover:bg-accent/55 dark:hover:bg-accent/25 transition-colors whitespace-nowrap"
+            aria-label="Yeni oynatma listesi ekle"
+            className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-primary/25 bg-primary-soft/60 dark:bg-primary/15 px-2 py-1 text-xs font-semibold text-primary dark:text-accent hover:bg-primary-soft dark:hover:bg-primary/25 transition-colors whitespace-nowrap shrink-0"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Liste Ekle</span>
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>Ekle</span>
           </button>
         </div>
 
-        {/* Category filter chips */}
+        {/* Single-row Horizontally Scrollable Category Tabs (click active tab again to show all) */}
         {courses.length > 0 && categoryChips.length > 0 && (
           <div
             role="group"
             aria-label="Kategori filtresi"
-            className="flex flex-wrap items-center gap-1.5 px-1 mb-3"
+            onWheel={(e) => {
+              const el = e.currentTarget;
+              if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                el.scrollLeft += e.deltaY;
+              }
+            }}
+            className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-lg bg-surface-tint p-1 mb-2.5 scroll-smooth"
           >
-            <button
-              type="button"
-              onClick={() => setSelectedCategory('ALL')}
-              aria-pressed={selectedCategory === 'ALL'}
-              className={`min-h-[30px] rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors ${
-                selectedCategory === 'ALL'
-                  ? 'bg-primary text-on-primary font-semibold'
-                  : 'bg-surface-tint text-ink-body hover:bg-surface-hover hover:text-ink'
-              }`}
-            >
-              Tümü ({courses.length})
-            </button>
             {categoryChips.map((chip) => {
               const isChipActive = selectedCategory === chip.category;
               return (
                 <button
                   key={chip.category}
                   type="button"
-                  onClick={() => setSelectedCategory(chip.category)}
+                  onClick={(e) => {
+                    setSelectedCategory((prev) =>
+                      prev === chip.category ? 'ALL' : chip.category
+                    );
+                    e.currentTarget.scrollIntoView({
+                      behavior: 'smooth',
+                      inline: 'nearest',
+                      block: 'nearest',
+                    });
+                  }}
                   aria-pressed={isChipActive}
-                  className={`min-h-[30px] rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition-colors max-w-full truncate ${
+                  title={
                     isChipActive
-                      ? 'bg-primary text-on-primary font-semibold'
-                      : 'bg-surface-tint text-ink-body hover:bg-surface-hover hover:text-ink'
+                      ? 'Filtreyi kaldırmak için tekrar tıkla'
+                      : `${chip.category} listelerini filtrele`
+                  }
+                  className={`min-h-[28px] shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors ${
+                    isChipActive
+                      ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                      : 'text-ink-body dark:text-ink-muted hover:text-ink'
                   }`}
                 >
                   {chip.category} ({chip.count})

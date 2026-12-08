@@ -8,7 +8,7 @@ export const SCOPES = [YOUTUBE_SCOPE] as const;
 
 export type GoogleService = 'youtube';
 
-export interface InMemoryTokenSnapshot {
+interface InMemoryTokenSnapshot {
   ownerUid: string | null;
   youtubeAccessToken: string | null;
 }

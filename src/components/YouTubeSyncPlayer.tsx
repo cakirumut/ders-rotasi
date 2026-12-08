@@ -47,7 +47,7 @@ export interface YouTubeSyncPlayerHandle {
 
 export type PlayerSyncStatus = 'loading' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
 
-export interface PlayerSeekRequest {
+interface PlayerSeekRequest {
   seconds: number;
   autoPlay?: boolean;
   nonce: number;

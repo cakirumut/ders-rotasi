@@ -1,6 +1,6 @@
 import { isValidYouTubeVideoId } from './playlistParser';
 
-export interface AuthenticatedPlaylistVideo {
+interface AuthenticatedPlaylistVideo {
   youtubeId: string;
   title: string;
   durationSeconds: number;
@@ -8,7 +8,7 @@ export interface AuthenticatedPlaylistVideo {
   thumbnailUrl: string;
 }
 
-export interface AuthenticatedPlaylistResult {
+interface AuthenticatedPlaylistResult {
   playlistId: string;
   title: string;
   channel: string;

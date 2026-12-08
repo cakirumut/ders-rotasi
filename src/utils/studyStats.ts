@@ -11,7 +11,7 @@ import {
 
 export type DailyLogMap = Record<string, { minutes: number; completedVideos: number }>;
 
-export interface StudyDayPoint {
+interface StudyDayPoint {
   date: string;
   shortLabel: string;
   tooltipDate: string;
@@ -20,7 +20,7 @@ export interface StudyDayPoint {
   isToday: boolean;
 }
 
-export interface StudySummaryData {
+interface StudySummaryData {
   rangeDays: 7 | 30;
   days: StudyDayPoint[];
   totalMinutes: number;

@@ -1,4 +1,4 @@
-export interface CleanPlaylistTitlesOptions {
+interface CleanPlaylistTitlesOptions {
   playlistTitle?: string;
   channel?: string;
 }

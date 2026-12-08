@@ -1,11 +1,11 @@
 import type { CoursePlaylist } from '../types/study';
 
-export interface CategoryChipSummary {
+interface CategoryChipSummary {
   category: string;
   count: number;
 }
 
-export interface PartitionedCourses {
+interface PartitionedCourses {
   inProgress: CoursePlaylist[];
   completed: CoursePlaylist[];
 }

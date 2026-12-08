@@ -36,7 +36,7 @@ import {
 import { useTodayIso } from '../hooks/useTodayIso';
 import { ConfirmActionModal } from './ConfirmActionModal';
 
-export interface PomodoroToolProps {
+interface PomodoroToolProps {
   open: boolean;
   onClose: () => void;
   timer: UsePomodoroTimerResult;

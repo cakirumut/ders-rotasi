@@ -8,7 +8,7 @@ export interface ExtractedYouTubeVideo {
   thumbnailUrl: string;
 }
 
-export interface ParsedYouTubePage {
+interface ParsedYouTubePage {
   title: string;
   channel: string;
   videos: ExtractedYouTubeVideo[];

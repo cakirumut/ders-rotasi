@@ -41,7 +41,7 @@ export function formatTurkishFullDate(iso: string): string {
   return `${day} ${month} ${year}, ${weekday}`;
 }
 
-export interface TodayScheduledVideoItem {
+interface TodayScheduledVideoItem {
   course: CoursePlaylist;
   video: VideoItem;
   effectiveSeconds: number;
@@ -52,17 +52,17 @@ export interface TodayScheduledVideoItem {
   totalParts?: number;
 }
 
-export interface TodayOverdueVideoItem extends TodayScheduledVideoItem {
+interface TodayOverdueVideoItem extends TodayScheduledVideoItem {
   scheduledDate: string;
 }
 
-export interface TodayFreeCourseItem {
+interface TodayFreeCourseItem {
   course: CoursePlaylist;
   metrics: CourseMetrics;
   nextVideo?: VideoItem;
 }
 
-export interface TodayResumeTarget {
+interface TodayResumeTarget {
   course: CoursePlaylist;
   video: VideoItem;
   effectiveDurationSeconds: number;
@@ -70,7 +70,7 @@ export interface TodayResumeTarget {
   watchedPercent: number;
 }
 
-export interface TodayPlanStats {
+interface TodayPlanStats {
   totalVideos: number;
   completedVideos: number;
   remainingVideos: number;
@@ -79,7 +79,7 @@ export interface TodayPlanStats {
   completionPercent: number;
 }
 
-export interface TodayDashboardData {
+interface TodayDashboardData {
   todayIso: string;
   formattedDate: string;
   activeCoursesCount: number;

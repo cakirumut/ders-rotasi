@@ -149,3 +149,10 @@ export function getPrimaryBookmarkSeconds(video: Pick<VideoItem, 'bookmarks'>): 
   if (!video.bookmarks || video.bookmarks.length === 0) return undefined;
   return video.bookmarks[0]?.timeSeconds;
 }
+
+export function isVideoBookmarked(
+  video: Pick<VideoItem, 'bookmarked' | 'bookmarks'>
+): boolean {
+  return Boolean(video.bookmarked) || (video.bookmarks?.length ?? 0) > 0;
+}
+

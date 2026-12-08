@@ -1,6 +1,6 @@
 import type express from 'express';
 
-export interface PlaylistAuthDeps {
+interface PlaylistAuthDeps {
   getAllowedUid: () => string | undefined;
   verifyIdToken: (token: string) => Promise<{ uid: string }>;
 }

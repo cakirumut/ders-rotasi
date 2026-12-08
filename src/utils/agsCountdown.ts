@@ -6,9 +6,9 @@ import {
   getTodayIso,
 } from './scheduler';
 
-export type AgsExamId = 'ags';
+type AgsExamId = 'ags';
 
-export interface AgsExamSession {
+interface AgsExamSession {
   id: AgsExamId;
   shortTitle: string;
   title: string;
@@ -22,7 +22,7 @@ export interface AgsExamSession {
   scopeSummary: string;
 }
 
-export interface AgsCalendarMilestone {
+interface AgsCalendarMilestone {
   id: string;
   label: string;
   dateText: string;
@@ -31,7 +31,7 @@ export interface AgsCalendarMilestone {
   endIsoDate?: string;
 }
 
-export interface CountdownParts {
+interface CountdownParts {
   totalMs: number;
   isPassed: boolean;
   isExamDay: boolean;
@@ -44,20 +44,20 @@ export interface CountdownParts {
   progressPercent: number;
 }
 
-export interface MilestoneCountdownInfo {
+interface MilestoneCountdownInfo {
   status: 'upcoming' | 'active' | 'completed';
   daysRemaining: number | null;
   labelText: string;
 }
 
-export type CourseExamReadinessStatus =
+type CourseExamReadinessStatus =
   | 'completed'
   | 'on-track'
   | 'tight'
   | 'late'
   | 'unscheduled';
 
-export interface AgsCourseReadinessItem {
+interface AgsCourseReadinessItem {
   course: CoursePlaylist;
   totalVideos: number;
   completedVideos: number;
@@ -70,7 +70,7 @@ export interface AgsCourseReadinessItem {
   status: CourseExamReadinessStatus;
 }
 
-export interface AgsCourseReadinessSummary {
+interface AgsCourseReadinessSummary {
   examDateIso: string;
   daysUntilExam: number;
   totalPlannedCount: number;

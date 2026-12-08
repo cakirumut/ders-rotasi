@@ -9,7 +9,7 @@ let windowListenersAttached = false;
 /**
  * Computes milliseconds until the next local midnight (+250ms buffer so local date cleanly rolls over).
  */
-export function msUntilNextLocalMidnight(now: Date = new Date()): number {
+function msUntilNextLocalMidnight(now: Date = new Date()): number {
   const nextMidnight = new Date(
     now.getFullYear(),
     now.getMonth(),

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Sun,
   Timer,
+  UserRound,
   X,
 } from 'lucide-react';
 import type {
@@ -69,6 +70,14 @@ import {
   loadUserCloudSnapshot,
 } from './utils/firestoreSync';
 import { VIDEO_PAUSE_SYNC_DELAY_MS, formatClock } from './utils/pomodoro';
+import {
+  loadGuestState,
+  readGuestActiveFlag,
+  resetGuestState,
+  saveGuestState,
+  shouldAutoStartGuestFromSearch,
+  writeGuestActiveFlag,
+} from './utils/guestMode';
 import { usePomodoroTimer } from './hooks/usePomodoroTimer';
 import { useTodayIso } from './hooks/useTodayIso';
 import type { PlayerSyncStatus } from './components/YouTubeSyncPlayer';
@@ -177,9 +186,10 @@ export default function App() {
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
 
-  // Firebase Google Auth state
+  // Firebase Google Auth & Guest Mode state
   const [authInitialized, setAuthInitialized] = useState(false);
   const [googleUser, setGoogleUser] = useState<GoogleAccountProfile | null>(null);
+  const [isGuestMode, setIsGuestMode] = useState(false);
   const [youtubeAccessToken, setYouTubeAccessToken] = useState<string | null>(null);
   const [googleAuthLoading, setGoogleAuthLoading] = useState(false);
   const [youtubeAuthLoading, setYouTubeAuthLoading] = useState(false);
@@ -199,6 +209,7 @@ export default function App() {
   const activeSyncUidRef = useRef<string | null>(null);
   const wasOfflineRef = useRef<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   const studioLeaveFlushRef = useRef<(() => StudioPendingFlush | null) | null>(null);
+  const autoGuestAppliedRef = useRef<boolean>(false);
 
   const syncCoordinatorRef = useRef<FirestoreSyncCoordinator | null>(null);
   if (!syncCoordinatorRef.current) {
@@ -318,6 +329,8 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = initGoogleAuth(
       (profile, tokens) => {
+        writeGuestActiveFlag(false);
+        setIsGuestMode(false);
         setGoogleUser(profile);
         setYouTubeAccessToken(tokens.youtubeAccessToken);
         setAuthInitialized(true);
@@ -327,9 +340,6 @@ export default function App() {
         syncCoordinatorRef.current?.reset();
         setGoogleUser(null);
         setYouTubeAccessToken(null);
-        setState((prev) => ({ ...createEmptySafeState(), theme: prev.theme }));
-        setActiveView('home');
-        setActiveVideoId(null);
         setAddModalOpen(false);
         setTrashModalOpen(false);
         setToolsSubView('menu');
@@ -340,11 +350,34 @@ export default function App() {
         setCloudStatus('idle');
         setCloudLastSyncedAt(null);
         setCloudError(null);
+
+        const autoStartGuest =
+          !autoGuestAppliedRef.current &&
+          typeof window !== 'undefined' &&
+          shouldAutoStartGuestFromSearch(window.location.search);
+        autoGuestAppliedRef.current = true;
+
+        if (autoStartGuest || readGuestActiveFlag()) {
+          writeGuestActiveFlag(true);
+          setIsGuestMode(true);
+          setState((prev) => loadGuestState(getTodayIso(), prev.theme));
+        } else {
+          setIsGuestMode(false);
+          setState((prev) => ({ ...createEmptySafeState(), theme: prev.theme }));
+          setActiveView('home');
+        }
+        setActiveVideoId(null);
         setAuthInitialized(true);
       }
     );
     return unsubscribe;
   }, []);
+
+  // Persist Guest Mode changes locally in browser storage (never touches Firestore)
+  useEffect(() => {
+    if (!authInitialized || googleUser || !isGuestMode) return;
+    saveGuestState(state);
+  }, [authInitialized, googleUser, isGuestMode, state]);
 
   // Automatically load from Firebase whenever a Google user signs in
   useEffect(() => {
@@ -525,6 +558,8 @@ export default function App() {
     setGoogleAuthLoading(true);
     try {
       const result = await signInWithGoogle();
+      writeGuestActiveFlag(false);
+      setIsGuestMode(false);
       setGoogleUser(result.profile);
       setYouTubeAccessToken(result.youtubeAccessToken);
       setFeedback(`Hoş geldin, ${result.profile.displayName}.`);
@@ -533,6 +568,38 @@ export default function App() {
     } finally {
       setGoogleAuthLoading(false);
     }
+  }, []);
+
+  const handleEnterGuestMode = useCallback(() => {
+    writeGuestActiveFlag(true);
+    setState((prev) => loadGuestState(getTodayIso(), prev.theme));
+    setIsGuestMode(true);
+    setActiveView('home');
+    setActiveVideoId(null);
+    setStudioSeekRequest(null);
+    setFeedback('Misafir modu açıldı. Örnek derslerle uygulamayı deneyebilirsin.');
+  }, []);
+
+  const handleExitGuestMode = useCallback(() => {
+    flushStudioProgressSynchronously();
+    writeGuestActiveFlag(false);
+    setIsGuestMode(false);
+    setAddModalOpen(false);
+    setTrashModalOpen(false);
+    setPomodoroOpen(false);
+    setPendingConfirm(null);
+    setActiveView('home');
+    setActiveVideoId(null);
+    setStudioSeekRequest(null);
+    setState((prev) => ({ ...createEmptySafeState(), theme: prev.theme }));
+    setFeedback('Misafir modundan çıkıldı.');
+  }, [flushStudioProgressSynchronously]);
+
+  const handleResetGuestData = useCallback(() => {
+    setState((prev) => resetGuestState(getTodayIso(), prev.theme));
+    setActiveVideoId(null);
+    setStudioSeekRequest(null);
+    setFeedback('Misafir örnek verileri sıfırlandı.');
   }, []);
 
   const handleYouTubeSignIn = useCallback(async (loginHintEmail?: string): Promise<string | null> => {
@@ -1309,21 +1376,31 @@ export default function App() {
     [clearVideoPauseTimer, pomodoroTimer.pauseByVideo, pomodoroTimer.resumeByVideo]
   );
 
-  const handleSelectCourse = useCallback((id: string) => {
-    const selected = stateRef.current.courses.find((c) => c.id === id);
-    const isFree = selected?.plan.goalMode === 'free';
-    setState((prev) => ({ ...prev, activeCourseId: id }));
-    setStudioSeekRequest(null);
-    setActiveVideoId(null);
-    setActiveView((prevView) =>
-      prevView === 'home' || prevView === 'tools' ? (isFree ? 'videos' : 'schedule') : prevView
-    );
-  }, []);
+  const handleSelectCourse = useCallback(
+    (id: string) => {
+      flushStudioProgressSynchronously();
+      const selected = stateRef.current.courses.find((c) => c.id === id);
+      const isFree = selected?.plan.goalMode === 'free';
+      setState((prev) => ({ ...prev, activeCourseId: id }));
+      setStudioSeekRequest(null);
+      setActiveVideoId(null);
+      setActiveView((prevView) =>
+        prevView === 'home' || prevView === 'tools' ? (isFree ? 'videos' : 'schedule') : prevView
+      );
+    },
+    [flushStudioProgressSynchronously]
+  );
 
-  const handleSelectView = useCallback((view: ActiveView) => {
-    setActiveView(view);
-    setToolsSubView('menu');
-  }, []);
+  const handleSelectView = useCallback(
+    (view: ActiveView) => {
+      if (view !== 'studio') {
+        flushStudioProgressSynchronously();
+      }
+      setActiveView(view);
+      setToolsSubView('menu');
+    },
+    [flushStudioProgressSynchronously]
+  );
 
   const handleOpenPomodoro = useCallback(() => {
     setPomodoroOpen(true);
@@ -1340,6 +1417,7 @@ export default function App() {
       videoId?: string,
       startSeconds?: number
     ) => {
+      flushStudioProgressSynchronously();
       if (
         view === 'studio' &&
         videoId &&
@@ -1374,7 +1452,7 @@ export default function App() {
       setActiveVideoId(videoId ?? null);
       setActiveView(view);
     },
-    []
+    [flushStudioProgressSynchronously]
   );
 
   const handleOpenVideoInStudioFromPomodoro = useCallback(
@@ -1432,7 +1510,7 @@ export default function App() {
   }
 
   // Theme-consistent Sign-In Screen (matches main app layout, palette & typography)
-  if (!googleUser) {
+  if (!googleUser && !isGuestMode) {
     return (
       <div className="min-h-screen flex flex-col bg-page text-ink">
         {/* Top Utility Header matching workspace header */}
@@ -1560,10 +1638,28 @@ export default function App() {
                     }}
                     className="w-full"
                   />
+
+                  <div className="relative flex items-center py-0.5">
+                    <span className="flex-1 border-t border-line" />
+                    <span className="px-3 text-[11px] font-medium text-ink-muted">
+                      veya
+                    </span>
+                    <span className="flex-1 border-t border-line" />
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="guest-mode-btn"
+                    onClick={handleEnterGuestMode}
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-line-strong bg-surface hover:bg-surface-hover dark:bg-surface-hover dark:hover:bg-line px-4 py-2 text-xs sm:text-sm font-semibold text-ink transition-colors whitespace-nowrap"
+                  >
+                    <UserRound className="h-4 w-4 text-primary dark:text-accent shrink-0" aria-hidden="true" />
+                    <span>Misafir Olarak Devam Et</span>
+                  </button>
                 </div>
 
                 <p className="text-xs sm:text-sm text-ink-muted leading-relaxed text-center">
-                  Kendi oynatma listelerini ve çalışma çizelgeni bulutta güvenle saklamak için Google hesabınla giriş yap.
+                  Bulut eşitleme için Google hesabınla giriş yapabilir ya da hesap açmadan örnek derslerle misafir modunda test edebilirsin.
                 </p>
 
                 {feedback && (
@@ -1712,12 +1808,17 @@ export default function App() {
             <PWAInstallButton />
             <UserProfileMenu
               googleUser={googleUser}
+              isGuest={!googleUser && isGuestMode}
               cloudStatus={cloudStatus}
               cloudLastSyncedAt={cloudLastSyncedAt}
               cloudError={cloudError}
               isOnline={isOnline}
               isRestoringBackup={isRestoringBackup}
-              onGoogleSignOut={handleGoogleSignOut}
+              onGoogleSignOut={!googleUser && isGuestMode ? handleExitGuestMode : handleGoogleSignOut}
+              onEnterGoogleAuth={() => {
+                void handleGoogleSignIn();
+              }}
+              onResetGuestData={handleResetGuestData}
               onSyncNow={handleManualSyncNow}
               onReloadFromCloud={handleReloadFromCloud}
               onExportBackup={handleExportBackup}
@@ -1733,8 +1834,8 @@ export default function App() {
           }`}
         >
 
-          {/* Visible Turkish Alerts: Offline or Cloud Errors */}
-          {!isOnline && (
+          {/* Visible Turkish Alerts: Offline (signed-in only) or Cloud Errors */}
+          {googleUser && !isOnline && (
             <div
               role="status"
               className="mb-5 flex items-center gap-2.5 rounded-xl border border-warning-line bg-warning-soft px-4 py-3 text-xs text-warning-ink"
@@ -1892,6 +1993,7 @@ export default function App() {
             open={addModalOpen}
             categories={state.categories}
             googleUser={googleUser}
+            isGuest={!googleUser && isGuestMode}
             youtubeAccessToken={youtubeAccessToken}
             youtubeAuthLoading={youtubeAuthLoading}
             onAddCategory={handleAddCategory}

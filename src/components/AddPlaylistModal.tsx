@@ -38,11 +38,13 @@ import { CategorySelect } from './CategorySelect';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { detectCourseCategory } from '../utils/categoryDetector';
 import { cleanPlaylistVideoTitles } from '../utils/titleCleaner';
+import { getGuestSamplePlaylist } from '../utils/guestMode';
 
 interface AddPlaylistModalProps {
   open: boolean;
   categories: string[];
   googleUser: GoogleAccountProfile | null;
+  isGuest?: boolean;
   youtubeAccessToken: string | null;
   youtubeAuthLoading: boolean;
   onAddCategory: (name: string) => string | null;
@@ -76,6 +78,7 @@ export function AddPlaylistModal({
   open,
   categories,
   googleUser,
+  isGuest = false,
   youtubeAccessToken,
   youtubeAuthLoading,
   onAddCategory,
@@ -310,9 +313,21 @@ export function AddPlaylistModal({
         }
       }
 
-      // 2. Authenticated backend route for public/unlisted playlists
+      // 2. Guest demo fallback OR authenticated backend route for public/unlisted playlists
       const currentUser = auth.currentUser;
       if (!currentUser) {
+        if (isGuest) {
+          const sample = getGuestSamplePlaylist();
+          if (listId === sample.playlistId || listId.startsWith('PLDemo')) {
+            setFetched(sample);
+            applyPlaylistMetadata(sample);
+          } else if (reqId === fetchReqIdRef.current) {
+            setFetchError(
+              'Misafir modunda gerçek YouTube listeleri çekilemez. Yukarıdaki "Örnek Liste Yükle" butonuyla test edebilir veya Google ile giriş yapabilirsin.'
+            );
+          }
+          return;
+        }
         if (reqId === fetchReqIdRef.current) {
           setFetchError('Oynatma listesi getirmek için Google hesabınla giriş yap.');
         }
@@ -386,6 +401,16 @@ export function AddPlaylistModal({
     }
 
     await fetchByListId(listId, playlistUrl.trim());
+  };
+
+  const handleLoadGuestSample = () => {
+    const sample = getGuestSamplePlaylist();
+    setFetchError('');
+    setPlaylistUrl(sample.sourceUrl);
+    setTitleManuallyEdited(false);
+    setCategoryManuallyEdited(false);
+    setFetched(sample);
+    applyPlaylistMetadata(sample);
   };
 
   const handleConnectOrRefreshInModal = async () => {
@@ -518,6 +543,26 @@ export function AddPlaylistModal({
                       <span>YouTube Erişimini Aç</span>
                     </button>
                   </div>
+                </>
+              ) : isGuest ? (
+                <>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-ink">
+                      Misafir Modunda Örnek Liste Ekle
+                    </p>
+                    <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
+                      Gerçek YouTube bağlantıları için giriş gerekir; hemen denemek için örnek liste yükleyebilirsin.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="guest-sample-playlist-btn"
+                    onClick={handleLoadGuestSample}
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Örnek Liste Yükle</span>
+                  </button>
                 </>
               ) : (
                 <>

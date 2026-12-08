@@ -11,7 +11,7 @@ import {
 
 export type SyncCoordinatorStatus = 'syncing' | 'synced' | 'pending' | 'offline' | 'error';
 
-export interface CloudWriteResult {
+interface CloudWriteResult {
   wroteCount: number;
   syncedAtIso: string;
   hasProfileDoc: boolean;
@@ -23,7 +23,7 @@ export interface SyncTimerApi {
   clearTimeout: (id: ReturnType<typeof globalThis.setTimeout>) => void;
 }
 
-export interface FirestoreSyncCoordinatorDeps {
+interface FirestoreSyncCoordinatorDeps {
   getState: () => StudyAppState;
   canSync: () => { uid: string | null; ready: boolean };
   isOnline: () => boolean;

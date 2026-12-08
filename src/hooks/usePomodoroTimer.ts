@@ -20,7 +20,7 @@ import {
   type PomodoroTarget,
 } from '../utils/pomodoro';
 
-export interface UsePomodoroTimerOptions {
+interface UsePomodoroTimerOptions {
   onLogStudyMinutes: (minutes: number) => void;
 }
 

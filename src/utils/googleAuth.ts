@@ -5,15 +5,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth } from '../firebase';
-import {
-  GoogleTokenStore,
-  SCOPES,
-  YOUTUBE_SCOPE,
-  getScopeForService,
-  type GoogleService,
-} from './googleAuthTokens';
-
-export { SCOPES, YOUTUBE_SCOPE, type GoogleService };
+import { GoogleTokenStore, getScopeForService } from './googleAuthTokens';
 
 export interface GoogleAccountProfile {
   uid: string;
@@ -23,15 +15,15 @@ export interface GoogleAccountProfile {
   emailVerified: boolean;
 }
 
-export interface GoogleAuthTokens {
+interface GoogleAuthTokens {
   youtubeAccessToken: string | null;
 }
 
-export interface GoogleProfileSignInResult extends GoogleAuthTokens {
+interface GoogleProfileSignInResult extends GoogleAuthTokens {
   profile: GoogleAccountProfile;
 }
 
-export interface GoogleServiceSignInResult extends GoogleAuthTokens {
+interface GoogleServiceSignInResult extends GoogleAuthTokens {
   profile: GoogleAccountProfile;
   accessToken: string;
 }

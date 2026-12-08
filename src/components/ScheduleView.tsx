@@ -79,6 +79,43 @@ function arePlansEqual(a: StudyPlanSettings, b: StudyPlanSettings): boolean {
   );
 }
 
+function computeScheduleSummary(
+  videos: CoursePlaylist['videos'],
+  targetPlan: StudyPlanSettings,
+  targetSchedule: ScheduledDay[]
+) {
+  const incompleteDays = targetSchedule.filter((d) => !d.isCompletedDay);
+  const finishDate =
+    incompleteDays.length > 0
+      ? incompleteDays[incompleteDays.length - 1].date
+      : targetSchedule.length > 0
+        ? targetSchedule[targetSchedule.length - 1].date
+        : null;
+
+  let remainingEffectiveSeconds = 0;
+  let totalEffectiveSeconds = 0;
+  let remainingVideoCount = 0;
+  for (const v of videos) {
+    totalEffectiveSeconds += getEffectiveVideoSeconds(v.durationSeconds, targetPlan);
+    if (!v.completed) {
+      remainingVideoCount += 1;
+      const clampedWatched = Math.min(v.durationSeconds, Math.max(0, v.watchedSeconds || 0));
+      const remRaw = Math.max(0, v.durationSeconds - clampedWatched);
+      remainingEffectiveSeconds +=
+        remRaw > 0 ? getEffectiveVideoSeconds(remRaw, targetPlan) : 0;
+    }
+  }
+
+  return {
+    finishDate,
+    remainingStudyDays: incompleteDays.length,
+    totalStudyDays: targetSchedule.length,
+    remainingEffectiveSeconds,
+    totalEffectiveSeconds,
+    remainingVideoCount,
+  };
+}
+
 export const ScheduleView = React.memo(function ScheduleView({
   course,
   schedule,
@@ -98,6 +135,13 @@ export const ScheduleView = React.memo(function ScheduleView({
   const prevCommittedPlanRef = useRef<StudyPlanSettings>(course.plan);
   const applyTimerRef = useRef<number | null>(null);
 
+  const clearApplyTimer = () => {
+    if (applyTimerRef.current !== null) {
+      window.clearTimeout(applyTimerRef.current);
+      applyTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     const courseChanged = prevCourseIdRef.current !== course.id;
     const planChanged = !arePlansEqual(prevCommittedPlanRef.current, course.plan);
@@ -106,6 +150,7 @@ export const ScheduleView = React.memo(function ScheduleView({
       prevCommittedPlanRef.current = course.plan;
       setDraftPlan(clonePlan(course.plan));
       if (courseChanged) {
+        clearApplyTimer();
         setJustApplied(false);
       }
     }
@@ -113,9 +158,7 @@ export const ScheduleView = React.memo(function ScheduleView({
 
   useEffect(() => {
     return () => {
-      if (applyTimerRef.current !== null) {
-        window.clearTimeout(applyTimerRef.current);
-      }
+      clearApplyTimer();
     };
   }, []);
 
@@ -143,51 +186,16 @@ export const ScheduleView = React.memo(function ScheduleView({
     [hasDirtyDraft, committedPaceSummary, previewCourse, previewSchedule]
   );
 
-  const buildSummaryForPlan = (
-    targetPlan: StudyPlanSettings,
-    targetSchedule: ScheduledDay[]
-  ) => {
-    const incompleteDays = targetSchedule.filter((d) => !d.isCompletedDay);
-    const finishDate =
-      incompleteDays.length > 0
-        ? incompleteDays[incompleteDays.length - 1].date
-        : targetSchedule.length > 0
-          ? targetSchedule[targetSchedule.length - 1].date
-          : null;
-
-    let remainingEffectiveSeconds = 0;
-    let totalEffectiveSeconds = 0;
-    let remainingVideoCount = 0;
-    for (const v of course.videos) {
-      totalEffectiveSeconds += getEffectiveVideoSeconds(v.durationSeconds, targetPlan);
-      if (!v.completed) {
-        remainingVideoCount += 1;
-        const clampedWatched = Math.min(v.durationSeconds, Math.max(0, v.watchedSeconds || 0));
-        const remRaw = Math.max(0, v.durationSeconds - clampedWatched);
-        remainingEffectiveSeconds +=
-          remRaw > 0 ? getEffectiveVideoSeconds(remRaw, targetPlan) : 0;
-      }
-    }
-
-    return {
-      finishDate,
-      remainingStudyDays: incompleteDays.length,
-      totalStudyDays: targetSchedule.length,
-      remainingEffectiveSeconds,
-      totalEffectiveSeconds,
-      remainingVideoCount,
-    };
-  };
-
   const committedSummary = useMemo(
-    () => buildSummaryForPlan(course.plan, schedule),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => computeScheduleSummary(course.videos, course.plan, schedule),
     [course.videos, course.plan, schedule]
   );
 
   const previewSummary = useMemo(
-    () => (hasDirtyDraft ? buildSummaryForPlan(draftPlan, previewSchedule) : committedSummary),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () =>
+      hasDirtyDraft
+        ? computeScheduleSummary(course.videos, draftPlan, previewSchedule)
+        : committedSummary,
     [hasDirtyDraft, draftPlan, previewSchedule, committedSummary, course.videos]
   );
 
@@ -218,6 +226,7 @@ export const ScheduleView = React.memo(function ScheduleView({
   );
 
   const patchDraftWithSyncedPace = (patch: Partial<StudyPlanSettings>) => {
+    clearApplyTimer();
     setJustApplied(false);
     setDraftPlan((prev) => {
       let nextPlan: StudyPlanSettings = { ...prev, ...patch };
@@ -311,15 +320,15 @@ export const ScheduleView = React.memo(function ScheduleView({
       );
     }
     setJustApplied(true);
-    if (applyTimerRef.current !== null) {
-      window.clearTimeout(applyTimerRef.current);
-    }
+    clearApplyTimer();
     applyTimerRef.current = window.setTimeout(() => {
+      applyTimerRef.current = null;
       setJustApplied(false);
     }, 3500);
   };
 
   const handleDiscardDraftPlan = () => {
+    clearApplyTimer();
     setDraftPlan(clonePlan(course.plan));
     setJustApplied(false);
   };
