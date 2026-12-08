@@ -21,7 +21,8 @@ import {
   padCountdownValue,
 } from '../utils/agsCountdown';
 import { formatDurationTurkish } from '../utils/playlistParser';
-import { formatTurkishShortDate, getTodayIso } from '../utils/scheduler';
+import { formatTurkishShortDate } from '../utils/scheduler';
+import { useTodayIso } from '../hooks/useTodayIso';
 
 interface AgsCounterViewProps {
   courses: CoursePlaylist[];
@@ -116,7 +117,7 @@ export const AgsCounterView = memo(function AgsCounterView({
     [session.targetIso, session.cycleStartIso, nowMs]
   );
 
-  const todayIso = getTodayIso();
+  const todayIso = useTodayIso();
   const readiness = useMemo(
     () => buildAgsCourseReadinessSummary(courses, AGS_EXAM_DATE_ISO, todayIso),
     [courses, todayIso]

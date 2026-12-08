@@ -1,5 +1,6 @@
 import { DEFAULT_CATEGORIES, type CoursePlaylist, type StudyAppState, type VideoItem } from '../types/study';
-import { sanitizeCourse, sanitizeCourseId } from './storage';
+import { MAX_VIDEOS_PER_COURSE, sanitizeCourse, sanitizeCourseId } from './storage';
+import { sanitizeVideoBookmarks } from './videoBookmarks';
 
 /** Leave comfortable headroom under Firestore's hard 1,048,576-byte document limit. */
 export const MAX_COURSE_DOC_BYTES = 900_000;
@@ -74,6 +75,8 @@ function stripUndefinedVideoFields(video: VideoItem, idx: number): Record<string
     Math.min(durationSeconds, Math.round(video.completed ? durationSeconds : video.watchedSeconds || 0))
   );
 
+  const bookmarks = sanitizeVideoBookmarks(video.bookmarks, durationSeconds);
+
   const payload: Record<string, unknown> = {
     id: sanitizeCourseId(video.id, `vid-${idx}`),
     title: (video.title || 'Adsız Video').trim().slice(0, 240) || 'Adsız Video',
@@ -87,7 +90,15 @@ function stripUndefinedVideoFields(video: VideoItem, idx: number): Record<string
   if (video.completedAt && /^\d{4}-\d{2}-\d{2}$/.test(video.completedAt)) {
     payload.completedAt = video.completedAt;
   }
-  if (video.bookmarked) payload.bookmarked = true;
+  if (video.bookmarked || bookmarks.length > 0) payload.bookmarked = true;
+  if (bookmarks.length > 0) {
+    payload.bookmarks = bookmarks.map((b) => ({
+      id: b.id,
+      timeSeconds: b.timeSeconds,
+      note: b.note,
+      ...(b.createdAt ? { createdAt: b.createdAt } : {}),
+    }));
+  }
   if (video.channel && video.channel.trim()) payload.channel = video.channel.trim().slice(0, 120);
   if (video.thumbnailUrl && /^https?:\/\//i.test(video.thumbnailUrl)) {
     payload.thumbnailUrl = video.thumbnailUrl.slice(0, 300);
@@ -147,7 +158,7 @@ export function buildCourseDocData(
   isCreate: boolean
 ): { courseId: string; data: Record<string, unknown>; byteSize: number } {
   const courseId = sanitizeCourseId(course.id, 'course');
-  const videos = course.videos.slice(0, 250).map((v, i) => stripUndefinedVideoFields(v, i));
+  const videos = course.videos.slice(0, MAX_VIDEOS_PER_COURSE).map((v, i) => stripUndefinedVideoFields(v, i));
 
   const studyDays = Array.isArray(course.plan?.studyDays)
     ? Array.from(
@@ -307,7 +318,12 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
       completed: Boolean(v.completed),
       completedAt: v.completedAt ?? null,
       notes: v.notes ?? '',
-      bookmarked: Boolean(v.bookmarked),
+      bookmarked: Boolean(v.bookmarked) || Boolean(v.bookmarks && v.bookmarks.length > 0),
+      bookmarks: (v.bookmarks ?? []).map((b) => ({
+        id: b.id,
+        timeSeconds: b.timeSeconds,
+        note: b.note,
+      })),
       channel: v.channel?.trim() || null,
       thumbnailUrl: v.thumbnailUrl ?? null,
     })),

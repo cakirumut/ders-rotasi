@@ -17,6 +17,8 @@ import {
   parseDurationText,
 } from '../utils/playlistParser';
 import { formatTurkishShortDate, getEffectiveVideoSeconds } from '../utils/scheduler';
+import { MAX_VIDEOS_PER_COURSE } from '../utils/storage';
+import { getPrimaryBookmarkSeconds } from '../utils/videoBookmarks';
 
 interface VideoListViewProps {
   course: CoursePlaylist;
@@ -27,7 +29,7 @@ interface VideoListViewProps {
   onToggleBookmark: (videoId: string) => void;
   onDeleteVideo: (videoId: string) => void;
   onAddVideo: (title: string, durationSeconds: number) => void;
-  onOpenInStudio: (videoId: string) => void;
+  onOpenInStudio: (videoId: string, startSeconds?: number) => void;
 }
 
 type StatusFilter = 'all' | 'pending' | 'completed' | 'bookmarked';
@@ -71,8 +73,14 @@ export const VideoListView = React.memo(function VideoListView({
     });
   }, [course.videos, filter, searchQuery]);
 
+  const isAtVideoLimit = course.videos.length >= MAX_VIDEOS_PER_COURSE;
+
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAtVideoLimit) {
+      setAddError(`Bir derste en fazla ${MAX_VIDEOS_PER_COURSE} video saklanabilir.`);
+      return;
+    }
     const trimmed = newTitle.trim();
     const parsedSeconds = parseDurationText(newDuration);
     if (!trimmed) {
@@ -196,49 +204,57 @@ export const VideoListView = React.memo(function VideoListView({
           onSubmit={handleAddSubmit}
           className="rounded-xl border border-line bg-surface p-4 space-y-3"
         >
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-            <div className="sm:col-span-7">
-              <label htmlFor="new-video-title" className="block text-xs font-medium text-ink-body mb-1">
-                Video Başlığı
-              </label>
-              <input
-                id="new-video-title"
-                type="text"
-                value={newTitle}
-                onChange={(e) => {
-                  setNewTitle(e.target.value);
-                  if (addError) setAddError('');
-                }}
-                placeholder="Örn: 11. Permütasyon ve Kombinasyon"
-                className="w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-2 text-sm text-ink focus:border-primary focus:outline-none"
-              />
+          {isAtVideoLimit ? (
+            <p role="status" className="text-xs font-medium text-warning-ink">
+              Bir derste en fazla {MAX_VIDEOS_PER_COURSE} video saklanabilir. Yeni video eklemek için mevcut videolardan birini silebilirsin.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-7">
+                <label htmlFor="new-video-title" className="block text-xs font-medium text-ink-body mb-1">
+                  Video Başlığı
+                </label>
+                <input
+                  id="new-video-title"
+                  type="text"
+                  value={newTitle}
+                  onChange={(e) => {
+                    setNewTitle(e.target.value);
+                    if (addError) setAddError('');
+                  }}
+                  placeholder="Örn: 11. Permütasyon ve Kombinasyon"
+                  className="w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-2 text-sm text-ink focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label htmlFor="new-video-duration" className="block text-xs font-medium text-ink-body mb-1">
+                  Süre (dk:sn veya dk)
+                </label>
+                <input
+                  id="new-video-duration"
+                  type="text"
+                  value={newDuration}
+                  onChange={(e) => {
+                    setNewDuration(e.target.value);
+                    if (addError) setAddError('');
+                  }}
+                  placeholder="24:15"
+                  className="w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-2 font-mono text-sm tabular-nums text-ink focus:border-primary focus:outline-none"
+                />
+              </div>
+              <div className="sm:col-span-2 flex items-end">
+                <button
+                  type="submit"
+                  className="w-full min-h-[38px] rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
+                >
+                  Listeye Ekle
+                </button>
+              </div>
             </div>
-            <div className="sm:col-span-3">
-              <label htmlFor="new-video-duration" className="block text-xs font-medium text-ink-body mb-1">
-                Süre (dk:sn veya dk)
-              </label>
-              <input
-                id="new-video-duration"
-                type="text"
-                value={newDuration}
-                onChange={(e) => {
-                  setNewDuration(e.target.value);
-                  if (addError) setAddError('');
-                }}
-                placeholder="24:15"
-                className="w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-2 font-mono text-sm tabular-nums text-ink focus:border-primary focus:outline-none"
-              />
-            </div>
-            <div className="sm:col-span-2 flex items-end">
-              <button
-                type="submit"
-                className="w-full min-h-[38px] rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
-              >
-                Listeye Ekle
-              </button>
-            </div>
-          </div>
-          {addError && <p className="text-xs font-medium text-danger-ink">{addError}</p>}
+          )}
+          {addError && !isAtVideoLimit && (
+            <p className="text-xs font-medium text-danger-ink">{addError}</p>
+          )}
         </form>
       )}
 
@@ -333,6 +349,10 @@ export const VideoListView = React.memo(function VideoListView({
                     : video.durationSeconds > 0
                       ? Math.round((video.watchedSeconds / video.durationSeconds) * 100)
                       : 0;
+                  const bookmarks = video.bookmarks ?? [];
+                  const primaryBookmarkSec = getPrimaryBookmarkSeconds(video);
+                  const openStartSeconds =
+                    filter === 'bookmarked' ? primaryBookmarkSec : undefined;
 
                   return (
                     <tr
@@ -366,7 +386,7 @@ export const VideoListView = React.memo(function VideoListView({
                       <td className="py-2 px-3 align-middle max-w-md">
                         <button
                           type="button"
-                          onClick={() => onOpenInStudio(video.id)}
+                          onClick={() => onOpenInStudio(video.id, openStartSeconds)}
                           className={`block py-1 text-left font-medium hover:text-primary transition-colors ${
                             video.completed
                               ? 'line-through text-ink-muted dark:text-ink-muted/70'
@@ -380,6 +400,39 @@ export const VideoListView = React.memo(function VideoListView({
                             <span className="font-mono tabular-nums text-primary dark:text-accent font-medium">
                               %{pct} izlendi
                             </span>
+                          </div>
+                        )}
+                        {bookmarks.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                            {bookmarks.slice(0, 3).map((bm) => (
+                              <button
+                                key={bm.id}
+                                type="button"
+                                onClick={() => onOpenInStudio(video.id, bm.timeSeconds)}
+                                title={
+                                  bm.note
+                                    ? `${formatDurationClock(bm.timeSeconds)} · ${bm.note}`
+                                    : `${formatDurationClock(bm.timeSeconds)} anından oynat`
+                                }
+                                aria-label={`"${video.title}" ${formatDurationClock(bm.timeSeconds)} anından oynat${bm.note ? `: ${bm.note}` : ''}`}
+                                className="inline-flex max-w-full items-center gap-1 rounded border border-warning-line bg-warning-soft/80 px-2 py-0.5 text-[11px] text-warning-ink hover:bg-warning-soft transition-colors"
+                              >
+                                <Play className="h-2.5 w-2.5 fill-current shrink-0" aria-hidden="true" />
+                                <span className="font-mono font-semibold tabular-nums shrink-0">
+                                  {formatDurationClock(bm.timeSeconds)}
+                                </span>
+                                {bm.note && (
+                                  <span className="truncate max-w-[160px] font-normal">
+                                    · {bm.note}
+                                  </span>
+                                )}
+                              </button>
+                            ))}
+                            {bookmarks.length > 3 && (
+                              <span className="text-[11px] text-ink-muted font-mono tabular-nums">
+                                +{bookmarks.length - 3} an
+                              </span>
+                            )}
                           </div>
                         )}
                       </td>
@@ -402,11 +455,24 @@ export const VideoListView = React.memo(function VideoListView({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            onClick={() => onToggleBookmark(video.id)}
-                            aria-pressed={Boolean(video.bookmarked)}
-                            aria-label={`"${video.title}" yer imi`}
+                            onClick={() =>
+                              bookmarks.length > 0
+                                ? onOpenInStudio(video.id, primaryBookmarkSec)
+                                : onToggleBookmark(video.id)
+                            }
+                            aria-pressed={bookmarks.length === 0 ? Boolean(video.bookmarked) : undefined}
+                            aria-label={
+                              bookmarks.length > 0
+                                ? `"${video.title}" işaretli anlarını aç (${bookmarks.length})`
+                                : `"${video.title}" yer imi`
+                            }
+                            title={
+                              bookmarks.length > 0
+                                ? `${bookmarks.length} işaretli an — Çalışma Ortamında aç`
+                                : 'Yer imi ekle veya kaldır'
+                            }
                             className={`inline-flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
-                              video.bookmarked
+                              video.bookmarked || bookmarks.length > 0
                                 ? 'text-warning-ink bg-warning-soft'
                                 : 'text-ink-muted hover:text-ink hover:bg-surface-hover'
                             }`}
@@ -415,12 +481,22 @@ export const VideoListView = React.memo(function VideoListView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onOpenInStudio(video.id)}
-                            aria-label={`"${video.title}" videosunu çalışma ortamında çalış`}
+                            onClick={() => onOpenInStudio(video.id, openStartSeconds)}
+                            aria-label={
+                              filter === 'bookmarked' && typeof primaryBookmarkSec === 'number'
+                                ? `"${video.title}" videosunu işaretli ${formatDurationClock(primaryBookmarkSec)} anından oynat`
+                                : `"${video.title}" videosunu çalışma ortamında çalış`
+                            }
                             className="inline-flex h-8 items-center justify-center gap-1 rounded-md border border-line-strong px-2.5 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors"
                           >
                             <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Çalış</span>
+                            <span>
+                              {filter === 'bookmarked' && typeof primaryBookmarkSec === 'number'
+                                ? `Oynat · ${formatDurationClock(primaryBookmarkSec)}`
+                                : filter === 'bookmarked'
+                                  ? 'Oynat'
+                                  : 'Çalış'}
+                            </span>
                           </button>
                           <button
                             type="button"

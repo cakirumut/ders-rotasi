@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { isValidYouTubeVideoId } from '../utils/playlistParser';
+import { resolveBufferingPlaybackStatus } from '../utils/videoProgress';
 
 declare global {
   interface Window {
@@ -41,14 +42,22 @@ export interface YouTubeSyncPlayerHandle {
   seekTo: (seconds: number) => void;
   play: () => void;
   pause: () => void;
+  getCurrentTime: () => number | null;
 }
 
 export type PlayerSyncStatus = 'loading' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
+
+export interface PlayerSeekRequest {
+  seconds: number;
+  autoPlay?: boolean;
+  nonce: number;
+}
 
 interface YouTubeSyncPlayerProps {
   videoId: string;
   title: string;
   initialStartSeconds: number;
+  seekRequest?: PlayerSeekRequest | null;
   playbackSpeed: number;
   onLiveTime: (
     currentSeconds: number,
@@ -103,7 +112,7 @@ function loadYouTubeIframeApi(): Promise<void> {
 
 export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSyncPlayerProps>(
   function YouTubeSyncPlayer(
-    { videoId, title, initialStartSeconds, playbackSpeed, onLiveTime, onVideoEnded },
+    { videoId, title, initialStartSeconds, seekRequest, playbackSpeed, onLiveTime, onVideoEnded },
     ref
   ) {
     const containerRef = useRef<HTMLDivElement>(null);
@@ -115,6 +124,15 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
     const onVideoEndedRef = useRef(onVideoEnded);
     const speedRef = useRef(playbackSpeed);
     const initialStartRef = useRef(initialStartSeconds);
+    const pendingInitialSeekRef = useRef(0);
+    const autoPlayOnReadyRef = useRef(Boolean(seekRequest?.autoPlay));
+    const latestSeekNonceRef = useRef<number | null>(seekRequest?.nonce ?? null);
+    const appliedSeekNonceRef = useRef<number | null>(null);
+
+    // Sync synchronously during render so the [videoId] mount effect reads the latest target start/autoplay
+    initialStartRef.current = initialStartSeconds;
+    autoPlayOnReadyRef.current = Boolean(seekRequest?.autoPlay);
+    latestSeekNonceRef.current = seekRequest?.nonce ?? null;
 
     useEffect(() => {
       onLiveTimeRef.current = onLiveTime;
@@ -137,8 +155,23 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
     }, [playbackSpeed]);
 
     useEffect(() => {
-      initialStartRef.current = initialStartSeconds;
-    }, [videoId, initialStartSeconds]);
+      if (!seekRequest) return;
+      if (appliedSeekNonceRef.current === seekRequest.nonce) return;
+      const p = playerRef.current;
+      if (!p) return;
+
+      appliedSeekNonceRef.current = seekRequest.nonce;
+      const targetSec = Math.max(0, Math.round(seekRequest.seconds));
+      pendingInitialSeekRef.current = 0;
+      try {
+        p.seekTo(targetSec, true);
+        if (seekRequest.autoPlay) {
+          p.playVideo();
+        }
+      } catch {
+        // ignore if player not ready yet
+      }
+    }, [seekRequest]);
 
     useImperativeHandle(
       ref,
@@ -146,6 +179,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
         seekTo: (seconds: number) => {
           const p = playerRef.current;
           if (!p) return;
+          pendingInitialSeekRef.current = 0;
           try {
             p.seekTo(Math.max(0, seconds), true);
           } catch {
@@ -166,6 +200,16 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
             // ignore
           }
         },
+        getCurrentTime: () => {
+          const p = playerRef.current;
+          if (!p) return null;
+          try {
+            const cur = p.getCurrentTime();
+            return Number.isFinite(cur) ? cur : null;
+          } catch {
+            return null;
+          }
+        },
       }),
       []
     );
@@ -174,7 +218,9 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
       if (!isValidYouTubeVideoId(videoId)) return;
 
       let cancelled = false;
-      let pendingInitialSeek =
+      let wasPlaying = false;
+      appliedSeekNonceRef.current = latestSeekNonceRef.current;
+      pendingInitialSeekRef.current =
         initialStartRef.current >= 1 ? Math.floor(initialStartRef.current) : 0;
       let qualityForceCount = 0;
 
@@ -214,7 +260,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
           try {
             const current = p.getCurrentTime();
             const duration = p.getDuration();
-            if (pendingInitialSeek >= 2 && (!Number.isFinite(current) || current < 1)) {
+            if (pendingInitialSeekRef.current >= 2 && (!Number.isFinite(current) || current < 1)) {
               return;
             }
             if (Number.isFinite(current)) {
@@ -244,7 +290,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
 
           const startAt =
             initialStartRef.current >= 1 ? Math.floor(initialStartRef.current) : undefined;
-          pendingInitialSeek = startAt ?? 0;
+          pendingInitialSeekRef.current = startAt ?? 0;
 
           const player = new window.YT.Player(mountNode, {
             // Standard youtube.com host preserves signed-in YouTube / Katıl membership session cookies
@@ -274,6 +320,9 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                     'ready',
                     videoId
                   );
+                  if (autoPlayOnReadyRef.current) {
+                    event.target.playVideo();
+                  }
                 } catch {
                   onLiveTimeRef.current(initialStartRef.current, 0, 'ready', videoId);
                 }
@@ -302,9 +351,13 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                 }
 
                 if (state === PS.PLAYING) {
-                  if (pendingInitialSeek >= 2 && (!Number.isFinite(cur) || cur < pendingInitialSeek - 3)) {
-                    const resumeTarget = pendingInitialSeek;
-                    pendingInitialSeek = 0;
+                  wasPlaying = true;
+                  if (
+                    pendingInitialSeekRef.current >= 2 &&
+                    (!Number.isFinite(cur) || cur < pendingInitialSeekRef.current - 3)
+                  ) {
+                    const resumeTarget = pendingInitialSeekRef.current;
+                    pendingInitialSeekRef.current = 0;
                     try {
                       event.target.seekTo(resumeTarget, true);
                     } catch {
@@ -317,7 +370,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                       videoId
                     );
                   } else {
-                    pendingInitialSeek = 0;
+                    pendingInitialSeekRef.current = 0;
                     onLiveTimeRef.current(
                       Number.isFinite(cur) ? cur : 0,
                       Number.isFinite(dur) ? dur : 0,
@@ -327,10 +380,11 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                   }
                   startPolling();
                 } else if (state === PS.PAUSED) {
+                  wasPlaying = false;
                   stopPolling();
                   const safePausedCur =
-                    pendingInitialSeek >= 2 && (!Number.isFinite(cur) || cur < 1)
-                      ? pendingInitialSeek
+                    pendingInitialSeekRef.current >= 2 && (!Number.isFinite(cur) || cur < 1)
+                      ? pendingInitialSeekRef.current
                       : Number.isFinite(cur)
                         ? cur
                         : 0;
@@ -341,28 +395,30 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                     videoId
                   );
                 } else if (state === PS.ENDED) {
-                  pendingInitialSeek = 0;
+                  wasPlaying = false;
+                  pendingInitialSeekRef.current = 0;
                   stopPolling();
                   const finalDur = Number.isFinite(dur) && dur > 0 ? dur : cur;
                   onLiveTimeRef.current(finalDur, finalDur, 'ended', videoId);
                   onVideoEndedRef.current(finalDur, videoId);
                 } else if (state === PS.BUFFERING) {
                   const safeBufCur =
-                    pendingInitialSeek >= 2 && (!Number.isFinite(cur) || cur < 1)
-                      ? pendingInitialSeek
+                    pendingInitialSeekRef.current >= 2 && (!Number.isFinite(cur) || cur < 1)
+                      ? pendingInitialSeekRef.current
                       : Number.isFinite(cur)
                         ? cur
                         : 0;
                   onLiveTimeRef.current(
                     safeBufCur,
                     Number.isFinite(dur) ? dur : 0,
-                    'playing',
+                    resolveBufferingPlaybackStatus(wasPlaying),
                     videoId
                   );
                 }
               },
               onError: (event: { data: number }) => {
                 if (cancelled) return;
+                wasPlaying = false;
                 stopPolling();
                 const code = event.data;
                 if (code === 101 || code === 150 || code === 153) {

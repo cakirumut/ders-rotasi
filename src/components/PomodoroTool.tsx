@@ -33,6 +33,7 @@ import {
   buildTodayDashboardData,
   getEffectiveRemainingForVideo,
 } from '../utils/todaySummary';
+import { useTodayIso } from '../hooks/useTodayIso';
 import { ConfirmActionModal } from './ConfirmActionModal';
 
 export interface PomodoroToolProps {
@@ -95,9 +96,10 @@ export const PomodoroTool = memo(function PomodoroTool({
   const [videoSearch, setVideoSearch] = useState('');
   const [videoFilter, setVideoFilter] = useState<'all' | 'planned'>('all');
 
+  const todayIso = useTodayIso();
   const todayData = useMemo(
-    () => buildTodayDashboardData(courses, activeCourseId),
-    [courses, activeCourseId]
+    () => buildTodayDashboardData(courses, activeCourseId, todayIso),
+    [courses, activeCourseId, todayIso]
   );
 
   const todayVideoIdsByCourse = useMemo(() => {

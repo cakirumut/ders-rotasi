@@ -655,3 +655,54 @@ test('lastWatchedVideoId marks course dirty, round-trips cleanly, and clears to 
   const clearedUpdate = buildCourseDocData('uid-1', seed.courses[0], '__TS__', false);
   assert.equal(clearedUpdate.data.lastWatchedVideoId, null);
 });
+
+test('timestamped video bookmarks mark course dirty and round-trip cleanly through Firestore snapshot', () => {
+  const seed = createSeedState('2026-12-02');
+  const withBookmarks: StudyAppState = {
+    ...seed,
+    courses: seed.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vIdx) =>
+              vIdx === 0
+                ? {
+                    ...v,
+                    bookmarked: true,
+                    bookmarks: [
+                      {
+                        id: 'bm-1',
+                        timeSeconds: 258,
+                        note: 'Çarpanlara ayırma püf noktası',
+                        createdAt: '2026-12-02T12:15:00.000Z',
+                      },
+                    ],
+                  }
+                : v
+            ),
+          }
+        : c
+    ),
+  };
+
+  const diff = computeDirtyChanges(computeSyncFingerprint(seed), withBookmarks);
+  assert.equal(diff.profileDirty, false);
+  assert.deepEqual(diff.dirtyCourseIds, ['course-tyt-mat']);
+
+  const profileDoc = buildUserProfileDocData('uid-1', withBookmarks, '2026-12-02T12:00:00.000Z', true);
+  const courseDocs = withBookmarks.courses.map((c) => {
+    const built = buildCourseDocData('uid-1', c, '2026-12-02T12:00:00.000Z', true);
+    return { id: built.courseId, data: built.data };
+  });
+
+  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
+  assert.equal(parsed.status, 'ok');
+  if (parsed.status === 'ok') {
+    const parsedBookmarks = parsed.state.courses[0].videos[0].bookmarks;
+    assert.equal(parsedBookmarks?.length, 1);
+    assert.equal(parsedBookmarks?.[0].timeSeconds, 258);
+    assert.equal(parsedBookmarks?.[0].note, 'Çarpanlara ayırma püf noktası');
+    assert.equal(areStatesContentEqual(withBookmarks, parsed.state), true);
+  }
+});
+

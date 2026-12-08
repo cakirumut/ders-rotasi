@@ -74,8 +74,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
@@ -85,7 +85,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {
@@ -93,7 +93,15 @@ export default defineConfig(() => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
-            if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'firebase-vendor';
+            if (id.includes('/@firebase/auth') || id.includes('/firebase/auth')) {
+              return 'firebase-auth';
+            }
+            if (id.includes('/@firebase/firestore') || id.includes('/firebase/firestore')) {
+              return 'firebase-firestore';
+            }
+            if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+              return 'firebase-core';
+            }
             if (id.includes('/react/') || id.includes('/react-dom/')) return 'react-vendor';
             if (id.includes('/lucide-react/')) return 'icons-vendor';
             return undefined;

@@ -28,9 +28,9 @@ import {
   formatTurkishDate,
   generateStudySchedule,
   getEffectiveVideoSeconds,
-  getTodayIso,
   hasOverdueScheduleVideos,
 } from '../utils/scheduler';
+import { useTodayIso } from '../hooks/useTodayIso';
 
 interface ScheduleViewProps {
   course: CoursePlaylist;
@@ -133,7 +133,7 @@ export const ScheduleView = React.memo(function ScheduleView({
       course.plan.targetDays ?? computeSuggestedTargetDays(course.videos, course.plan)
     )
   );
-  const todayIso = getTodayIso();
+  const todayIso = useTodayIso();
 
   const minTargetEndDate =
     course.plan.startDate > todayIso ? course.plan.startDate : todayIso;

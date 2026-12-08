@@ -13,6 +13,7 @@ export interface ParsedYouTubePage {
   channel: string;
   videos: ExtractedYouTubeVideo[];
   continuationToken: string | null;
+  truncated?: boolean;
 }
 
 function readTextRuns(node: unknown): string {
@@ -175,17 +176,19 @@ export function parseYouTubePlaylistData(
     readTextRuns((playlistHeader?.byline as unknown[] | undefined)?.[0]) ||
     fallbackChannel;
 
+  const MAX_VIDLIST_SIZE = 250;
   const videos: ExtractedYouTubeVideo[] = [];
   const seenIds = new Set<string>();
   let continuationToken: string | null = null;
+  let truncated = false;
 
   const walk = (node: unknown, depth = 0): void => {
-    if (!node || typeof node !== 'object' || depth > 35 || videos.length >= 250) return;
+    if (!node || typeof node !== 'object' || depth > 35 || truncated) return;
 
     if (Array.isArray(node)) {
       for (const item of node) {
         walk(item, depth + 1);
-        if (videos.length >= 250) return;
+        if (truncated) return;
       }
       return;
     }
@@ -199,6 +202,10 @@ export function parseYouTubePlaylistData(
         channel
       );
       if (extracted && !seenIds.has(extracted.youtubeId)) {
+        if (videos.length >= MAX_VIDLIST_SIZE) {
+          truncated = true;
+          return;
+        }
         seenIds.add(extracted.youtubeId);
         videos.push(extracted);
       }
@@ -212,6 +219,10 @@ export function parseYouTubePlaylistData(
         channel
       );
       if (extracted && !seenIds.has(extracted.youtubeId)) {
+        if (videos.length >= MAX_VIDLIST_SIZE) {
+          truncated = true;
+          return;
+        }
         seenIds.add(extracted.youtubeId);
         videos.push(extracted);
       }
@@ -228,7 +239,12 @@ export function parseYouTubePlaylistData(
         (typeof innerCmd?.token === 'string' && innerCmd.token) ||
         (typeof outerCmd?.token === 'string' && outerCmd.token) ||
         null;
-      if (token) continuationToken = token;
+      if (token) {
+        continuationToken = token;
+        if (videos.length >= MAX_VIDLIST_SIZE) {
+          truncated = true;
+        }
+      }
       return;
     }
 
@@ -239,6 +255,9 @@ export function parseYouTubePlaylistData(
       const cmd = endpoint?.continuationCommand as Record<string, unknown> | undefined;
       if (typeof cmd?.token === 'string' && cmd.token) {
         continuationToken = cmd.token;
+        if (videos.length >= MAX_VIDLIST_SIZE) {
+          truncated = true;
+        }
       }
       return;
     }
@@ -246,7 +265,7 @@ export function parseYouTubePlaylistData(
     for (const val of Object.values(record)) {
       if (val && typeof val === 'object') {
         walk(val, depth + 1);
-        if (videos.length >= 250) return;
+        if (truncated) return;
       }
     }
   };
@@ -258,5 +277,6 @@ export function parseYouTubePlaylistData(
     channel,
     videos,
     continuationToken,
+    ...(truncated ? { truncated: true } : {}),
   };
 }

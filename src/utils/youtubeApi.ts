@@ -15,6 +15,7 @@ export interface AuthenticatedPlaylistResult {
   sourceUrl: string;
   videos: AuthenticatedPlaylistVideo[];
   authenticated: true;
+  truncated?: boolean;
 }
 
 /**
@@ -150,6 +151,7 @@ export async function fetchAuthenticatedYouTubePlaylist(
   }[] = [];
   const seenIds = new Set<string>();
   let pageToken: string | undefined;
+  let truncated = false;
 
   for (let page = 0; page < 5 && orderedRawItems.length < 250; page++) {
     const pageParam = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
@@ -167,6 +169,11 @@ export async function fetchAuthenticatedYouTubePlaylist(
         continue;
       }
 
+      if (orderedRawItems.length >= 250) {
+        truncated = true;
+        break;
+      }
+
       seenIds.add(videoId);
       orderedRawItems.push({
         videoId,
@@ -176,11 +183,17 @@ export async function fetchAuthenticatedYouTubePlaylist(
           item.snippet?.channelTitle?.trim() ||
           playlistChannel,
       });
-      if (orderedRawItems.length >= 250) break;
     }
 
     pageToken = itemsResp.nextPageToken;
     if (!pageToken) break;
+    if (orderedRawItems.length >= 250) {
+      truncated = true;
+      break;
+    }
+  }
+  if (pageToken && orderedRawItems.length >= 250) {
+    truncated = true;
   }
 
   if (orderedRawItems.length === 0) {
@@ -239,5 +252,6 @@ export async function fetchAuthenticatedYouTubePlaylist(
     sourceUrl: `https://www.youtube.com/playlist?list=${safeId}`,
     videos,
     authenticated: true,
+    ...(truncated ? { truncated: true } : {}),
   };
 }

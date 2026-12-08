@@ -3,6 +3,58 @@ import { getEffectiveVideoSeconds } from './scheduler';
 import { computeManualCompletionMinutes } from './studyStats';
 
 /**
+ * Resolves playback status when the YouTube player emits BUFFERING.
+ * Prevents scrubbing/seeking while paused from falsely reporting 'playing'.
+ */
+export function resolveBufferingPlaybackStatus(wasPlaying: boolean): 'playing' | 'paused' {
+  return wasPlaying ? 'playing' : 'paused';
+}
+
+/**
+ * Consumes accumulated partial playback seconds (>= 30s) into whole minutes.
+ * Leaves < 30s untouched when not yet settled so brief tab switches don't discard progress.
+ */
+export function consumePendingWatchMinutes(
+  pendingSeconds: number,
+  alreadySettled: boolean
+): { loggedMinutes: number; nextPendingSeconds: number } {
+  if (alreadySettled) {
+    return { loggedMinutes: 0, nextPendingSeconds: 0 };
+  }
+  if (!Number.isFinite(pendingSeconds) || pendingSeconds < 30) {
+    return {
+      loggedMinutes: 0,
+      nextPendingSeconds: Number.isFinite(pendingSeconds) ? Math.max(0, pendingSeconds) : 0,
+    };
+  }
+  return {
+    loggedMinutes: Math.round(pendingSeconds / 60),
+    nextPendingSeconds: 0,
+  };
+}
+
+/**
+ * Pure state transition for incrementing daily study minutes.
+ */
+export function applyStudyMinutesLog(
+  prev: StudyAppState,
+  minutes: number,
+  todayIso: string
+): StudyAppState {
+  if (!Number.isFinite(minutes) || minutes <= 0) return prev;
+  const rounded = Math.round(minutes);
+  if (rounded <= 0) return prev;
+  const existing = prev.dailyLog[todayIso] ?? { minutes: 0, completedVideos: 0 };
+  return {
+    ...prev,
+    dailyLog: {
+      ...prev.dailyLog,
+      [todayIso]: { ...existing, minutes: existing.minutes + rounded },
+    },
+  };
+}
+
+/**
  * True when playback progress reached >= 98% or within 3 seconds of the end.
  */
 export function shouldAutoCompleteVideo(

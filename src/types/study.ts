@@ -1,3 +1,10 @@
+export interface VideoBookmark {
+  id: string;
+  timeSeconds: number;
+  note: string;
+  createdAt?: string;
+}
+
 export interface VideoItem {
   id: string;
   youtubeId?: string;
@@ -8,6 +15,7 @@ export interface VideoItem {
   completedAt?: string; // YYYY-MM-DD
   notes: string;
   bookmarked?: boolean;
+  bookmarks?: VideoBookmark[];
   channel?: string;
   thumbnailUrl?: string;
 }

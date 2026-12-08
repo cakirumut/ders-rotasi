@@ -23,7 +23,7 @@ import type {
   VideoItem,
 } from './types/study';
 import { testFirestoreConnection } from './firebase';
-import { createEmptySafeState } from './utils/storage';
+import { MAX_VIDEOS_PER_COURSE, createEmptySafeState } from './utils/storage';
 import {
   MAX_BACKUP_FILE_BYTES,
   buildBackupFilename,
@@ -43,7 +43,14 @@ import {
   rebuildDailyLogFromCourses,
   reconcileDailyLogWithCourses,
 } from './utils/studyStats';
+import { formatDurationClock } from './utils/playlistParser';
 import {
+  addVideoBookmark,
+  deleteVideoBookmark,
+  updateVideoBookmarkNote,
+} from './utils/videoBookmarks';
+import {
+  applyStudyMinutesLog,
   applyToggleVideoComplete,
   applyWatchedSecondsUpdate,
 } from './utils/videoProgress';
@@ -63,6 +70,7 @@ import {
 } from './utils/firestoreSync';
 import { VIDEO_PAUSE_SYNC_DELAY_MS, formatClock } from './utils/pomodoro';
 import { usePomodoroTimer } from './hooks/usePomodoroTimer';
+import { useTodayIso } from './hooks/useTodayIso';
 import type { PlayerSyncStatus } from './components/YouTubeSyncPlayer';
 import { Sidebar } from './components/Sidebar';
 import { HomeDashboardView } from './components/HomeDashboardView';
@@ -84,6 +92,7 @@ const ScheduleView = lazy(() =>
 const VideoListView = lazy(() =>
   import('./components/VideoListView').then((m) => ({ default: m.VideoListView }))
 );
+import type { StudioPendingFlush, StudioSeekRequest } from './components/StudioView';
 const StudioView = lazy(() =>
   import('./components/StudioView').then((m) => ({ default: m.StudioView }))
 );
@@ -149,8 +158,11 @@ function createInitialClientState(): StudyAppState {
 
 export default function App() {
   const [state, setState] = useState<StudyAppState>(() => createInitialClientState());
+  const todayIso = useTodayIso();
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
+  const studioSeekNonceRef = useRef(0);
+  const [studioSeekRequest, setStudioSeekRequest] = useState<StudioSeekRequest | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [trashModalOpen, setTrashModalOpen] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
@@ -186,6 +198,7 @@ export default function App() {
   cloudReadyRef.current = cloudReady;
   const activeSyncUidRef = useRef<string | null>(null);
   const wasOfflineRef = useRef<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
+  const studioLeaveFlushRef = useRef<(() => StudioPendingFlush | null) | null>(null);
 
   const syncCoordinatorRef = useRef<FirestoreSyncCoordinator | null>(null);
   if (!syncCoordinatorRef.current) {
@@ -362,11 +375,49 @@ export default function App() {
     };
   }, []);
 
-  // Flush pending changes immediately if the user hides or leaves the tab/PWA
+  const registerStudioLeaveFlush = useCallback(
+    (fn: (() => StudioPendingFlush | null) | null) => {
+      studioLeaveFlushRef.current = fn;
+    },
+    []
+  );
+
+  const flushStudioProgressSynchronously = useCallback((): boolean => {
+    const pending = studioLeaveFlushRef.current?.();
+    if (!pending) return false;
+    const today = getTodayIso();
+    let nextState = stateRef.current;
+    if (typeof pending.watchedSeconds === 'number') {
+      nextState = applyWatchedSecondsUpdate(
+        nextState,
+        pending.courseId,
+        pending.videoId,
+        pending.watchedSeconds,
+        today,
+        pending.actualDurationSeconds
+      );
+    }
+    if (pending.minutes > 0) {
+      nextState = applyStudyMinutesLog(nextState, pending.minutes, today);
+    }
+    if (nextState !== stateRef.current) {
+      stateRef.current = nextState;
+      setState(nextState);
+      if (googleUserRef.current && cloudReadyRef.current) {
+        syncCoordinatorRef.current?.onStateChanged(nextState);
+      }
+      return true;
+    }
+    return false;
+  }, []);
+
+  // Flush pending Studio watch progress and cloud sync immediately if the user hides or leaves the tab/PWA
   useEffect(() => {
-    if (!googleUser || !cloudReady) return;
     const flushOnLeave = () => {
-      void syncCoordinatorRef.current?.flushIfScheduled();
+      flushStudioProgressSynchronously();
+      if (googleUserRef.current && cloudReadyRef.current) {
+        void syncCoordinatorRef.current?.flushIfScheduled();
+      }
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') flushOnLeave();
@@ -377,7 +428,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', flushOnLeave);
     };
-  }, [googleUser, cloudReady]);
+  }, [flushStudioProgressSynchronously]);
 
   // Automatically resync strictly on an offline -> online connectivity transition
   useEffect(() => {
@@ -443,8 +494,8 @@ export default function App() {
     if (!activeCourse || (activeView !== 'schedule' && activeView !== 'videos')) {
       return [];
     }
-    return generateStudySchedule(activeCourse);
-  }, [activeCourse, activeView]);
+    return generateStudySchedule(activeCourse, todayIso);
+  }, [activeCourse, activeView, todayIso]);
 
   const activeCourseId = activeCourse?.id ?? null;
 
@@ -505,13 +556,14 @@ export default function App() {
   }, []);
 
   const handleGoogleSignOut = useCallback(async () => {
+    flushStudioProgressSynchronously();
     clearPendingDebounce();
     if (cloudReady) {
       await flushDirtyNow(false);
     }
     await signOutGoogle();
     setFeedback('Oturum kapatıldı.');
-  }, [clearPendingDebounce, cloudReady, flushDirtyNow]);
+  }, [flushStudioProgressSynchronously, clearPendingDebounce, cloudReady, flushDirtyNow]);
 
   const handleYouTubeTokenExpired = useCallback(() => {
     clearYouTubeAccessToken();
@@ -693,6 +745,50 @@ export default function App() {
     [updateActiveCourse]
   );
 
+  const handleAddBookmark = useCallback(
+    (videoId: string, timeSeconds: number, note: string) => {
+      const clampedSec = Math.max(0, Math.round(timeSeconds));
+      const nowIso = new Date().toISOString();
+      const bmId = `bm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      updateActiveCourse((course) => ({
+        ...course,
+        videos: course.videos.map((v) =>
+          v.id === videoId
+            ? addVideoBookmark(v, clampedSec, note, bmId, nowIso)
+            : v
+        ),
+      }));
+      setFeedback(`${formatDurationClock(clampedSec)} anı işaretlendi.`);
+    },
+    [updateActiveCourse]
+  );
+
+  const handleUpdateBookmarkNote = useCallback(
+    (videoId: string, bookmarkId: string, note: string) => {
+      updateActiveCourse((course) => ({
+        ...course,
+        videos: course.videos.map((v) =>
+          v.id === videoId ? updateVideoBookmarkNote(v, bookmarkId, note) : v
+        ),
+      }));
+      setFeedback('İşaret açıklaması güncellendi.');
+    },
+    [updateActiveCourse]
+  );
+
+  const handleDeleteBookmark = useCallback(
+    (videoId: string, bookmarkId: string) => {
+      updateActiveCourse((course) => ({
+        ...course,
+        videos: course.videos.map((v) =>
+          v.id === videoId ? deleteVideoBookmark(v, bookmarkId) : v
+        ),
+      }));
+      setFeedback('İşaretli an kaldırıldı.');
+    },
+    [updateActiveCourse]
+  );
+
   const handleUpdateWatchedSeconds = useCallback(
     (videoId: string, watchedSeconds: number, actualDurationSeconds?: number) => {
       if (!activeCourseId) return;
@@ -754,20 +850,28 @@ export default function App() {
 
   const handleAddVideo = useCallback(
     (title: string, durationSeconds: number) => {
-      updateActiveCourse((course) => ({
-        ...course,
-        videos: [
-          ...course.videos,
-          {
-            id: `v-${Date.now()}`,
-            title,
-            durationSeconds,
-            watchedSeconds: 0,
-            completed: false,
-            notes: '',
-          },
-        ],
-      }));
+      const active = stateRef.current.courses.find((c) => c.id === stateRef.current.activeCourseId);
+      if (active && active.videos.length >= MAX_VIDEOS_PER_COURSE) {
+        setFeedback(`Bir derste en fazla ${MAX_VIDEOS_PER_COURSE} video saklanabilir.`);
+        return;
+      }
+      updateActiveCourse((course) => {
+        if (course.videos.length >= MAX_VIDEOS_PER_COURSE) return course;
+        return {
+          ...course,
+          videos: [
+            ...course.videos,
+            {
+              id: `v-${Date.now()}`,
+              title,
+              durationSeconds,
+              watchedSeconds: 0,
+              completed: false,
+              notes: '',
+            },
+          ],
+        };
+      });
       setFeedback('Video listeye eklendi ve çizelge güncellendi.');
     },
     [updateActiveCourse]
@@ -846,6 +950,7 @@ export default function App() {
 
   const handleSelectVideoInStudio = useCallback(
     (videoId: string) => {
+      setStudioSeekRequest(null);
       setActiveVideoId(videoId);
       updateActiveCourse((course) => {
         if (course.lastWatchedVideoId === videoId) return course;
@@ -857,7 +962,18 @@ export default function App() {
   );
 
   const handleOpenInStudio = useCallback(
-    (videoId: string) => {
+    (videoId: string, startSeconds?: number) => {
+      if (typeof startSeconds === 'number' && Number.isFinite(startSeconds) && startSeconds >= 0) {
+        studioSeekNonceRef.current += 1;
+        setStudioSeekRequest({
+          videoId,
+          seconds: Math.round(startSeconds),
+          autoPlay: true,
+          nonce: studioSeekNonceRef.current,
+        });
+      } else {
+        setStudioSeekRequest(null);
+      }
       setActiveVideoId(videoId);
       setActiveView('studio');
       updateActiveCourse((course) => {
@@ -1131,16 +1247,7 @@ export default function App() {
   const handleLogStudyMinutes = useCallback((minutes: number) => {
     if (!Number.isFinite(minutes) || minutes <= 0) return;
     const today = getTodayIso();
-    setState((prev) => {
-      const existing = prev.dailyLog[today] ?? { minutes: 0, completedVideos: 0 };
-      return {
-        ...prev,
-        dailyLog: {
-          ...prev.dailyLog,
-          [today]: { ...existing, minutes: existing.minutes + Math.round(minutes) },
-        },
-      };
-    });
+    setState((prev) => applyStudyMinutesLog(prev, minutes, today));
   }, []);
 
   const pomodoroTimer = usePomodoroTimer({
@@ -1203,6 +1310,7 @@ export default function App() {
     const selected = stateRef.current.courses.find((c) => c.id === id);
     const isFree = selected?.plan.goalMode === 'free';
     setState((prev) => ({ ...prev, activeCourseId: id }));
+    setStudioSeekRequest(null);
     setActiveVideoId(null);
     setActiveView((prevView) =>
       prevView === 'home' || prevView === 'tools' ? (isFree ? 'videos' : 'schedule') : prevView
@@ -1224,6 +1332,7 @@ export default function App() {
 
   const handleSelectCourseView = useCallback(
     (id: string, view: 'schedule' | 'videos' | 'studio', videoId?: string) => {
+      setStudioSeekRequest(null);
       setState((prev) => ({
         ...prev,
         activeCourseId: id,
@@ -1734,13 +1843,18 @@ export default function App() {
                 <StudioView
                   course={activeCourse}
                   activeVideoId={activeVideoId}
+                  seekRequest={studioSeekRequest}
                   onSelectVideo={handleSelectVideoInStudio}
                   onToggleComplete={handleToggleComplete}
                   onToggleBookmark={handleToggleBookmark}
+                  onAddBookmark={handleAddBookmark}
+                  onUpdateBookmarkNote={handleUpdateBookmarkNote}
+                  onDeleteBookmark={handleDeleteBookmark}
                   onUpdateWatchedSeconds={handleUpdateWatchedSeconds}
                   onLogStudyMinutes={handleLogStudyMinutes}
                   onUpdatePlaybackSpeed={handleUpdatePlaybackSpeed}
                   onPlaybackStatusChange={handleStudioPlaybackStatusChange}
+                  onRegisterLeaveFlush={registerStudioLeaveFlush}
                   pomodoroStatus={studioPomodoroStatus}
                   onStartPomodoroForVideo={handleStartPomodoroFromStudio}
                   onOpenPomodoro={handleOpenPomodoro}

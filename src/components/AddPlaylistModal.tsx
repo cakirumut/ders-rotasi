@@ -62,6 +62,7 @@ interface FetchedPlaylistResponse {
   channel: string;
   sourceUrl: string;
   authenticated?: boolean;
+  truncated?: boolean;
   videos: {
     youtubeId: string;
     title: string;
@@ -598,6 +599,18 @@ export function AddPlaylistModal({
                       {fetched.authenticated ? ' · Google hesabı ile doğrulandı' : ''}
                     </p>
                   </div>
+
+                  {fetched.truncated && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2 rounded-lg border border-warning-line bg-warning-soft px-3.5 py-2.5 text-xs text-warning-ink"
+                    >
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>
+                        Bu oynatma listesinde 250&apos;den fazla video bulunuyor. Bulut depolama sınırı nedeniyle ilk 250 video eklendi.
+                      </span>
+                    </div>
+                  )}
 
                   {cleanedPreviewSamples.length > 0 && (
                     <div className="rounded-lg border border-line bg-surface-hover/55 dark:bg-page/45 px-4 py-3 space-y-2">

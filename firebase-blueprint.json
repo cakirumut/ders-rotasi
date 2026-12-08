@@ -113,7 +113,7 @@
         },
         "videos": {
           "type": "array",
-          "description": "Ordered array of video items with progress and notes (max 250 items)."
+          "description": "Ordered array of video items with progress, notes, and timestamped bookmarks (max 250 items)."
         },
         "plan": {
           "type": "object",

@@ -1,6 +1,9 @@
 import { DEFAULT_CATEGORIES, type CoursePlaylist, type StudyAppState, type VideoItem } from '../types/study';
 import { isValidYouTubeVideoId } from './playlistParser';
 import { getTodayIso } from './scheduler';
+import { sanitizeVideoBookmarks } from './videoBookmarks';
+
+export const MAX_VIDEOS_PER_COURSE = 250;
 
 export function sanitizeCourseId(raw: unknown, fallbackPrefix = 'course'): string {
   if (typeof raw === 'string') {
@@ -9,7 +12,14 @@ export function sanitizeCourseId(raw: unknown, fallbackPrefix = 'course'): strin
       return cleaned;
     }
   }
-  return `${fallbackPrefix}-${Date.now()}`;
+  const cleanedPrefix = fallbackPrefix
+    .trim()
+    .replace(/[^a-zA-Z0-9_\-]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 80);
+  return cleanedPrefix.length >= 1 && /^[a-zA-Z0-9_\-]+$/.test(cleanedPrefix)
+    ? cleanedPrefix
+    : 'course';
 }
 
 function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
@@ -36,6 +46,8 @@ function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
 
   const youtubeId = isValidYouTubeVideoId(v.youtubeId) ? v.youtubeId : undefined;
 
+  const bookmarks = sanitizeVideoBookmarks(v.bookmarks, durationSeconds);
+
   return {
     id: sanitizeCourseId(v.id, `vid-${idx}`),
     youtubeId,
@@ -45,7 +57,8 @@ function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
     completed,
     completedAt,
     notes: typeof v.notes === 'string' ? v.notes.slice(0, 4000) : '',
-    bookmarked: Boolean(v.bookmarked),
+    bookmarked: Boolean(v.bookmarked) || bookmarks.length > 0,
+    ...(bookmarks.length > 0 ? { bookmarks } : {}),
     channel: typeof v.channel === 'string' && v.channel.trim() ? v.channel.trim().slice(0, 120) : undefined,
     thumbnailUrl: youtubeId ? `https://i.ytimg.com/vi/${youtubeId}/mqdefault.jpg` : undefined,
   };
@@ -61,7 +74,7 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
   const videos = rawVideos
     .map((item, i) => sanitizeVideo(item, i))
     .filter((item): item is VideoItem => item !== null)
-    .slice(0, 250);
+    .slice(0, MAX_VIDEOS_PER_COURSE);
 
   const rawPlan = (c.plan && typeof c.plan === 'object' ? c.plan : {}) as Record<string, unknown>;
   const studyDays = Array.isArray(rawPlan.studyDays)
@@ -100,7 +113,7 @@ export function sanitizeCourse(raw: unknown, idx: number): CoursePlaylist | null
       : undefined;
 
   return {
-    id: sanitizeCourseId(c.id, `course-${Date.now()}-${idx}`),
+    id: sanitizeCourseId(c.id, `course-${idx}`),
     title,
     channel: typeof c.channel === 'string' && c.channel.trim() ? c.channel.trim().slice(0, 120) : undefined,
     sourceUrl: safeSourceUrl,

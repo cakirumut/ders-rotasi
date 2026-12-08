@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSeedState } from '../data/seedData';
 import {
+  applyStudyMinutesLog,
   applyToggleVideoComplete,
   applyWatchedSecondsUpdate,
   computeCappedWallClockDeltaSeconds,
   computeRemainingCompletionMinutes,
+  consumePendingWatchMinutes,
+  resolveBufferingPlaybackStatus,
   shouldAutoCompleteVideo,
 } from './videoProgress';
 
@@ -134,4 +137,32 @@ test('shouldAutoCompleteVideo and computeRemainingCompletionMinutes settle short
   assert.equal(computeRemainingCompletionMinutes(1200, 0, 2, 9), 1);
   // Already resumed from 600s of 1200s at 1x speed (10m remaining), 10m logged -> 0 remaining
   assert.equal(computeRemainingCompletionMinutes(1200, 600, 1, 10), 0);
+});
+
+test('resolveBufferingPlaybackStatus avoids falsely resuming paused playback on seek buffer', () => {
+  assert.equal(resolveBufferingPlaybackStatus(true), 'playing');
+  assert.equal(resolveBufferingPlaybackStatus(false), 'paused');
+});
+
+test('consumePendingWatchMinutes flushes >=30s partial study time and avoids double-counting', () => {
+  assert.deepEqual(consumePendingWatchMinutes(29, false), {
+    loggedMinutes: 0,
+    nextPendingSeconds: 29,
+  });
+  assert.deepEqual(consumePendingWatchMinutes(32, false), {
+    loggedMinutes: 1,
+    nextPendingSeconds: 0,
+  });
+  assert.deepEqual(consumePendingWatchMinutes(55, true), {
+    loggedMinutes: 0,
+    nextPendingSeconds: 0,
+  });
+});
+
+test('applyStudyMinutesLog increments dailyLog minutes cleanly for target date', () => {
+  const state = createSeedState('2026-12-02');
+  const next = applyStudyMinutesLog(state, 3, '2026-12-15');
+  assert.equal(next.dailyLog['2026-12-15'].minutes, 3);
+  assert.equal(next.dailyLog['2026-12-15'].completedVideos, 0);
+  assert.equal(applyStudyMinutesLog(next, 0, '2026-12-15'), next);
 });

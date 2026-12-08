@@ -7,9 +7,13 @@ import {
   ExternalLink,
   Maximize2,
   Minimize2,
+  Pencil,
+  Play,
   Search,
   SkipForward,
   Timer,
+  Trash2,
+  X,
 } from 'lucide-react';
 import type { CoursePlaylist, VideoItem } from '../types/study';
 import {
@@ -20,8 +24,14 @@ import {
 import { getEffectiveVideoSeconds } from '../utils/scheduler';
 import { computeManualCompletionMinutes } from '../utils/studyStats';
 import {
+  MAX_BOOKMARK_NOTE_LENGTH,
+  MAX_BOOKMARKS_PER_VIDEO,
+  getPrimaryBookmarkSeconds,
+} from '../utils/videoBookmarks';
+import {
   computeCappedWallClockDeltaSeconds,
   computeRemainingCompletionMinutes,
+  consumePendingWatchMinutes,
   shouldAutoCompleteVideo,
 } from '../utils/videoProgress';
 import {
@@ -30,12 +40,31 @@ import {
   type YouTubeSyncPlayerHandle,
 } from './YouTubeSyncPlayer';
 
+export interface StudioPendingFlush {
+  courseId: string;
+  videoId: string;
+  minutes: number;
+  watchedSeconds?: number;
+  actualDurationSeconds?: number;
+}
+
+export interface StudioSeekRequest {
+  videoId: string;
+  seconds: number;
+  autoPlay?: boolean;
+  nonce: number;
+}
+
 interface StudioViewProps {
   course: CoursePlaylist;
   activeVideoId: string | null;
+  seekRequest?: StudioSeekRequest | null;
   onSelectVideo: (videoId: string) => void;
   onToggleComplete: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
+  onAddBookmark?: (videoId: string, timeSeconds: number, note: string) => void;
+  onUpdateBookmarkNote?: (videoId: string, bookmarkId: string, note: string) => void;
+  onDeleteBookmark?: (videoId: string, bookmarkId: string) => void;
   onUpdateWatchedSeconds: (
     videoId: string,
     watchedSeconds: number,
@@ -48,6 +77,7 @@ interface StudioViewProps {
     videoId: string,
     status: PlayerSyncStatus | 'inactive'
   ) => void;
+  onRegisterLeaveFlush?: (fn: (() => StudioPendingFlush | null) | null) => void;
   pomodoroStatus?: {
     phase: 'idle' | 'focus' | 'break';
     running: boolean;
@@ -74,13 +104,18 @@ const SYNC_STATUS_LABELS: Record<PlayerSyncStatus, string> = {
 export const StudioView = React.memo(function StudioView({
   course,
   activeVideoId,
+  seekRequest,
   onSelectVideo,
   onToggleComplete,
   onToggleBookmark,
+  onAddBookmark,
+  onUpdateBookmarkNote,
+  onDeleteBookmark,
   onUpdateWatchedSeconds,
   onLogStudyMinutes,
   onUpdatePlaybackSpeed,
   onPlaybackStatusChange,
+  onRegisterLeaveFlush,
   pomodoroStatus,
   onStartPomodoroForVideo,
   onOpenPomodoro,
@@ -119,37 +154,131 @@ export const StudioView = React.memo(function StudioView({
   const initialWatchedAtMountRef = useRef<number>(
     video ? (video.completed ? video.durationSeconds : video.watchedSeconds || 0) : 0
   );
+  const onUpdateWatchedSecondsRef = useRef(onUpdateWatchedSeconds);
+  onUpdateWatchedSecondsRef.current = onUpdateWatchedSeconds;
   const onLogStudyMinutesRef = useRef(onLogStudyMinutes);
   onLogStudyMinutesRef.current = onLogStudyMinutes;
   const onPlaybackStatusChangeRef = useRef(onPlaybackStatusChange);
   onPlaybackStatusChangeRef.current = onPlaybackStatusChange;
+  const videoSnapshotRef = useRef<{
+    courseId: string;
+    playbackSpeed: number;
+    video: VideoItem | null;
+  }>({
+    courseId: course.id,
+    playbackSpeed: course.plan.playbackSpeed,
+    video,
+  });
+  videoSnapshotRef.current = {
+    courseId: course.id,
+    playbackSpeed: course.plan.playbackSpeed,
+    video,
+  };
   const lastReportedStatusRef = useRef<{
     courseId: string;
     videoId: string;
     status: PlayerSyncStatus | 'inactive';
   } | null>(null);
 
-  const [liveSeconds, setLiveSeconds] = useState<number>(() =>
-    video ? (video.completed ? video.durationSeconds : video.watchedSeconds) : 0
-  );
+  const localSeekNonceRef = useRef(0);
+  const [localSeekRequest, setLocalSeekRequest] = useState<StudioSeekRequest | null>(null);
+  const effectiveSeekRequest = localSeekRequest ?? seekRequest ?? null;
+  const activeSeekForVideo =
+    effectiveSeekRequest && video && effectiveSeekRequest.videoId === video.id
+      ? effectiveSeekRequest
+      : null;
+
+  const initialWatchedValue = activeSeekForVideo
+    ? activeSeekForVideo.seconds
+    : video
+      ? video.completed
+        ? video.durationSeconds
+        : video.watchedSeconds
+      : 0;
+  const [liveSeconds, setLiveSeconds] = useState<number>(initialWatchedValue);
   const [liveDuration, setLiveDuration] = useState<number>(() => video?.durationSeconds || 0);
+  const liveSecondsRef = useRef<number>(initialWatchedValue);
+  const liveDurationRef = useRef<number>(video?.durationSeconds || 0);
   const [syncStatus, setSyncStatus] = useState<PlayerSyncStatus>('ready');
   const [theaterMode, setTheaterMode] = useState(false);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>('all');
   const [queueSearch, setQueueSearch] = useState('');
+  const [bookmarkComposer, setBookmarkComposer] = useState<{
+    videoId: string;
+    timeSeconds: number;
+    note: string;
+  } | null>(null);
+  const [editingBookmark, setEditingBookmark] = useState<{ id: string; note: string } | null>(null);
+  const bookmarkNoteInputRef = useRef<HTMLInputElement | null>(null);
 
   const prevCompletedRef = useRef<boolean>(Boolean(video?.completed));
+  const prevWatchedPropRef = useRef<number>(video?.watchedSeconds ?? 0);
+  const activeSeekRef = useRef(activeSeekForVideo);
+  activeSeekRef.current = activeSeekForVideo;
+
+  useEffect(() => {
+    setLocalSeekRequest(null);
+  }, [seekRequest?.nonce]);
+
+  useEffect(() => {
+    if (bookmarkComposer) {
+      bookmarkNoteInputRef.current?.focus();
+    }
+  }, [bookmarkComposer?.videoId, bookmarkComposer?.timeSeconds]);
 
   const flushPartialPendingSeconds = useCallback(() => {
-    if (!settledCompletionRef.current && pendingPlaybackSecRef.current >= 30) {
-      const roundedMins = Math.round(pendingPlaybackSecRef.current / 60);
-      if (roundedMins > 0) {
-        loggedMinutesForVideoRef.current += roundedMins;
-        onLogStudyMinutesRef.current(roundedMins);
-      }
-    }
+    const { loggedMinutes } = consumePendingWatchMinutes(
+      pendingPlaybackSecRef.current,
+      settledCompletionRef.current
+    );
     pendingPlaybackSecRef.current = 0;
+    if (loggedMinutes > 0) {
+      loggedMinutesForVideoRef.current += loggedMinutes;
+      onLogStudyMinutesRef.current(loggedMinutes);
+    }
   }, []);
+
+  const consumeLeaveFlush = useCallback((): StudioPendingFlush | null => {
+    const snap = videoSnapshotRef.current;
+    if (!snap.video) return null;
+
+    const { loggedMinutes, nextPendingSeconds } = consumePendingWatchMinutes(
+      pendingPlaybackSecRef.current,
+      settledCompletionRef.current
+    );
+    pendingPlaybackSecRef.current = nextPendingSeconds;
+    if (loggedMinutes > 0) {
+      loggedMinutesForVideoRef.current += loggedMinutes;
+    }
+
+    const curWatched = liveSecondsRef.current;
+    const curDur = liveDurationRef.current;
+    const hasDurationUpdate = curDur > 10 && curDur !== snap.video.durationSeconds;
+    const hasWatchedUpdate =
+      !snap.video.completed &&
+      curWatched > 0 &&
+      (curWatched !== snap.video.watchedSeconds || hasDurationUpdate);
+
+    if (loggedMinutes === 0 && !hasWatchedUpdate) {
+      return null;
+    }
+
+    return {
+      courseId: snap.courseId,
+      videoId: snap.video.id,
+      minutes: loggedMinutes,
+      ...(hasWatchedUpdate ? { watchedSeconds: curWatched } : {}),
+      ...(hasWatchedUpdate && hasDurationUpdate ? { actualDurationSeconds: curDur } : {}),
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterLeaveFlush) return;
+    onRegisterLeaveFlush(consumeLeaveFlush);
+    return () => {
+      onRegisterLeaveFlush(null);
+    };
+  }, [onRegisterLeaveFlush, consumeLeaveFlush]);
 
   // Flush any trailing >=30s partial watch time and clear active playback status when switching videos or leaving StudioView
   useEffect(() => {
@@ -168,12 +297,26 @@ export const StudioView = React.memo(function StudioView({
   useEffect(() => {
     if (!video) return;
     prevCompletedRef.current = video.completed;
+    prevWatchedPropRef.current = video.watchedSeconds;
     settledCompletionRef.current = Boolean(video.completed);
-    const baselineWatched = video.completed ? video.durationSeconds : video.watchedSeconds || 0;
-    initialWatchedAtMountRef.current = baselineWatched;
+    const pendingTarget = activeSeekRef.current;
+    const baselineWatched =
+      pendingTarget && pendingTarget.videoId === video.id
+        ? pendingTarget.seconds
+        : video.completed
+          ? video.durationSeconds
+          : video.watchedSeconds || 0;
+    initialWatchedAtMountRef.current = video.completed
+      ? video.durationSeconds
+      : video.watchedSeconds || 0;
+    liveSecondsRef.current = baselineWatched;
+    liveDurationRef.current = video.durationSeconds;
     setLiveSeconds(baselineWatched);
     setLiveDuration(video.durationSeconds);
     setSyncStatus('ready');
+    setBookmarkComposer(null);
+    setEditingBookmark(null);
+    setLocalSeekRequest((prev) => (prev && prev.videoId === video.id ? prev : null));
     lastPersistMsRef.current = 0;
     lastPlaybackTickSecRef.current = null;
     lastPlaybackTickMsRef.current = null;
@@ -184,12 +327,15 @@ export const StudioView = React.memo(function StudioView({
   useEffect(() => {
     if (!video || isScrubbingRef.current) return;
     const prevCompleted = prevCompletedRef.current;
+    const prevWatchedProp = prevWatchedPropRef.current;
     prevCompletedRef.current = video.completed;
+    prevWatchedPropRef.current = video.watchedSeconds;
 
     if (!prevCompleted && video.completed) {
       // If toggled complete manually, applyToggleVideoComplete already logged minutes; mark settled
       settledCompletionRef.current = true;
       pendingPlaybackSecRef.current = 0;
+      liveSecondsRef.current = video.durationSeconds;
       setLiveSeconds(video.durationSeconds);
     } else if (prevCompleted && !video.completed) {
       settledCompletionRef.current = false;
@@ -198,8 +344,15 @@ export const StudioView = React.memo(function StudioView({
       pendingPlaybackSecRef.current = 0;
       lastPlaybackTickSecRef.current = null;
       lastPlaybackTickMsRef.current = null;
+      liveSecondsRef.current = video.watchedSeconds;
       setLiveSeconds(video.watchedSeconds);
-    } else if (!video.completed && syncStatus !== 'playing' && syncStatus !== 'loading') {
+    } else if (
+      !video.completed &&
+      video.watchedSeconds !== prevWatchedProp &&
+      syncStatus !== 'playing' &&
+      syncStatus !== 'loading'
+    ) {
+      liveSecondsRef.current = video.watchedSeconds;
       setLiveSeconds(video.watchedSeconds);
     }
   }, [video?.completed, video?.watchedSeconds, video?.durationSeconds, syncStatus]);
@@ -211,13 +364,15 @@ export const StudioView = React.memo(function StudioView({
       status: PlayerSyncStatus,
       ytVideoId?: string
     ) => {
-      if (!video) return;
-      if (ytVideoId && video.youtubeId && ytVideoId !== video.youtubeId) return;
+      const { courseId: curCourseId, playbackSpeed, video: curVideo } = videoSnapshotRef.current;
+      if (!curVideo) return;
+      if (ytVideoId && curVideo.youtubeId && ytVideoId !== curVideo.youtubeId) return;
       setSyncStatus(status);
 
       const resolvedDuration =
-        durationSec > 10 ? Math.round(durationSec) : video.durationSeconds;
+        durationSec > 10 ? Math.round(durationSec) : curVideo.durationSeconds;
       if (durationSec > 10) {
+        liveDurationRef.current = resolvedDuration;
         setLiveDuration(resolvedDuration);
       }
 
@@ -226,21 +381,22 @@ export const StudioView = React.memo(function StudioView({
       const lastReported = lastReportedStatusRef.current;
       if (
         !lastReported ||
-        lastReported.courseId !== course.id ||
-        lastReported.videoId !== video.id ||
+        lastReported.courseId !== curCourseId ||
+        lastReported.videoId !== curVideo.id ||
         lastReported.status !== status
       ) {
-        lastReportedStatusRef.current = { courseId: course.id, videoId: video.id, status };
-        onPlaybackStatusChangeRef.current?.(course.id, video.id, status);
+        lastReportedStatusRef.current = { courseId: curCourseId, videoId: curVideo.id, status };
+        onPlaybackStatusChangeRef.current?.(curCourseId, curVideo.id, status);
       }
 
       const roundedCur = Math.max(0, Math.min(resolvedDuration, Math.round(currentSec)));
+      liveSecondsRef.current = roundedCur;
       setLiveSeconds(roundedCur);
 
       const now = Date.now();
 
       // Accumulate real wall-clock watch time during playback (scaled by speed, bounded by elapsed wall time)
-      if (status === 'playing' && !video.completed && !settledCompletionRef.current) {
+      if (status === 'playing' && !curVideo.completed && !settledCompletionRef.current) {
         const prevTick = lastPlaybackTickSecRef.current;
         if (prevTick !== null && roundedCur > prevTick) {
           const elapsedMs =
@@ -249,7 +405,7 @@ export const StudioView = React.memo(function StudioView({
             prevTick,
             roundedCur,
             elapsedMs,
-            course.plan.playbackSpeed
+            playbackSpeed
           );
           if (wallDelta > 0) {
             pendingPlaybackSecRef.current += wallDelta;
@@ -257,7 +413,7 @@ export const StudioView = React.memo(function StudioView({
               const minsToLog = Math.floor(pendingPlaybackSecRef.current / 60);
               pendingPlaybackSecRef.current %= 60;
               loggedMinutesForVideoRef.current += minsToLog;
-              onLogStudyMinutes(minsToLog);
+              onLogStudyMinutesRef.current(minsToLog);
             }
           }
           lastPlaybackTickSecRef.current = roundedCur;
@@ -272,7 +428,7 @@ export const StudioView = React.memo(function StudioView({
       }
 
       const willAutoComplete =
-        !video.completed && shouldAutoCompleteVideo(roundedCur, resolvedDuration);
+        !curVideo.completed && shouldAutoCompleteVideo(roundedCur, resolvedDuration);
 
       const shouldPersist =
         status === 'paused' ||
@@ -280,11 +436,11 @@ export const StudioView = React.memo(function StudioView({
         willAutoComplete ||
         now - lastPersistMsRef.current >= 2000;
 
-      const hasDurationUpdate = durationSec > 10 && resolvedDuration !== video.durationSeconds;
+      const hasDurationUpdate = durationSec > 10 && resolvedDuration !== curVideo.durationSeconds;
       const hasProgressChange =
-        roundedCur !== video.watchedSeconds ||
+        roundedCur !== curVideo.watchedSeconds ||
         hasDurationUpdate ||
-        (status === 'ended' && !video.completed);
+        (status === 'ended' && !curVideo.completed);
 
       if (
         shouldPersist &&
@@ -292,8 +448,8 @@ export const StudioView = React.memo(function StudioView({
         (roundedCur > 0 || status === 'paused' || status === 'ended')
       ) {
         lastPersistMsRef.current = now;
-        onUpdateWatchedSeconds(
-          video.id,
+        onUpdateWatchedSecondsRef.current(
+          curVideo.id,
           roundedCur,
           durationSec > 10 ? resolvedDuration : undefined
         );
@@ -306,42 +462,45 @@ export const StudioView = React.memo(function StudioView({
         const remainingMinToLog = computeRemainingCompletionMinutes(
           resolvedDuration,
           initialWatchedAtMountRef.current,
-          course.plan.playbackSpeed,
+          playbackSpeed,
           loggedMinutesForVideoRef.current
         );
         if (remainingMinToLog > 0) {
           loggedMinutesForVideoRef.current += remainingMinToLog;
-          onLogStudyMinutes(remainingMinToLog);
+          onLogStudyMinutesRef.current(remainingMinToLog);
         }
       }
     },
-    [course.id, video, course.plan.playbackSpeed, onUpdateWatchedSeconds, onLogStudyMinutes]
+    []
   );
 
   const handleVideoEnded = useCallback(
     (durationSec: number, ytVideoId?: string) => {
-      if (!video) return;
-      if (ytVideoId && video.youtubeId && ytVideoId !== video.youtubeId) return;
-      const finalDur = durationSec > 10 ? Math.round(durationSec) : video.durationSeconds;
+      const { playbackSpeed, video: curVideo } = videoSnapshotRef.current;
+      if (!curVideo) return;
+      if (ytVideoId && curVideo.youtubeId && ytVideoId !== curVideo.youtubeId) return;
+      const finalDur = durationSec > 10 ? Math.round(durationSec) : curVideo.durationSeconds;
+      liveSecondsRef.current = finalDur;
+      liveDurationRef.current = finalDur;
       setLiveSeconds(finalDur);
       setLiveDuration(finalDur);
-      onUpdateWatchedSeconds(video.id, finalDur, finalDur);
+      onUpdateWatchedSecondsRef.current(curVideo.id, finalDur, finalDur);
       if (!settledCompletionRef.current) {
         settledCompletionRef.current = true;
         const remainingMinToLog = computeRemainingCompletionMinutes(
           finalDur,
           initialWatchedAtMountRef.current,
-          course.plan.playbackSpeed,
+          playbackSpeed,
           loggedMinutesForVideoRef.current
         );
         if (remainingMinToLog > 0) {
           loggedMinutesForVideoRef.current += remainingMinToLog;
-          onLogStudyMinutes(remainingMinToLog);
+          onLogStudyMinutesRef.current(remainingMinToLog);
         }
       }
       pendingPlaybackSecRef.current = 0;
     },
-    [video, course.plan.playbackSpeed, onUpdateWatchedSeconds, onLogStudyMinutes]
+    []
   );
 
   const displayDuration = Math.max(1, liveDuration || (video?.durationSeconds ?? 1));
@@ -388,6 +547,7 @@ export const StudioView = React.memo(function StudioView({
 
   const commitSeek = (targetSeconds: number) => {
     const clamped = Math.max(0, Math.min(displayDuration, Math.round(targetSeconds)));
+    liveSecondsRef.current = clamped;
     setLiveSeconds(clamped);
     onUpdateWatchedSeconds(video.id, clamped);
     if (hasYouTubePlayer) {
@@ -434,12 +594,96 @@ export const StudioView = React.memo(function StudioView({
       onToggleComplete(video.id);
     }
     if (nextVideo) {
+      setLocalSeekRequest(null);
       onSelectVideo(nextVideo.id);
     }
   };
 
-  const initialResumeSeconds =
-    !video.completed && video.watchedSeconds >= 1 && video.watchedSeconds < video.durationSeconds - 3
+  const triggerLocalSeek = (targetVideoId: string, seconds: number, autoPlay: boolean) => {
+    localSeekNonceRef.current -= 1;
+    setLocalSeekRequest({
+      videoId: targetVideoId,
+      seconds: Math.max(0, Math.round(seconds)),
+      autoPlay,
+      nonce: localSeekNonceRef.current,
+    });
+  };
+
+  const videoBookmarks = video.bookmarks ?? [];
+  const hasAnyBookmark = videoBookmarks.length > 0 || Boolean(video.bookmarked);
+
+  const handleOpenBookmarkComposer = () => {
+    if (!onAddBookmark) {
+      onToggleBookmark(video.id);
+      return;
+    }
+    const playerCur = hasYouTubePlayer ? playerRef.current?.getCurrentTime?.() : null;
+    const rawSec =
+      typeof playerCur === 'number' &&
+      Number.isFinite(playerCur) &&
+      (playerCur > 0 || liveSecondsRef.current === 0)
+        ? playerCur
+        : liveSecondsRef.current;
+    const capturedSec = Math.max(0, Math.min(displayDuration, Math.round(rawSec)));
+    const existingAtSec = videoBookmarks.find((b) => b.timeSeconds === capturedSec);
+
+    setEditingBookmark(null);
+    setBookmarkComposer({
+      videoId: video.id,
+      timeSeconds: capturedSec,
+      note: existingAtSec?.note ?? '',
+    });
+  };
+
+  const isAtBookmarkLimit =
+    bookmarkComposer !== null &&
+    videoBookmarks.length >= MAX_BOOKMARKS_PER_VIDEO &&
+    !videoBookmarks.some((b) => b.timeSeconds === bookmarkComposer.timeSeconds);
+
+  const handleSaveBookmarkComposer = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!bookmarkComposer || !onAddBookmark || isAtBookmarkLimit) return;
+    onAddBookmark(bookmarkComposer.videoId, bookmarkComposer.timeSeconds, bookmarkComposer.note);
+    setBookmarkComposer(null);
+  };
+
+  const handleJumpToBookmark = (seconds: number) => {
+    const clamped = Math.max(0, Math.min(displayDuration, Math.round(seconds)));
+    liveSecondsRef.current = clamped;
+    setLiveSeconds(clamped);
+    if (hasYouTubePlayer) {
+      triggerLocalSeek(video.id, clamped, true);
+    }
+  };
+
+  const handleSaveBookmarkEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingBookmark || !onUpdateBookmarkNote) return;
+    onUpdateBookmarkNote(video.id, editingBookmark.id, editingBookmark.note);
+    setEditingBookmark(null);
+  };
+
+  const handleSelectQueueVideo = (item: VideoItem) => {
+    if (queueFilter === 'bookmarked') {
+      const startSec = getPrimaryBookmarkSeconds(item);
+      if (typeof startSec === 'number') {
+        if (item.id === video.id) {
+          liveSecondsRef.current = startSec;
+          setLiveSeconds(startSec);
+        }
+        triggerLocalSeek(item.id, startSec, true);
+      } else {
+        setLocalSeekRequest(null);
+      }
+    } else {
+      setLocalSeekRequest(null);
+    }
+    onSelectVideo(item.id);
+  };
+
+  const initialResumeSeconds = activeSeekForVideo
+    ? activeSeekForVideo.seconds
+    : !video.completed && video.watchedSeconds >= 1 && video.watchedSeconds < video.durationSeconds - 3
       ? video.watchedSeconds
       : 0;
 
@@ -499,7 +743,11 @@ export const StudioView = React.memo(function StudioView({
           <button
             type="button"
             disabled={!prevVideo}
-            onClick={() => prevVideo && onSelectVideo(prevVideo.id)}
+            onClick={() => {
+              if (!prevVideo) return;
+              setLocalSeekRequest(null);
+              onSelectVideo(prevVideo.id);
+            }}
             aria-label="Önceki video"
             className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
@@ -509,7 +757,11 @@ export const StudioView = React.memo(function StudioView({
           <button
             type="button"
             disabled={!nextVideo}
-            onClick={() => nextVideo && onSelectVideo(nextVideo.id)}
+            onClick={() => {
+              if (!nextVideo) return;
+              setLocalSeekRequest(null);
+              onSelectVideo(nextVideo.id);
+            }}
             aria-label="Sonraki video"
             className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
           >
@@ -531,6 +783,7 @@ export const StudioView = React.memo(function StudioView({
               videoId={video.youtubeId}
               title={video.title}
               initialStartSeconds={initialResumeSeconds}
+              seekRequest={activeSeekForVideo}
               playbackSpeed={course.plan.playbackSpeed}
               onLiveTime={handleLiveTime}
               onVideoEnded={handleVideoEnded}
@@ -730,16 +983,19 @@ export const StudioView = React.memo(function StudioView({
 
                 <button
                   type="button"
-                  onClick={() => onToggleBookmark(video.id)}
-                  aria-pressed={Boolean(video.bookmarked)}
+                  onClick={handleOpenBookmarkComposer}
+                  aria-expanded={Boolean(bookmarkComposer)}
+                  data-testid="studio-bookmark-btn"
                   className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                    video.bookmarked
+                    hasAnyBookmark
                       ? 'border-warning-line bg-warning-soft text-warning-ink'
                       : 'border-line-strong bg-surface dark:bg-surface-hover text-ink-body hover:bg-surface-hover dark:hover:bg-line'
                   }`}
                 >
                   <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{video.bookmarked ? 'İşaretli' : 'İşaretle'}</span>
+                  <span>
+                    {videoBookmarks.length > 0 ? `İşaretle (${videoBookmarks.length})` : 'İşaretle'}
+                  </span>
                 </button>
 
                 {pomodoroStatus &&
@@ -790,6 +1046,202 @@ export const StudioView = React.memo(function StudioView({
                 </a>
               )}
             </div>
+
+            {/* Inline Timestamp Bookmark Composer */}
+            {bookmarkComposer && bookmarkComposer.videoId === video.id && (
+              <form
+                onSubmit={handleSaveBookmarkComposer}
+                data-testid="bookmark-composer"
+                className="rounded-lg border border-warning-line bg-warning-soft/50 dark:bg-surface-tint p-3 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="inline-flex items-center gap-1 rounded bg-warning-soft px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-warning-ink">
+                      <Bookmark className="h-3 w-3" aria-hidden="true" />
+                      {formatDurationClock(bookmarkComposer.timeSeconds)}
+                    </span>
+                    <span className="text-xs font-medium text-ink truncate">
+                      {videoBookmarks.some((b) => b.timeSeconds === bookmarkComposer.timeSeconds)
+                        ? 'Bu anın açıklamasını güncelle'
+                        : 'Bu an için açıklama ekle'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBookmarkComposer(null)}
+                    aria-label="İşaret eklemeyi kapat"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:text-ink hover:bg-surface transition-colors"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+
+                {isAtBookmarkLimit ? (
+                  <p role="status" className="text-xs font-medium text-warning-ink">
+                    Bu videoda en fazla {MAX_BOOKMARKS_PER_VIDEO} an işaretlenebilir. Yeni bir an eklemek için mevcut işaretlerden birini kaldır.
+                  </p>
+                ) : (
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      ref={bookmarkNoteInputRef}
+                      type="text"
+                      value={bookmarkComposer.note}
+                      maxLength={MAX_BOOKMARK_NOTE_LENGTH}
+                      onChange={(e) =>
+                        setBookmarkComposer((prev) =>
+                          prev ? { ...prev, note: e.target.value } : prev
+                        )
+                      }
+                      placeholder="Açıklama yaz (isteğe bağlı, örn: Önemli formül)..."
+                      aria-label="İşaretli an açıklaması"
+                      className="min-h-[36px] flex-1 rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+                    />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="submit"
+                        className="inline-flex min-h-[36px] items-center justify-center rounded-md bg-primary px-3.5 py-1.5 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors whitespace-nowrap"
+                      >
+                        Kaydet
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBookmarkComposer(null)}
+                        className="inline-flex min-h-[36px] items-center justify-center rounded-md border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
+                      >
+                        Vazgeç
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </form>
+            )}
+
+            {/* Saved Timestamped Bookmarks List */}
+            {hasAnyBookmark && (
+              <div
+                data-testid="studio-bookmarks-list"
+                className="rounded-lg border border-line bg-surface-hover/35 dark:bg-page/40 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <Bookmark className="h-3.5 w-3.5 text-warning-ink" aria-hidden="true" />
+                    <span>
+                      {videoBookmarks.length > 0
+                        ? `İşaretli Anlar (${videoBookmarks.length})`
+                        : 'Video İşaretli'}
+                    </span>
+                  </div>
+                </div>
+
+                {videoBookmarks.length > 0 ? (
+                  <ul className="divide-y divide-line">
+                    {videoBookmarks.map((bm) => {
+                      const isEditing = editingBookmark?.id === bm.id;
+                      return (
+                        <li
+                          key={bm.id}
+                          className="py-2 first:pt-1 last:pb-0 flex flex-wrap items-center justify-between gap-2"
+                        >
+                          {isEditing ? (
+                            <form
+                              onSubmit={handleSaveBookmarkEdit}
+                              className="flex flex-1 flex-wrap sm:flex-nowrap items-center gap-2"
+                            >
+                              <span className="inline-flex items-center rounded bg-warning-soft px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-warning-ink shrink-0">
+                                {formatDurationClock(bm.timeSeconds)}
+                              </span>
+                              <input
+                                type="text"
+                                autoFocus
+                                value={editingBookmark.note}
+                                maxLength={MAX_BOOKMARK_NOTE_LENGTH}
+                                onChange={(e) =>
+                                  setEditingBookmark({ id: bm.id, note: e.target.value })
+                                }
+                                placeholder="Açıklama yaz..."
+                                aria-label="İşaretli an açıklamasını düzenle"
+                                className="min-h-[32px] flex-1 min-w-[140px] rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs text-ink focus:border-primary focus:outline-none"
+                              />
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="submit"
+                                  className="min-h-[30px] rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary hover:bg-primary-hover transition-colors"
+                                >
+                                  Kaydet
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingBookmark(null)}
+                                  className="min-h-[30px] rounded-md border border-line-strong bg-surface px-2.5 py-1 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors"
+                                >
+                                  İptal
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleJumpToBookmark(bm.timeSeconds)}
+                                  aria-label={`${formatDurationClock(bm.timeSeconds)} anından oynat`}
+                                  className="inline-flex min-h-[30px] items-center gap-1 rounded-md border border-warning-line bg-warning-soft px-2 py-1 font-mono text-xs font-semibold tabular-nums text-warning-ink hover:bg-warning-line/40 transition-colors shrink-0"
+                                >
+                                  <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                                  <span>{formatDurationClock(bm.timeSeconds)}</span>
+                                </button>
+                                <span
+                                  className={`text-xs truncate ${
+                                    bm.note ? 'text-ink-body' : 'text-ink-muted italic'
+                                  }`}
+                                  title={bm.note || undefined}
+                                >
+                                  {bm.note || 'Açıklama eklenmedi'}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {onUpdateBookmarkNote && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingBookmark({ id: bm.id, note: bm.note })}
+                                    aria-label={`${formatDurationClock(bm.timeSeconds)} açıklamasını düzenle`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:text-ink hover:bg-surface-hover transition-colors"
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
+                                {onDeleteBookmark && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeleteBookmark(video.id, bm.id)}
+                                    aria-label={`${formatDurationClock(bm.timeSeconds)} işaretini kaldır`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-muted hover:text-danger-ink hover:bg-danger-soft transition-colors"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
+                    <span>İzlerken belirli bir anı zaman damgasıyla işaretleyebilirsin.</span>
+                    <button
+                      type="button"
+                      onClick={() => onToggleBookmark(video.id)}
+                      className="text-xs font-medium text-ink-body hover:text-danger-ink transition-colors"
+                    >
+                      İşareti Kaldır
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </section>
 
@@ -883,12 +1335,14 @@ export const StudioView = React.memo(function StudioView({
                   !item.completed && item.watchedSeconds > 5
                     ? Math.min(99, Math.round((item.watchedSeconds / item.durationSeconds) * 100))
                     : 0;
+                const primaryBookmarkSec = getPrimaryBookmarkSeconds(item);
+                const bookmarkCount = item.bookmarks?.length ?? 0;
 
                 return (
                   <li key={item.id}>
                     <button
                       type="button"
-                      onClick={() => onSelectVideo(item.id)}
+                      onClick={() => handleSelectQueueVideo(item)}
                       aria-current={isCurrent ? 'true' : undefined}
                       className={`flex min-h-[38px] w-full items-center justify-between gap-3 px-5 py-2 text-left text-xs transition-colors ${
                         isCurrent
@@ -918,11 +1372,26 @@ export const StudioView = React.memo(function StudioView({
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {item.bookmarked && (
-                          <Bookmark
-                            className="h-3.5 w-3.5 text-warning-ink"
-                            aria-label="İşaretli"
-                          />
+                        {typeof primaryBookmarkSec === 'number' ? (
+                          <span
+                            className="inline-flex items-center gap-1 rounded bg-warning-soft px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-warning-ink"
+                            title={
+                              bookmarkCount > 1
+                                ? `${bookmarkCount} işaretli an (ilki ${formatDurationClock(primaryBookmarkSec)})`
+                                : `${formatDurationClock(primaryBookmarkSec)} anı işaretli`
+                            }
+                          >
+                            <Bookmark className="h-3 w-3" aria-hidden="true" />
+                            <span>{formatDurationClock(primaryBookmarkSec)}</span>
+                            {bookmarkCount > 1 && <span>+{bookmarkCount - 1}</span>}
+                          </span>
+                        ) : (
+                          item.bookmarked && (
+                            <Bookmark
+                              className="h-3.5 w-3.5 text-warning-ink"
+                              aria-label="İşaretli"
+                            />
+                          )
                         )}
                         {partialPct > 0 && (
                           <span className="font-mono text-xs tabular-nums text-primary">

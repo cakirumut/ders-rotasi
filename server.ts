@@ -23,6 +23,7 @@ interface ExtractedPlaylist {
   channel: string;
   sourceUrl: string;
   videos: ExtractedYouTubeVideo[];
+  truncated?: boolean;
 }
 
 const YOUTUBE_CLIENT_CONTEXT = {
@@ -156,6 +157,7 @@ async function fetchPlaylistViaHtmlFallback(playlistId: string): Promise<Extract
       channel: parsed.channel,
       sourceUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
       videos: parsed.videos,
+      ...(parsed.truncated ? { truncated: true } : {}),
     };
   } finally {
     clearTimeout(timeoutId);
@@ -170,14 +172,23 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
   let title = 'YouTube Oynatma Listesi';
   let channel = 'YouTube Kanalı';
 
+  let truncated = false;
+
   try {
     const firstPageData = await callYouTubeBrowseApi({ browseId }, playlistId);
     const firstPage = parseYouTubePlaylistData(firstPageData);
     title = firstPage.title;
     channel = firstPage.channel;
+    if (firstPage.truncated) {
+      truncated = true;
+    }
 
     for (const video of firstPage.videos) {
       if (!seenIds.has(video.youtubeId)) {
+        if (allVideos.length >= 250) {
+          truncated = true;
+          break;
+        }
         seenIds.add(video.youtubeId);
         allVideos.push(video);
       }
@@ -189,9 +200,16 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
       try {
         const contData = await callYouTubeBrowseApi({ continuation: nextToken }, playlistId);
         const contParsed = parseYouTubePlaylistData(contData, channel);
+        if (contParsed.truncated) {
+          truncated = true;
+        }
         let added = 0;
         for (const video of contParsed.videos) {
-          if (!seenIds.has(video.youtubeId) && allVideos.length < 250) {
+          if (!seenIds.has(video.youtubeId)) {
+            if (allVideos.length >= 250) {
+              truncated = true;
+              break;
+            }
             seenIds.add(video.youtubeId);
             allVideos.push(video);
             added++;
@@ -201,6 +219,10 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
       } catch {
         break;
       }
+    }
+
+    if (nextToken && allVideos.length >= 250) {
+      truncated = true;
     }
   } catch {
     // Fall through to HTML fallback
@@ -213,6 +235,7 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
       channel,
       sourceUrl: `https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`,
       videos: allVideos,
+      ...(truncated ? { truncated: true } : {}),
     };
   }
 

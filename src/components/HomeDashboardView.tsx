@@ -13,7 +13,8 @@ import {
 } from 'lucide-react';
 import type { CoursePlaylist } from '../types/study';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
-import { formatTurkishDate, formatTurkishShortDate, getTodayIso } from '../utils/scheduler';
+import { formatTurkishDate, formatTurkishShortDate } from '../utils/scheduler';
+import { useTodayIso } from '../hooks/useTodayIso';
 import type { DailyLogMap } from '../utils/studyStats';
 import { buildTodayDashboardData } from '../utils/todaySummary';
 import { StudySummaryChart } from './StudySummaryChart';
@@ -47,7 +48,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
 }: HomeDashboardViewProps) {
   const [overdueOpen, setOverdueOpen] = useState(false);
 
-  const todayIso = getTodayIso();
+  const todayIso = useTodayIso();
   const data = useMemo(
     () => buildTodayDashboardData(courses, activeCourseId, todayIso),
     [courses, activeCourseId, todayIso]

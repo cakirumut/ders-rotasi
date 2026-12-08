@@ -139,4 +139,29 @@ test('parseYouTubePlaylistData still parses legacy playlistVideoRenderer items',
   assert.equal(result.videos[0].youtubeId, 'dQw4w9WgXcQ');
   assert.equal(result.videos[0].durationSeconds, 212);
   assert.equal(result.videos[0].channel, 'Kanal A');
+  assert.equal(result.truncated, undefined);
+});
+
+function makeValidVideoId(index: number): string {
+  const num = String(index).padStart(4, '0');
+  return `vidID_${num}A`;
+}
+
+test('parseYouTubePlaylistData marks truncated when items exceed 250 cap and leaves exact 250 untruncated', () => {
+  const makeItems = (count: number) =>
+    Array.from({ length: count }, (_, idx) => ({
+      playlistVideoRenderer: {
+        videoId: makeValidVideoId(idx),
+        title: { runs: [{ text: `Video ${idx + 1}` }] },
+        lengthSeconds: '120',
+      },
+    }));
+
+  const exact250 = parseYouTubePlaylistData({ contents: makeItems(250) });
+  assert.equal(exact250.videos.length, 250);
+  assert.equal(exact250.truncated, undefined);
+
+  const over250 = parseYouTubePlaylistData({ contents: makeItems(255) });
+  assert.equal(over250.videos.length, 250);
+  assert.equal(over250.truncated, true);
 });

@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BarChart3, Flame, RefreshCw } from 'lucide-react';
 import { formatDurationTurkish } from '../utils/playlistParser';
-import { getTodayIso } from '../utils/scheduler';
+import { useTodayIso } from '../hooks/useTodayIso';
 import { buildStudySummary, type DailyLogMap } from '../utils/studyStats';
 
 interface StudySummaryChartProps {
@@ -18,7 +18,7 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
   const [rangeDays, setRangeDays] = useState<7 | 30>(7);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
-  const todayIso = getTodayIso();
+  const todayIso = useTodayIso();
   const summary = useMemo(
     () => buildStudySummary(dailyLog, rangeDays, todayIso),
     [dailyLog, rangeDays, todayIso]
