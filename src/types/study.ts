@@ -66,12 +66,29 @@ export interface CoursePlaylist {
   deletedAt?: string;
 }
 
+export interface ScheduledVideoSegment {
+  video: VideoItem;
+  /** Starting timestamp in raw video seconds for this day's portion */
+  startSeconds: number;
+  /** Ending timestamp in raw video seconds for this day's portion */
+  endSeconds: number;
+  /** Raw video seconds covered by this segment */
+  rawSeconds: number;
+  /** Effective study seconds (adjusted for playback speed & buffer) for this segment */
+  effectiveSeconds: number;
+  /** 1-based part number when a long video is split across multiple days */
+  partIndex: number;
+  /** Total number of parts this video spans (>= 1) */
+  totalParts: number;
+}
+
 export interface ScheduledDay {
   date: string; // YYYY-MM-DD
   dayOfWeek: number;
   isToday: boolean;
   isPast: boolean;
   videos: VideoItem[];
+  segments: ScheduledVideoSegment[];
   rawTotalSeconds: number;
   effectiveTotalSeconds: number;
   completedCount: number;

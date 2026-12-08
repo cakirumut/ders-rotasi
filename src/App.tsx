@@ -1331,8 +1331,29 @@ export default function App() {
   }, []);
 
   const handleSelectCourseView = useCallback(
-    (id: string, view: 'schedule' | 'videos' | 'studio', videoId?: string) => {
-      setStudioSeekRequest(null);
+    (
+      id: string,
+      view: 'schedule' | 'videos' | 'studio',
+      videoId?: string,
+      startSeconds?: number
+    ) => {
+      if (
+        view === 'studio' &&
+        videoId &&
+        typeof startSeconds === 'number' &&
+        Number.isFinite(startSeconds) &&
+        startSeconds >= 0
+      ) {
+        studioSeekNonceRef.current += 1;
+        setStudioSeekRequest({
+          videoId,
+          seconds: Math.round(startSeconds),
+          autoPlay: true,
+          nonce: studioSeekNonceRef.current,
+        });
+      } else {
+        setStudioSeekRequest(null);
+      }
       setState((prev) => ({
         ...prev,
         activeCourseId: id,
@@ -1812,10 +1833,7 @@ export default function App() {
                 <ScheduleView
                   course={activeCourse}
                   schedule={schedule}
-                  categories={state.categories}
                   onUpdatePlan={handleUpdatePlan}
-                  onUpdateCategory={handleUpdateActiveCourseCategory}
-                  onAddCategory={handleAddCategory}
                   onMoveVideoToDate={handleMoveVideoToDate}
                   onClearManualOverrides={handleClearManualOverrides}
                   onReplanOverdue={handleReplanOverdueCourse}

@@ -46,6 +46,10 @@ export interface TodayScheduledVideoItem {
   video: VideoItem;
   effectiveSeconds: number;
   remainingEffectiveSeconds: number;
+  startSeconds?: number;
+  endSeconds?: number;
+  partIndex?: number;
+  totalParts?: number;
 }
 
 export interface TodayOverdueVideoItem extends TodayScheduledVideoItem {
@@ -148,23 +152,39 @@ export function buildTodayDashboardData(
     const schedule = generateStudySchedule(course, todayIso);
     for (const day of schedule) {
       if (day.isToday) {
-        for (const video of day.videos) {
+        for (const seg of day.segments) {
+          const isSplit = seg.totalParts > 1;
           todayItems.push({
             course,
-            video,
-            effectiveSeconds: getEffectiveVideoSeconds(video.durationSeconds, course.plan),
-            remainingEffectiveSeconds: getEffectiveRemainingForVideo(course, video),
+            video: seg.video,
+            effectiveSeconds: isSplit
+              ? seg.effectiveSeconds
+              : getEffectiveVideoSeconds(seg.video.durationSeconds, course.plan),
+            remainingEffectiveSeconds: isSplit
+              ? seg.video.completed
+                ? 0
+                : seg.effectiveSeconds
+              : getEffectiveRemainingForVideo(course, seg.video),
+            ...(isSplit || seg.startSeconds > 0 ? { startSeconds: seg.startSeconds } : {}),
+            ...(isSplit ? { endSeconds: seg.endSeconds, partIndex: seg.partIndex, totalParts: seg.totalParts } : {}),
           });
         }
       } else if (day.isPast) {
-        for (const video of day.videos) {
-          if (video.completed) continue;
+        for (const seg of day.segments) {
+          if (seg.video.completed) continue;
+          const isSplit = seg.totalParts > 1;
           overdueItems.push({
             course,
-            video,
+            video: seg.video,
             scheduledDate: day.date,
-            effectiveSeconds: getEffectiveVideoSeconds(video.durationSeconds, course.plan),
-            remainingEffectiveSeconds: getEffectiveRemainingForVideo(course, video),
+            effectiveSeconds: isSplit
+              ? seg.effectiveSeconds
+              : getEffectiveVideoSeconds(seg.video.durationSeconds, course.plan),
+            remainingEffectiveSeconds: isSplit
+              ? seg.effectiveSeconds
+              : getEffectiveRemainingForVideo(course, seg.video),
+            ...(isSplit || seg.startSeconds > 0 ? { startSeconds: seg.startSeconds } : {}),
+            ...(isSplit ? { endSeconds: seg.endSeconds, partIndex: seg.partIndex, totalParts: seg.totalParts } : {}),
           });
         }
       } else if (day.date > todayIso && day.videos.some((v) => !v.completed)) {

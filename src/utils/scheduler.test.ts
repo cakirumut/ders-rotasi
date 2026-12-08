@@ -60,7 +60,7 @@ test('generateStudySchedule respects daily budget, weekdays, and skips weekends'
   assert.deepEqual(schedule[2].videos.map((v) => v.id), ['v4']);
 });
 
-test('generateStudySchedule handles a video longer than daily budget without looping', () => {
+test('generateStudySchedule splits a video longer than daily budget across study days cleanly', () => {
   const course = makeSampleCourse({
     videos: [
       { id: 'big', title: 'Uzun Ders', durationSeconds: 7200, watchedSeconds: 0, completed: false, notes: '' },
@@ -76,9 +76,32 @@ test('generateStudySchedule handles a video longer than daily budget without loo
   });
 
   const schedule = generateStudySchedule(course, '2026-12-04');
-  assert.equal(schedule.length, 2);
-  assert.equal(schedule[0].date, '2026-12-04'); // Friday
-  assert.equal(schedule[1].date, '2026-12-07'); // Skips Sat/Sun to Monday
+  // 120m @ 30m/day = 4 parts (Fri, Mon, Tue, Wed) + 15m small video (Thu)
+  assert.equal(schedule.length, 5);
+  assert.deepEqual(
+    schedule.map((d) => d.date),
+    ['2026-12-04', '2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10']
+  );
+
+  const bigSegments = schedule.flatMap((d) => d.segments.filter((s) => s.video.id === 'big'));
+  assert.equal(bigSegments.length, 4);
+  assert.equal(bigSegments[0].startSeconds, 0);
+  assert.equal(bigSegments[bigSegments.length - 1].endSeconds, 7200);
+  assert.equal(
+    bigSegments.reduce((sum, s) => sum + s.rawSeconds, 0),
+    7200
+  );
+  for (let i = 0; i < bigSegments.length; i++) {
+    assert.equal(bigSegments[i].partIndex, i + 1);
+    assert.equal(bigSegments[i].totalParts, 4);
+    if (i > 0) {
+      assert.equal(bigSegments[i].startSeconds, bigSegments[i - 1].endSeconds);
+    }
+  }
+  assert.deepEqual(
+    schedule[4].segments.map((s) => s.video.id),
+    ['small']
+  );
 });
 
 test('generateStudySchedule preserves manualDayOverrides', () => {
@@ -319,5 +342,76 @@ test('replanOverdueCourse returns same reference when course has no overdue vide
   });
   assert.equal(replanOverdueCourse(freeCourse, '2026-12-08'), freeCourse);
 });
+
+test('generateStudySchedule splits multi-hour videos at 1.25x within daily 90m budget and respects watchedSeconds', () => {
+  const course = makeSampleCourse({
+    videos: [
+      {
+        id: 'ags1',
+        title: 'GÜN 1 - İslamiyet Öncesi Türk Tarihi',
+        durationSeconds: 11555, // 3:12:35
+        watchedSeconds: 0,
+        completed: false,
+        notes: '',
+      },
+      {
+        id: 'ags2',
+        title: 'GÜN 2 - Türk İslam Devletleri',
+        durationSeconds: 8558, // 2:22:38
+        watchedSeconds: 0,
+        completed: false,
+        notes: '',
+      },
+    ],
+    plan: {
+      dailyMinutes: 90,
+      goalMode: 'minutes',
+      studyDays: [1, 3, 5], // Mon, Wed, Fri
+      playbackSpeed: 1.25,
+      startDate: '2026-12-09', // Wednesday
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  const schedule = generateStudySchedule(course, '2026-12-09');
+  assert.ok(schedule.length >= 3);
+  // First day should stay near 90 minutes (never dump the entire 154m effective video in day 1)
+  assert.ok(schedule[0].effectiveTotalSeconds <= 90 * 60 + 60);
+  assert.equal(schedule[0].segments[0].partIndex, 1);
+  assert.ok(schedule[0].segments[0].totalParts >= 2);
+  assert.equal(schedule[0].segments[0].startSeconds, 0);
+
+  // Full contiguous coverage for both videos
+  for (const vid of course.videos) {
+    const segs = schedule.flatMap((d) => d.segments.filter((s) => s.video.id === vid.id));
+    assert.ok(segs.length >= 2);
+    assert.equal(segs[0].startSeconds, 0);
+    assert.equal(segs[segs.length - 1].endSeconds, vid.durationSeconds);
+    assert.equal(
+      segs.reduce((sum, s) => sum + s.rawSeconds, 0),
+      vid.durationSeconds
+    );
+  }
+
+  // Pace summary counts daily minutes cleanly without exploding beyond daily budget
+  const pace = computeSchedulePaceSummary(course, schedule);
+  assert.ok(pace.avgMinutesPerDay <= 95);
+
+  // Partially watched first video (e.g. watched 1h 45m = 6300s) only schedules remaining range
+  const resumedCourse = makeSampleCourse({
+    ...course,
+    videos: [
+      { ...course.videos[0], watchedSeconds: 6300 },
+      course.videos[1],
+    ],
+  });
+  const resumedSchedule = generateStudySchedule(resumedCourse, '2026-12-09');
+  const firstVidSegments = resumedSchedule.flatMap((d) =>
+    d.segments.filter((s) => s.video.id === 'ags1')
+  );
+  assert.equal(firstVidSegments[0].startSeconds, 6300);
+  assert.equal(firstVidSegments[firstVidSegments.length - 1].endSeconds, 11555);
+});
+
 
 

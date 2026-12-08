@@ -26,7 +26,8 @@ interface HomeDashboardViewProps {
   onSelectCourseView: (
     courseId: string,
     view: 'schedule' | 'videos' | 'studio',
-    videoId?: string
+    videoId?: string,
+    startSeconds?: number
   ) => void;
   onToggleCompleteInCourse: (courseId: string, videoId: string) => void;
   onOpenAddPlaylist?: () => void;
@@ -345,74 +346,104 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
             </div>
 
             <ul className="divide-y divide-line">
-              {data.todayItems.map(({ course, video, effectiveSeconds, remainingEffectiveSeconds }) => {
-                const isPartial = !video.completed && (video.watchedSeconds || 0) > 0;
-                return (
-                  <li
-                    key={`${course.id}:${video.id}`}
-                    className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onToggleCompleteInCourse(course.id, video.id)}
-                      aria-pressed={video.completed}
-                      aria-label={
-                        video.completed
-                          ? `"${video.title}" tamamlandı işaretini kaldır`
-                          : `"${video.title}" videosunu tamamlandı olarak işaretle`
-                      }
-                      className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
+              {data.todayItems.map(
+                ({
+                  course,
+                  video,
+                  effectiveSeconds,
+                  remainingEffectiveSeconds,
+                  startSeconds,
+                  endSeconds,
+                  partIndex,
+                  totalParts,
+                }) => {
+                  const isSplit = Boolean(totalParts && totalParts > 1);
+                  const isPartial = !isSplit && !video.completed && (video.watchedSeconds || 0) > 0;
+                  return (
+                    <li
+                      key={`${course.id}:${video.id}:${partIndex ?? 1}`}
+                      className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
                     >
-                      <span
-                        className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                      <button
+                        type="button"
+                        onClick={() => onToggleCompleteInCourse(course.id, video.id)}
+                        aria-pressed={video.completed}
+                        aria-label={
                           video.completed
-                            ? 'border-primary bg-primary text-on-primary'
-                            : 'border-line-strong bg-surface dark:bg-page'
-                        }`}
+                            ? `"${video.title}" tamamlandı işaretini kaldır`
+                            : `"${video.title}" videosunu tamamlandı olarak işaretle`
+                        }
+                        className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                       >
-                        {video.completed && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onSelectCourseView(course.id, 'studio', video.id)}
-                      className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div
-                          className={`text-sm font-medium leading-snug line-clamp-2 sm:truncate ${
+                        <span
+                          className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
                             video.completed
-                              ? 'line-through text-ink-muted'
-                              : 'text-ink'
+                              ? 'border-primary bg-primary text-on-primary'
+                              : 'border-line-strong bg-surface dark:bg-page'
                           }`}
                         >
-                          {video.title}
-                        </div>
-                        <p className="text-xs text-ink-muted truncate">
-                          <span>{course.title}</span>
-                          {course.plan.playbackSpeed !== 1 && (
-                            <span className="font-mono tabular-nums">
-                              {' · '}
-                              {course.plan.playbackSpeed}x
-                            </span>
-                          )}
-                          {isPartial && (
-                            <span className="font-mono tabular-nums text-primary dark:text-accent">
-                              {' · '}
-                              Kalan {formatDurationTurkish(remainingEffectiveSeconds)}
-                            </span>
-                          )}
-                        </p>
-                      </div>
+                          {video.completed && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+                        </span>
+                      </button>
 
-                      <div className="shrink-0 text-right font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
-                        {formatDurationTurkish(effectiveSeconds)}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectCourseView(
+                            course.id,
+                            'studio',
+                            video.id,
+                            startSeconds && startSeconds > 0 ? startSeconds : undefined
+                          )
+                        }
+                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div
+                            className={`text-sm font-medium leading-snug line-clamp-2 sm:truncate ${
+                              video.completed
+                                ? 'line-through text-ink-muted'
+                                : 'text-ink'
+                            }`}
+                          >
+                            {video.title}
+                            {isSplit && (
+                              <span className="ml-1.5 font-mono text-xs font-semibold text-primary dark:text-accent">
+                                · Bölüm {partIndex}/{totalParts}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-ink-muted truncate">
+                            <span>{course.title}</span>
+                            {isSplit && typeof startSeconds === 'number' && typeof endSeconds === 'number' && (
+                              <span className="font-mono tabular-nums text-ink-body">
+                                {' · '}
+                                {formatDurationClock(startSeconds)}–{formatDurationClock(endSeconds)}
+                              </span>
+                            )}
+                            {course.plan.playbackSpeed !== 1 && (
+                              <span className="font-mono tabular-nums">
+                                {' · '}
+                                {course.plan.playbackSpeed}x
+                              </span>
+                            )}
+                            {isPartial && (
+                              <span className="font-mono tabular-nums text-primary dark:text-accent">
+                                {' · '}
+                                Kalan {formatDurationTurkish(remainingEffectiveSeconds)}
+                              </span>
+                            )}
+                          </p>
+                        </div>
+
+                        <div className="shrink-0 text-right font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
+                          {formatDurationTurkish(effectiveSeconds)}
+                        </div>
+                      </button>
+                    </li>
+                  );
+                }
+              )}
             </ul>
           </div>
         )}
@@ -470,51 +501,83 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
 
           {overdueOpen && (
             <ul className="border-t border-line divide-y divide-line">
-              {data.overdueItems.map(({ course, video, scheduledDate, effectiveSeconds }) => (
-                <li
-                  key={`overdue:${course.id}:${video.id}`}
-                  className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
-                >
-                  <button
-                    type="button"
-                    onClick={() => onToggleCompleteInCourse(course.id, video.id)}
-                    aria-pressed={video.completed}
-                    aria-label={`"${video.title}" gecikmiş videosunu tamamlandı olarak işaretle`}
-                    className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
-                  >
-                    <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-line-strong bg-surface dark:bg-page" />
-                  </button>
+              {data.overdueItems.map(
+                ({
+                  course,
+                  video,
+                  scheduledDate,
+                  effectiveSeconds,
+                  startSeconds,
+                  endSeconds,
+                  partIndex,
+                  totalParts,
+                }) => {
+                  const isSplit = Boolean(totalParts && totalParts > 1);
+                  return (
+                    <li
+                      key={`overdue:${course.id}:${video.id}:${scheduledDate}:${partIndex ?? 1}`}
+                      className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onToggleCompleteInCourse(course.id, video.id)}
+                        aria-pressed={video.completed}
+                        aria-label={`"${video.title}" gecikmiş videosunu tamamlandı olarak işaretle`}
+                        className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
+                      >
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-line-strong bg-surface dark:bg-page" />
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onSelectCourseView(course.id, 'studio', video.id)}
-                    className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="text-sm font-medium text-ink line-clamp-2 sm:truncate">
-                        {video.title}
-                      </div>
-                      <p className="text-xs text-ink-muted truncate">
-                        <span>{course.title}</span>
-                        {' · '}
-                        <span className="text-warning-ink">
-                          Planlanan: {formatTurkishShortDate(scheduledDate)}
-                        </span>
-                        {course.plan.playbackSpeed !== 1 && (
-                          <span className="font-mono tabular-nums">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectCourseView(
+                            course.id,
+                            'studio',
+                            video.id,
+                            startSeconds && startSeconds > 0 ? startSeconds : undefined
+                          )
+                        }
+                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="text-sm font-medium text-ink line-clamp-2 sm:truncate">
+                            {video.title}
+                            {isSplit && (
+                              <span className="ml-1.5 font-mono text-xs font-semibold text-primary dark:text-accent">
+                                · Bölüm {partIndex}/{totalParts}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-ink-muted truncate">
+                            <span>{course.title}</span>
                             {' · '}
-                            {course.plan.playbackSpeed}x
-                          </span>
-                        )}
-                      </p>
-                    </div>
+                            <span className="text-warning-ink">
+                              Planlanan: {formatTurkishShortDate(scheduledDate)}
+                            </span>
+                            {isSplit && typeof startSeconds === 'number' && typeof endSeconds === 'number' && (
+                              <span className="font-mono tabular-nums">
+                                {' · '}
+                                {formatDurationClock(startSeconds)}–{formatDurationClock(endSeconds)}
+                              </span>
+                            )}
+                            {course.plan.playbackSpeed !== 1 && (
+                              <span className="font-mono tabular-nums">
+                                {' · '}
+                                {course.plan.playbackSpeed}x
+                              </span>
+                            )}
+                          </p>
+                        </div>
 
-                    <div className="shrink-0 font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
-                      {formatDurationTurkish(effectiveSeconds)}
-                    </div>
-                  </button>
-                </li>
-              ))}
+                        <div className="shrink-0 font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
+                          {formatDurationTurkish(effectiveSeconds)}
+                        </div>
+                      </button>
+                    </li>
+                  );
+                }
+              )}
             </ul>
           )}
         </section>

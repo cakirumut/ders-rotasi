@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarClock,
@@ -8,13 +8,9 @@ import {
   Clock,
   ListVideo,
   Play,
-  Plus,
   RotateCcw,
-  Tag,
 } from 'lucide-react';
 import type { CoursePlaylist, ScheduledDay, StudyGoalMode, StudyPlanSettings } from '../types/study';
-import { normalizeCourseCategory } from '../utils/courseOrganization';
-import { CategorySelect } from './CategorySelect';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
 import {
   DAILY_MINUTES_STEP,
@@ -35,29 +31,58 @@ import { useTodayIso } from '../hooks/useTodayIso';
 interface ScheduleViewProps {
   course: CoursePlaylist;
   schedule: ScheduledDay[];
-  categories: string[];
   onUpdatePlan: (patch: Partial<StudyPlanSettings>) => void;
-  onUpdateCategory: (category: string) => void;
-  onAddCategory?: (name: string) => string | null;
   onMoveVideoToDate: (videoId: string, newDateIso: string) => void;
   onClearManualOverrides: () => void;
   onReplanOverdue?: () => void;
   onToggleComplete: (videoId: string) => void;
-  onOpenInStudio: (videoId: string) => void;
+  onOpenInStudio: (videoId: string, startSeconds?: number) => void;
   onOpenVideos: () => void;
 }
 
 const SPEED_OPTIONS = [1, 1.25, 1.5, 1.75, 2];
+const DAILY_MINUTE_PRESETS = [45, 60, 90, 120, 180];
 // Display week starting Monday (1..6, 0)
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const WEEKDAY_WORKDAYS = [1, 2, 3, 4, 5];
+const WEEKDAY_ALL = [0, 1, 2, 3, 4, 5, 6];
+
+function clonePlan(plan: StudyPlanSettings): StudyPlanSettings {
+  return {
+    ...plan,
+    studyDays: [...plan.studyDays].sort((a, b) => a - b),
+  };
+}
+
+function areStudyDaysEqual(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) return false;
+  const sa = [...a].sort((x, y) => x - y);
+  const sb = [...b].sort((x, y) => x - y);
+  for (let i = 0; i < sa.length; i++) {
+    if (sa[i] !== sb[i]) return false;
+  }
+  return true;
+}
+
+function arePlansEqual(a: StudyPlanSettings, b: StudyPlanSettings): boolean {
+  const modeA = a.goalMode ?? 'minutes';
+  const modeB = b.goalMode ?? 'minutes';
+  return (
+    modeA === modeB &&
+    a.dailyMinutes === b.dailyMinutes &&
+    (a.targetDays ?? null) === (b.targetDays ?? null) &&
+    (a.targetEndDate ?? null) === (b.targetEndDate ?? null) &&
+    a.playbackSpeed === b.playbackSpeed &&
+    a.startDate === b.startDate &&
+    a.bufferMinutesPerVideo === b.bufferMinutesPerVideo &&
+    areStudyDaysEqual(a.studyDays, b.studyDays)
+  );
+}
 
 export const ScheduleView = React.memo(function ScheduleView({
   course,
   schedule,
-  categories,
   onUpdatePlan,
-  onUpdateCategory,
-  onAddCategory,
   onMoveVideoToDate,
   onClearManualOverrides,
   onReplanOverdue,
@@ -66,141 +91,231 @@ export const ScheduleView = React.memo(function ScheduleView({
   onOpenVideos,
 }: ScheduleViewProps) {
   const [layoutMode, setLayoutMode] = useState<'list' | 'grid'>('list');
-  const [addingCategory, setAddingCategory] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
+  const [draftPlan, setDraftPlan] = useState<StudyPlanSettings>(() => clonePlan(course.plan));
+  const [justApplied, setJustApplied] = useState(false);
 
-  const currentCategory = normalizeCourseCategory(course.category);
-  const categoryOptions = useMemo(() => {
-    const merged = [currentCategory, ...categories.map((c) => normalizeCourseCategory(c))];
-    return Array.from(new Set(merged));
-  }, [categories, currentCategory]);
+  const prevCourseIdRef = useRef(course.id);
+  const prevCommittedPlanRef = useRef<StudyPlanSettings>(course.plan);
+  const applyTimerRef = useRef<number | null>(null);
 
-  const handleCreateInlineCategory = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!onAddCategory) return;
-    const created = onAddCategory(newCategoryName);
-    if (created) {
-      onUpdateCategory(created);
-      setNewCategoryName('');
-      setAddingCategory(false);
+  useEffect(() => {
+    const courseChanged = prevCourseIdRef.current !== course.id;
+    const planChanged = !arePlansEqual(prevCommittedPlanRef.current, course.plan);
+    if (courseChanged || planChanged) {
+      prevCourseIdRef.current = course.id;
+      prevCommittedPlanRef.current = course.plan;
+      setDraftPlan(clonePlan(course.plan));
+      if (courseChanged) {
+        setJustApplied(false);
+      }
     }
-  };
+  }, [course.id, course.plan]);
 
-  const summary = useMemo(() => {
-    const incompleteDays = schedule.filter((d) => !d.isCompletedDay);
+  useEffect(() => {
+    return () => {
+      if (applyTimerRef.current !== null) {
+        window.clearTimeout(applyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const todayIso = useTodayIso();
+  const committedGoalMode: StudyGoalMode = course.plan.goalMode ?? 'minutes';
+  const hasDirtyDraft = useMemo(() => !arePlansEqual(draftPlan, course.plan), [draftPlan, course.plan]);
+
+  const committedPaceSummary = useMemo(
+    () => computeSchedulePaceSummary(course, schedule),
+    [course, schedule]
+  );
+
+  const previewCourse = useMemo(
+    () => ({ ...course, plan: draftPlan }),
+    [course, draftPlan]
+  );
+
+  const previewSchedule = useMemo(
+    () => (hasDirtyDraft ? generateStudySchedule(previewCourse, todayIso) : schedule),
+    [hasDirtyDraft, previewCourse, schedule, todayIso]
+  );
+
+  const previewPaceSummary = useMemo(
+    () => (hasDirtyDraft ? computeSchedulePaceSummary(previewCourse, previewSchedule) : committedPaceSummary),
+    [hasDirtyDraft, committedPaceSummary, previewCourse, previewSchedule]
+  );
+
+  const buildSummaryForPlan = (
+    targetPlan: StudyPlanSettings,
+    targetSchedule: ScheduledDay[]
+  ) => {
+    const incompleteDays = targetSchedule.filter((d) => !d.isCompletedDay);
     const finishDate =
       incompleteDays.length > 0
         ? incompleteDays[incompleteDays.length - 1].date
-        : schedule.length > 0
-          ? schedule[schedule.length - 1].date
+        : targetSchedule.length > 0
+          ? targetSchedule[targetSchedule.length - 1].date
           : null;
 
     let remainingEffectiveSeconds = 0;
     let totalEffectiveSeconds = 0;
     let remainingVideoCount = 0;
     for (const v of course.videos) {
-      const eff = getEffectiveVideoSeconds(v.durationSeconds, course.plan);
-      totalEffectiveSeconds += eff;
+      totalEffectiveSeconds += getEffectiveVideoSeconds(v.durationSeconds, targetPlan);
       if (!v.completed) {
         remainingVideoCount += 1;
-        remainingEffectiveSeconds += eff;
+        const clampedWatched = Math.min(v.durationSeconds, Math.max(0, v.watchedSeconds || 0));
+        const remRaw = Math.max(0, v.durationSeconds - clampedWatched);
+        remainingEffectiveSeconds +=
+          remRaw > 0 ? getEffectiveVideoSeconds(remRaw, targetPlan) : 0;
       }
     }
 
     return {
       finishDate,
       remainingStudyDays: incompleteDays.length,
-      totalStudyDays: schedule.length,
+      totalStudyDays: targetSchedule.length,
       remainingEffectiveSeconds,
       totalEffectiveSeconds,
       remainingVideoCount,
     };
-  }, [course.videos, course.plan, schedule]);
+  };
 
-  const paceSummary = useMemo(
-    () => computeSchedulePaceSummary(course, schedule),
-    [course, schedule]
+  const committedSummary = useMemo(
+    () => buildSummaryForPlan(course.plan, schedule),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [course.videos, course.plan, schedule]
+  );
+
+  const previewSummary = useMemo(
+    () => (hasDirtyDraft ? buildSummaryForPlan(draftPlan, previewSchedule) : committedSummary),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hasDirtyDraft, draftPlan, previewSchedule, committedSummary, course.videos]
   );
 
   const hasOverrides = Object.keys(course.manualDayOverrides || {}).length > 0;
   const hasOverdue = useMemo(() => hasOverdueScheduleVideos(schedule), [schedule]);
-  const currentGoalMode: StudyGoalMode = course.plan.goalMode ?? 'minutes';
-  const remainingVideoCount = summary.remainingVideoCount;
-  const currentTargetDays = Math.max(
+  const draftGoalMode: StudyGoalMode = draftPlan.goalMode ?? 'minutes';
+  const remainingVideoCount = previewSummary.remainingVideoCount;
+
+  const draftTargetDays = Math.max(
     1,
     Math.min(
       365,
-      course.plan.targetDays ?? computeSuggestedTargetDays(course.videos, course.plan)
+      draftPlan.targetDays ?? computeSuggestedTargetDays(course.videos, draftPlan)
     )
   );
-  const todayIso = useTodayIso();
 
-  const minTargetEndDate =
-    course.plan.startDate > todayIso ? course.plan.startDate : todayIso;
-  const currentTargetEndDate =
-    course.plan.targetEndDate && course.plan.targetEndDate >= minTargetEndDate
-      ? course.plan.targetEndDate
-      : summary.finishDate && summary.finishDate >= minTargetEndDate
-        ? summary.finishDate
+  const minTargetEndDate = draftPlan.startDate > todayIso ? draftPlan.startDate : todayIso;
+  const draftTargetEndDate =
+    draftPlan.targetEndDate && draftPlan.targetEndDate >= minTargetEndDate
+      ? draftPlan.targetEndDate
+      : previewSummary.finishDate && previewSummary.finishDate >= minTargetEndDate
+        ? previewSummary.finishDate
         : addDaysIso(minTargetEndDate, DEFAULT_TARGET_DAYS - 1);
 
-  const clampedCurrentDaily = Math.min(
+  const clampedDraftDaily = Math.min(
     MAX_DAILY_MINUTES,
-    Math.max(MIN_DAILY_MINUTES, course.plan.dailyMinutes)
+    Math.max(MIN_DAILY_MINUTES, draftPlan.dailyMinutes)
   );
 
-  const updatePlanWithSyncedPace = (patch: Partial<StudyPlanSettings>) => {
-    const nextPlan: StudyPlanSettings = { ...course.plan, ...patch };
-    if (nextPlan.goalMode === 'days' || nextPlan.goalMode === 'date') {
-      const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan });
-      const nextPace = computeSchedulePaceSummary({ ...course, plan: nextPlan }, nextSchedule);
-      if (nextPace.avgMinutesPerDay > 0) {
-        patch = {
-          ...patch,
-          dailyMinutes: Math.max(15, Math.min(600, nextPace.avgMinutesPerDay)),
-        };
+  const patchDraftWithSyncedPace = (patch: Partial<StudyPlanSettings>) => {
+    setJustApplied(false);
+    setDraftPlan((prev) => {
+      let nextPlan: StudyPlanSettings = { ...prev, ...patch };
+      if (patch.studyDays) {
+        nextPlan.studyDays = [...patch.studyDays].sort((a, b) => a - b);
       }
-    }
-    onUpdatePlan(patch);
+      if (nextPlan.goalMode === 'days' || nextPlan.goalMode === 'date') {
+        const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan }, todayIso);
+        const nextPace = computeSchedulePaceSummary({ ...course, plan: nextPlan }, nextSchedule);
+        if (nextPace.avgMinutesPerDay > 0) {
+          nextPlan = {
+            ...nextPlan,
+            dailyMinutes: Math.max(15, Math.min(600, nextPace.avgMinutesPerDay)),
+          };
+        }
+      }
+      return nextPlan;
+    });
   };
 
-  const handleSelectGoalMode = (nextMode: StudyGoalMode) => {
-    if (nextMode === currentGoalMode) return;
+  const handleSelectDraftGoalMode = (nextMode: StudyGoalMode) => {
+    if (nextMode === draftGoalMode) return;
     if (nextMode === 'free') {
-      onUpdatePlan({ goalMode: 'free' });
+      patchDraftWithSyncedPace({ goalMode: 'free' });
     } else if (nextMode === 'days') {
-      updatePlanWithSyncedPace({
+      patchDraftWithSyncedPace({
         goalMode: 'days',
-        targetDays: currentTargetDays,
+        targetDays: draftTargetDays,
       });
     } else if (nextMode === 'date') {
-      updatePlanWithSyncedPace({
+      patchDraftWithSyncedPace({
         goalMode: 'date',
-        targetEndDate: currentTargetEndDate,
+        targetEndDate: draftTargetEndDate,
       });
     } else {
-      onUpdatePlan({
+      patchDraftWithSyncedPace({
         goalMode: 'minutes',
         dailyMinutes: Math.max(
           MIN_DAILY_MINUTES,
-          Math.min(MAX_DAILY_MINUTES, paceSummary.avgMinutesPerDay || clampedCurrentDaily)
+          Math.min(MAX_DAILY_MINUTES, previewPaceSummary.avgMinutesPerDay || clampedDraftDaily)
         ),
       });
     }
   };
 
-  const toggleStudyDay = (dayIndex: number) => {
-    const exists = course.plan.studyDays.includes(dayIndex);
-    if (exists && course.plan.studyDays.length === 1) {
+  const handleDirectGoalModeFromFree = (nextMode: Exclude<StudyGoalMode, 'free'>) => {
+    const patch: Partial<StudyPlanSettings> =
+      nextMode === 'days'
+        ? { goalMode: 'days', targetDays: draftTargetDays }
+        : nextMode === 'date'
+          ? { goalMode: 'date', targetEndDate: draftTargetEndDate }
+          : {
+              goalMode: 'minutes',
+              dailyMinutes: Math.max(
+                MIN_DAILY_MINUTES,
+                Math.min(MAX_DAILY_MINUTES, committedPaceSummary.avgMinutesPerDay || clampedDraftDaily)
+              ),
+            };
+    const nextPlan: StudyPlanSettings = { ...course.plan, ...patch };
+    if (nextMode === 'days' || nextMode === 'date') {
+      const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan }, todayIso);
+      const nextPace = computeSchedulePaceSummary({ ...course, plan: nextPlan }, nextSchedule);
+      if (nextPace.avgMinutesPerDay > 0) {
+        patch.dailyMinutes = Math.max(15, Math.min(600, nextPace.avgMinutesPerDay));
+      }
+    }
+    onUpdatePlan(patch);
+  };
+
+  const toggleDraftStudyDay = (dayIndex: number) => {
+    const exists = draftPlan.studyDays.includes(dayIndex);
+    if (exists && draftPlan.studyDays.length === 1) {
       return; // Always keep at least 1 study day active
     }
     const next = exists
-      ? course.plan.studyDays.filter((d) => d !== dayIndex)
-      : [...course.plan.studyDays, dayIndex].sort((a, b) => a - b);
-    updatePlanWithSyncedPace({ studyDays: next });
+      ? draftPlan.studyDays.filter((d) => d !== dayIndex)
+      : [...draftPlan.studyDays, dayIndex].sort((a, b) => a - b);
+    patchDraftWithSyncedPace({ studyDays: next });
   };
 
-  if (currentGoalMode === 'free') {
+  const handleApplyDraftPlan = () => {
+    if (!hasDirtyDraft) return;
+    onUpdatePlan({ ...draftPlan, studyDays: [...draftPlan.studyDays] });
+    setJustApplied(true);
+    if (applyTimerRef.current !== null) {
+      window.clearTimeout(applyTimerRef.current);
+    }
+    applyTimerRef.current = window.setTimeout(() => {
+      setJustApplied(false);
+    }, 2600);
+  };
+
+  const handleDiscardDraftPlan = () => {
+    setDraftPlan(clonePlan(course.plan));
+    setJustApplied(false);
+  };
+
+  if (committedGoalMode === 'free') {
     const completedCount = course.videos.filter((v) => v.completed).length;
     return (
       <div className="space-y-6">
@@ -227,7 +342,7 @@ export const ScheduleView = React.memo(function ScheduleView({
               </p>
               <p className="font-mono text-xs tabular-nums text-ink-muted">
                 {completedCount}/{course.videos.length} video tamamlandı · Kalan{' '}
-                {formatDurationTurkish(summary.remainingEffectiveSeconds)} ({course.plan.playbackSpeed}x)
+                {formatDurationTurkish(committedSummary.remainingEffectiveSeconds)} ({course.plan.playbackSpeed}x)
               </p>
             </div>
 
@@ -241,86 +356,28 @@ export const ScheduleView = React.memo(function ScheduleView({
             </button>
           </div>
 
-          <div className="pt-5 border-t border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="pt-5 border-t border-line flex flex-wrap items-center justify-between gap-2.5">
+            <span className="text-xs font-medium text-ink-muted">
+              Takvimli programa çevir:
+            </span>
             <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor="free-course-category-select"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-body"
-              >
-                <Tag className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
-                <span>Kategori:</span>
-              </label>
-              <CategorySelect
-                id="free-course-category-select"
-                ariaLabel="Kategori"
-                value={currentCategory}
-                options={categoryOptions}
-                onChange={onUpdateCategory}
-              />
-              {onAddCategory && !addingCategory && (
-                <button
-                  type="button"
-                  onClick={() => setAddingCategory(true)}
-                  className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Yeni</span>
-                </button>
-              )}
-              {onAddCategory && addingCategory && (
-                <form onSubmit={handleCreateInlineCategory} className="inline-flex flex-wrap items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={newCategoryName}
-                    onChange={(e) => setNewCategoryName(e.target.value)}
-                    placeholder="Kategori adı"
-                    maxLength={40}
-                    autoFocus
-                    aria-label="Yeni kategori adı"
-                    className="min-h-[34px] w-36 rounded-lg border border-primary bg-surface px-2.5 py-1.5 text-xs text-ink focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!newCategoryName.trim()}
-                    className="min-h-[34px] rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary disabled:opacity-40"
-                  >
-                    Ekle
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddingCategory(false);
-                      setNewCategoryName('');
-                    }}
-                    className="min-h-[34px] rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-muted hover:text-ink"
-                  >
-                    İptal
-                  </button>
-                </form>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-ink-muted mr-1">
-                Takvimli programa çevir:
-              </span>
               <button
                 type="button"
-                onClick={() => handleSelectGoalMode('days')}
+                onClick={() => handleDirectGoalModeFromFree('days')}
                 className="min-h-[34px] rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
               >
                 Gün Sayısına Bağla
               </button>
               <button
                 type="button"
-                onClick={() => handleSelectGoalMode('date')}
+                onClick={() => handleDirectGoalModeFromFree('date')}
                 className="min-h-[34px] rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
               >
                 Hedef Tarih Belirle
               </button>
               <button
                 type="button"
-                onClick={() => handleSelectGoalMode('minutes')}
+                onClick={() => handleDirectGoalModeFromFree('minutes')}
                 className="min-h-[34px] rounded-lg border border-line-strong bg-surface-hover/55 dark:bg-surface-hover hover:border-primary px-3 py-1.5 text-xs font-semibold text-ink transition-colors whitespace-nowrap"
               >
                 Günlük Süre Seç
@@ -332,6 +389,9 @@ export const ScheduleView = React.memo(function ScheduleView({
     );
   }
 
+  const isWorkdaysActive = areStudyDaysEqual(draftPlan.studyDays, WEEKDAY_WORKDAYS);
+  const isAllDaysActive = areStudyDaysEqual(draftPlan.studyDays, WEEKDAY_ALL);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -340,7 +400,7 @@ export const ScheduleView = React.memo(function ScheduleView({
             Çalışma Çizelgesi
           </h1>
           <p className="text-sm text-ink-muted mt-1">
-            Bitirme hedefini, çalışma günlerini veya izleme hızını seç; videolar sırası bozulmadan günlere dengeli dağıtılır.
+            Ayarlarını düzenleyip önizlemeyi gör; hazır olduğunda <strong className="font-semibold text-ink-body">Programı Uygula</strong> ile çizelgeyi güncelle.
           </p>
         </div>
 
@@ -350,7 +410,7 @@ export const ScheduleView = React.memo(function ScheduleView({
               type="button"
               onClick={onReplanOverdue}
               data-testid="schedule-replan-overdue-btn"
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-warning-line bg-warning-soft px-3 py-1.5 text-xs font-semibold text-warning-ink hover:bg-warning-soft/80 transition-colors whitespace-nowrap"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-warning-line bg-warning-soft px-3 py-1.5 text-xs font-semibold text-warning-ink hover:bg-warning-soft/80 transition-colors whitespace-nowrap"
             >
               <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>Gecikmişleri Bugüne Planla</span>
@@ -360,7 +420,7 @@ export const ScheduleView = React.memo(function ScheduleView({
             <button
               type="button"
               onClick={onClearManualOverrides}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
             >
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Otomatik Sırala</span>
@@ -369,7 +429,7 @@ export const ScheduleView = React.memo(function ScheduleView({
           <div
             role="group"
             aria-label="Çizelge görünümü"
-            className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-tint p-1"
+            className="inline-flex items-center gap-1 rounded-lg bg-surface-tint p-1"
           >
             <button
               type="button"
@@ -402,69 +462,76 @@ export const ScheduleView = React.memo(function ScheduleView({
       {/* Interactive Planner Controls Surface */}
       <section
         aria-label="Program ayarları"
-        className="rounded-xl border border-line bg-surface p-5 space-y-5"
+        className={`rounded-xl border bg-surface p-5 space-y-5 transition-colors ${
+          hasDirtyDraft ? 'border-primary/60' : 'border-line'
+        }`}
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-5">
+        {/* Row 1: Goal Mode + Playback Speed & Start Date */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Smart Finish Goal / Daily Budget */}
-          <div className="md:col-span-2 xl:col-span-5 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="lg:col-span-7 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <span className="text-xs font-semibold text-ink dark:text-ink-body">
                 Bitirme Hedefi
               </span>
-                <div
-                  role="group"
-                  aria-label="Bitirme hedefi türü"
-                  className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-surface-tint p-1"
+              <div
+                role="group"
+                aria-label="Bitirme hedefi türü"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-lg bg-surface-tint p-1 w-full sm:w-auto"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectDraftGoalMode('days')}
+                  aria-pressed={draftGoalMode === 'days'}
+                  className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    draftGoalMode === 'days'
+                      ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                      : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                  }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => handleSelectGoalMode('days')}
-                    aria-pressed={currentGoalMode === 'days'}
-                    className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                      currentGoalMode === 'days'
-                        ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
-                        : 'text-ink-body dark:text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    Gün Sayısı
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectGoalMode('date')}
-                    aria-pressed={currentGoalMode === 'date'}
-                    className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                      currentGoalMode === 'date'
-                        ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
-                        : 'text-ink-body dark:text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    Hedef Tarih
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectGoalMode('minutes')}
-                    aria-pressed={currentGoalMode === 'minutes'}
-                    className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
-                      currentGoalMode === 'minutes'
-                        ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
-                        : 'text-ink-body dark:text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    Günlük Süre
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectGoalMode('free')}
-                    aria-pressed={false}
-                    className="min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap text-ink-body dark:text-ink-muted hover:text-ink"
-                  >
-                    Serbest
-                  </button>
-                </div>
+                  Gün Sayısı
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectDraftGoalMode('date')}
+                  aria-pressed={draftGoalMode === 'date'}
+                  className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    draftGoalMode === 'date'
+                      ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                      : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Hedef Tarih
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectDraftGoalMode('minutes')}
+                  aria-pressed={draftGoalMode === 'minutes'}
+                  className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    draftGoalMode === 'minutes'
+                      ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                      : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Günlük Süre
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectDraftGoalMode('free')}
+                  aria-pressed={draftGoalMode === 'free'}
+                  className={`min-h-[32px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                    draftGoalMode === 'free'
+                      ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                      : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  Serbest
+                </button>
+              </div>
             </div>
 
-            {currentGoalMode === 'days' && (
-              <div className="space-y-2">
+            {draftGoalMode === 'days' && (
+              <div className="space-y-2.5 pt-0.5">
                 <div className="flex items-center justify-between gap-2">
                   <label
                     htmlFor="target-days-slider"
@@ -476,34 +543,34 @@ export const ScheduleView = React.memo(function ScheduleView({
                     data-testid="target-days-value"
                     className="font-mono text-xs font-semibold tabular-nums text-primary dark:text-accent"
                   >
-                    {currentTargetDays} gün
+                    {draftTargetDays} gün
                   </span>
                 </div>
                 <input
                   id="target-days-slider"
                   type="range"
                   min={1}
-                  max={Math.max(30, currentTargetDays, Math.min(90, remainingVideoCount || 60))}
+                  max={Math.max(30, draftTargetDays, Math.min(90, remainingVideoCount || 60))}
                   step={1}
-                  value={currentTargetDays}
+                  value={draftTargetDays}
                   onChange={(e) =>
-                    updatePlanWithSyncedPace({
+                    patchDraftWithSyncedPace({
                       goalMode: 'days',
                       targetDays: Number(e.target.value),
                     })
                   }
                   className="w-full accent-primary cursor-pointer"
                 />
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="grid grid-cols-4 gap-1.5 max-w-xs">
                   {[7, 14, 21, 30].map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       onClick={() =>
-                        updatePlanWithSyncedPace({ goalMode: 'days', targetDays: preset })
+                        patchDraftWithSyncedPace({ goalMode: 'days', targetDays: preset })
                       }
-                      className={`min-h-[30px] min-w-[36px] rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
-                        currentTargetDays === preset
+                      className={`min-h-[32px] rounded-md px-2 py-1 font-mono text-xs font-medium transition-colors ${
+                        draftTargetDays === preset
                           ? 'bg-primary text-on-primary font-semibold'
                           : 'border border-line-strong bg-surface-hover/55 dark:bg-surface-hover text-ink-body hover:bg-surface-tint dark:hover:bg-line'
                       }`}
@@ -515,8 +582,8 @@ export const ScheduleView = React.memo(function ScheduleView({
               </div>
             )}
 
-            {currentGoalMode === 'date' && (
-              <div className="space-y-2">
+            {draftGoalMode === 'date' && (
+              <div className="space-y-2.5 pt-0.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="target-end-date-input"
@@ -528,19 +595,19 @@ export const ScheduleView = React.memo(function ScheduleView({
                     id="target-end-date-input"
                     type="date"
                     min={minTargetEndDate}
-                    value={currentTargetEndDate}
+                    value={draftTargetEndDate}
                     onChange={(e) => {
                       if (e.target.value) {
-                        updatePlanWithSyncedPace({
+                        patchDraftWithSyncedPace({
                           goalMode: 'date',
                           targetEndDate: e.target.value,
                         });
                       }
                     }}
-                    className="min-h-[34px] rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
+                    className="min-h-[36px] rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
                   />
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="grid grid-cols-3 gap-1.5 max-w-xs">
                   {[
                     { label: '+1 hafta', days: 7 },
                     { label: '+2 hafta', days: 14 },
@@ -552,13 +619,13 @@ export const ScheduleView = React.memo(function ScheduleView({
                         key={opt.label}
                         type="button"
                         onClick={() =>
-                          updatePlanWithSyncedPace({
+                          patchDraftWithSyncedPace({
                             goalMode: 'date',
                             targetEndDate: nextDate,
                           })
                         }
-                        className={`min-h-[30px] min-w-[36px] rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                          currentTargetEndDate === nextDate
+                        className={`min-h-[32px] rounded-md px-2 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                          draftTargetEndDate === nextDate
                             ? 'bg-primary text-on-primary font-semibold'
                             : 'border border-line-strong bg-surface-hover/55 dark:bg-surface-hover text-ink-body hover:bg-surface-tint dark:hover:bg-line'
                         }`}
@@ -571,8 +638,8 @@ export const ScheduleView = React.memo(function ScheduleView({
               </div>
             )}
 
-            {currentGoalMode === 'minutes' && (
-              <div className="space-y-2">
+            {draftGoalMode === 'minutes' && (
+              <div className="space-y-2.5 pt-0.5">
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="daily-minutes-slider"
@@ -584,7 +651,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                     data-testid="daily-minutes-value"
                     className="font-mono text-xs font-semibold tabular-nums text-primary dark:text-accent"
                   >
-                    {clampedCurrentDaily} dk/gün
+                    {clampedDraftDaily} dk/gün
                   </span>
                 </div>
                 <input
@@ -593,99 +660,167 @@ export const ScheduleView = React.memo(function ScheduleView({
                   min={MIN_DAILY_MINUTES}
                   max={MAX_DAILY_MINUTES}
                   step={DAILY_MINUTES_STEP}
-                  value={clampedCurrentDaily}
+                  value={clampedDraftDaily}
                   onChange={(e) =>
-                    onUpdatePlan({
+                    patchDraftWithSyncedPace({
                       goalMode: 'minutes',
                       dailyMinutes: Number(e.target.value),
                     })
                   }
                   className="w-full accent-primary cursor-pointer"
                 />
-                <div className="flex justify-between text-xs font-mono tabular-nums text-ink-muted">
-                  <span>{MIN_DAILY_MINUTES} dk</span>
-                  <span>240 dk</span>
-                  <span>{MAX_DAILY_MINUTES} dk</span>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {DAILY_MINUTE_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() =>
+                        patchDraftWithSyncedPace({
+                          goalMode: 'minutes',
+                          dailyMinutes: preset,
+                        })
+                      }
+                      aria-pressed={clampedDraftDaily === preset}
+                      className={`min-h-[32px] rounded-md px-1.5 py-1 font-mono text-xs font-medium tabular-nums transition-colors whitespace-nowrap ${
+                        clampedDraftDaily === preset
+                          ? 'bg-primary text-on-primary font-semibold'
+                          : 'border border-line-strong bg-surface-hover/55 dark:bg-surface-hover text-ink-body hover:bg-surface-tint dark:hover:bg-line'
+                      }`}
+                    >
+                      {preset} dk
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
+
+            {draftGoalMode === 'free' && (
+              <p className="rounded-lg border border-line bg-surface-hover/55 px-3.5 py-2.5 text-xs text-ink-body leading-relaxed">
+                Serbest Çalışma modunda günlük takvim ve bitiş tarihi uygulanmaz. Geçiş yapmak için <strong className="font-semibold text-ink">Programı Uygula</strong> düğmesine bas.
+              </p>
+            )}
           </div>
 
-          {/* Playback Speed */}
-          <div className="md:col-span-2 xl:col-span-2 space-y-2">
-            <span className="block text-xs font-semibold text-ink dark:text-ink-body">
-              İzleme Hızı
-            </span>
-            <div className="flex flex-wrap items-center gap-1 rounded-lg bg-surface-tint p-1">
-              {SPEED_OPTIONS.map((spd) => (
-                <button
-                  key={spd}
-                  type="button"
-                  onClick={() => updatePlanWithSyncedPace({ playbackSpeed: spd })}
-                  aria-pressed={course.plan.playbackSpeed === spd}
-                  className={`min-h-[32px] min-w-[36px] flex-1 rounded-md px-1.5 py-1 font-mono text-xs font-medium tabular-nums transition-colors ${
-                    course.plan.playbackSpeed === spd
-                      ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
-                      : 'text-ink-body dark:text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  {spd}x
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Study Days */}
-          <div className="md:col-span-2 xl:col-span-3 space-y-2">
-            <span className="block text-xs font-semibold text-ink dark:text-ink-body">
-              Çalışma Günleri
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {WEEKDAY_ORDER.map((dayIdx) => {
-                const active = course.plan.studyDays.includes(dayIdx);
-                return (
+          {/* Playback Speed (1 clean 5-col row) & Start Date */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold text-ink dark:text-ink-body">
+                İzleme Hızı
+              </span>
+              <div
+                role="group"
+                aria-label="İzleme hızı"
+                className="grid grid-cols-5 gap-1 rounded-lg bg-surface-tint p-1"
+              >
+                {SPEED_OPTIONS.map((spd) => (
                   <button
-                    key={dayIdx}
+                    key={spd}
                     type="button"
-                    onClick={() => toggleStudyDay(dayIdx)}
-                    aria-pressed={active}
-                    className={`min-h-[34px] min-w-[36px] flex-1 rounded-md py-1.5 text-xs font-medium transition-colors ${
-                      active
-                        ? 'bg-primary text-on-primary font-semibold'
-                        : 'bg-surface-tint text-ink-body dark:text-ink-muted hover:bg-line'
+                    onClick={() => patchDraftWithSyncedPace({ playbackSpeed: spd })}
+                    aria-pressed={draftPlan.playbackSpeed === spd}
+                    className={`min-h-[32px] rounded-md px-1 py-1 font-mono text-xs font-medium tabular-nums transition-colors whitespace-nowrap ${
+                      draftPlan.playbackSpeed === spd
+                        ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                        : 'text-ink-body dark:text-ink-muted hover:text-ink'
                     }`}
                   >
-                    {TURKISH_DAY_SHORT[dayIdx]}
+                    {spd}x
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
 
-          {/* Start Date */}
-          <div className="md:col-span-2 xl:col-span-2 space-y-2">
-            <label
-              htmlFor="plan-start-date"
-              className="block text-xs font-semibold text-ink dark:text-ink-body"
-            >
-              Başlangıç Tarihi
-            </label>
-            <input
-              id="plan-start-date"
-              type="date"
-              value={course.plan.startDate}
-              onChange={(e) => {
-                if (e.target.value) updatePlanWithSyncedPace({ startDate: e.target.value });
-              }}
-              className="min-h-[34px] w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-2.5 py-1.5 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
-            />
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="plan-start-date"
+                  className="text-xs font-semibold text-ink dark:text-ink-body"
+                >
+                  Başlangıç Tarihi
+                </label>
+                {draftPlan.startDate !== todayIso && (
+                  <button
+                    type="button"
+                    onClick={() => patchDraftWithSyncedPace({ startDate: todayIso })}
+                    className="text-xs font-medium text-primary dark:text-accent hover:underline"
+                  >
+                    Bugüne çek
+                  </button>
+                )}
+              </div>
+              <input
+                id="plan-start-date"
+                type="date"
+                value={draftPlan.startDate}
+                onChange={(e) => {
+                  if (e.target.value) patchDraftWithSyncedPace({ startDate: e.target.value });
+                }}
+                className="min-h-[36px] w-full rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-1.5 text-xs font-mono tabular-nums text-ink focus:border-primary focus:outline-none"
+              />
+            </div>
           </div>
         </div>
 
-        {/* Bottom row: Category, Live Finish Date & Smart Pace Summary */}
+        {/* Row 2: Study Days (single symmetrical 7-col row) */}
+        <div className="space-y-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink dark:text-ink-body">
+              Çalışma Günleri
+            </span>
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => patchDraftWithSyncedPace({ studyDays: WEEKDAY_WORKDAYS })}
+                aria-pressed={isWorkdaysActive}
+                className={`min-h-[26px] rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                  isWorkdaysActive
+                    ? 'bg-primary-soft text-primary dark:text-accent font-semibold'
+                    : 'text-ink-muted hover:text-ink hover:bg-surface-tint'
+                }`}
+              >
+                Hafta içi
+              </button>
+              <button
+                type="button"
+                onClick={() => patchDraftWithSyncedPace({ studyDays: WEEKDAY_ALL })}
+                aria-pressed={isAllDaysActive}
+                className={`min-h-[26px] rounded-md px-2 py-0.5 text-xs font-medium transition-colors ${
+                  isAllDaysActive
+                    ? 'bg-primary-soft text-primary dark:text-accent font-semibold'
+                    : 'text-ink-muted hover:text-ink hover:bg-surface-tint'
+                }`}
+              >
+                Her gün
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {WEEKDAY_ORDER.map((dayIdx) => {
+              const active = draftPlan.studyDays.includes(dayIdx);
+              return (
+                <button
+                  key={dayIdx}
+                  type="button"
+                  onClick={() => toggleDraftStudyDay(dayIdx)}
+                  aria-pressed={active}
+                  className={`min-h-[36px] rounded-lg py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-primary text-on-primary font-semibold'
+                      : 'bg-surface-tint text-ink-body dark:text-ink-muted hover:bg-line'
+                  }`}
+                >
+                  {TURKISH_DAY_SHORT[dayIdx]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Footer: Live Preview Summary & Explicit Apply Actions */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pt-4 border-t border-line">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5">
+            <div className="flex items-center gap-2">
               <Calendar className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
               <div className="text-xs text-ink-body">
                 <span>Tahmini Bitiş Tarihi: </span>
@@ -693,18 +828,22 @@ export const ScheduleView = React.memo(function ScheduleView({
                   data-testid="schedule-finish-date"
                   className="font-mono font-semibold tabular-nums text-ink"
                 >
-                  {summary.finishDate ? formatTurkishDate(summary.finishDate) : 'Tamamlandı'}
+                  {draftGoalMode === 'free'
+                    ? 'Serbest çalışma'
+                    : previewSummary.finishDate
+                      ? formatTurkishDate(previewSummary.finishDate)
+                      : 'Tamamlandı'}
                 </span>
-                {summary.remainingStudyDays > 0 && (
+                {draftGoalMode !== 'free' && previewSummary.remainingStudyDays > 0 && (
                   <span className="text-ink-muted">
                     {' '}
-                    · {summary.remainingStudyDays} çalışma günü
+                    · {previewSummary.remainingStudyDays} çalışma günü
                   </span>
                 )}
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
               <div className="text-xs text-ink-body">
                 <span>Günlük Tempo: </span>
@@ -712,81 +851,66 @@ export const ScheduleView = React.memo(function ScheduleView({
                   data-testid="schedule-study-duration"
                   className="font-mono font-semibold tabular-nums text-ink"
                 >
-                  {paceSummary.paceLabel}
+                  {previewPaceSummary.paceLabel}
                 </span>
                 <span className="text-ink-muted font-mono tabular-nums">
                   {' '}
                   ·{' '}
-                  {summary.remainingEffectiveSeconds > 0
-                    ? `Kalan ${formatDurationTurkish(summary.remainingEffectiveSeconds)}`
-                    : `Toplam ${formatDurationTurkish(summary.totalEffectiveSeconds)}`}
+                  {previewSummary.remainingEffectiveSeconds > 0
+                    ? `Kalan ${formatDurationTurkish(previewSummary.remainingEffectiveSeconds)}`
+                    : `Toplam ${formatDurationTurkish(previewSummary.totalEffectiveSeconds)}`}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <label
-              htmlFor="course-category-select"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-body"
-            >
-              <Tag className="h-3.5 w-3.5 text-primary shrink-0" aria-hidden="true" />
-              <span>Kategori:</span>
-            </label>
-            <CategorySelect
-              id="course-category-select"
-              ariaLabel="Kategori"
-              align="right"
-              value={currentCategory}
-              options={categoryOptions}
-              onChange={onUpdateCategory}
-            />
-            {onAddCategory && !addingCategory && (
+          <div className="flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+            {hasDirtyDraft ? (
+              <span
+                data-testid="schedule-draft-status"
+                className="text-xs font-medium text-primary dark:text-accent mr-1"
+              >
+                Önizleme · Uygulanmadı
+              </span>
+            ) : justApplied ? (
+              <span
+                data-testid="schedule-draft-status"
+                className="text-xs font-medium text-success-ink mr-1"
+              >
+                Program güncellendi
+              </span>
+            ) : null}
+
+            {hasDirtyDraft && (
               <button
                 type="button"
-                onClick={() => setAddingCategory(true)}
-                className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-line-strong px-2.5 py-1.5 text-xs font-medium text-ink-body hover:border-primary hover:text-ink transition-colors"
+                onClick={handleDiscardDraftPlan}
+                data-testid="discard-schedule-btn"
+                className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors whitespace-nowrap"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Yeni</span>
+                Vazgeç
               </button>
             )}
-            {onAddCategory && addingCategory && (
-              <form onSubmit={handleCreateInlineCategory} className="inline-flex flex-wrap items-center gap-1.5">
-                <input
-                  type="text"
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                  placeholder="Kategori adı"
-                  maxLength={40}
-                  autoFocus
-                  aria-label="Yeni kategori adı"
-                  className="min-h-[34px] w-36 rounded-lg border border-primary bg-surface px-2.5 py-1.5 text-xs text-ink focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={!newCategoryName.trim()}
-                  className="min-h-[34px] rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-on-primary disabled:opacity-40"
-                >
-                  Ekle
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddingCategory(false);
-                    setNewCategoryName('');
-                  }}
-                  className="min-h-[34px] rounded-lg border border-line-strong px-3 py-1.5 text-xs text-ink-muted hover:text-ink"
-                >
-                  İptal
-                </button>
-              </form>
-            )}
+
+            <button
+              type="button"
+              onClick={handleApplyDraftPlan}
+              disabled={!hasDirtyDraft}
+              data-testid="apply-schedule-btn"
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                hasDirtyDraft
+                  ? 'bg-primary hover:bg-primary-hover text-on-primary shadow-xs cursor-pointer'
+                  : 'bg-surface-tint text-ink-muted cursor-not-allowed'
+              }`}
+            >
+              <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Programı Uygula</span>
+            </button>
           </div>
         </div>
       </section>
 
-      {/* Schedule Days Output */}
+      {/* Schedule Days Output (Committed Schedule) */}
       {schedule.length === 0 ? (
         <div className="rounded-xl border border-line bg-surface p-10 text-center">
           <p className="text-sm text-ink-body">
@@ -797,8 +921,14 @@ export const ScheduleView = React.memo(function ScheduleView({
         <div className="space-y-4">
           {schedule.map((day, dayIndex) => {
             const plannedMins = Math.round(day.effectiveTotalSeconds / 60);
-            const targetRefMins = Math.max(1, paceSummary.avgMinutesPerDay || course.plan.dailyMinutes);
+            const targetRefMins = Math.max(
+              1,
+              committedPaceSummary.avgMinutesPerDay || course.plan.dailyMinutes
+            );
             const loadPct = Math.min(100, Math.round((plannedMins / targetRefMins) * 100));
+            const hasSplitSegments = day.segments.some((s) => s.totalParts > 1);
+            const unitLabel = hasSplitSegments ? 'bölüm' : 'video';
+
             const statusText = day.isCompletedDay
               ? 'Tamamlandı'
               : day.isToday
@@ -819,9 +949,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                 key={day.date}
                 data-testid={`schedule-day-${day.date}`}
                 className={`rounded-xl border bg-surface overflow-hidden ${
-                  day.isToday
-                    ? 'border-primary'
-                    : 'border-line'
+                  day.isToday ? 'border-primary' : 'border-line'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-surface-hover/55 dark:bg-page/45 border-b border-line">
@@ -840,7 +968,7 @@ export const ScheduleView = React.memo(function ScheduleView({
 
                   <div className="flex items-center gap-4 text-xs text-ink-muted font-mono tabular-nums">
                     <span>
-                      {day.completedCount}/{day.videos.length} video
+                      {day.completedCount}/{day.segments.length} {unitLabel}
                     </span>
                     <span>
                       {formatDurationTurkish(day.effectiveTotalSeconds)}
@@ -865,11 +993,15 @@ export const ScheduleView = React.memo(function ScheduleView({
                 </div>
 
                 <ul className="divide-y divide-line">
-                  {day.videos.map((video) => {
-                    const effSec = getEffectiveVideoSeconds(video.durationSeconds, course.plan);
+                  {day.segments.map((seg) => {
+                    const video = seg.video;
+                    const isSplit = seg.totalParts > 1;
+                    const isPartialSingle =
+                      !isSplit && seg.startSeconds > 0 && seg.rawSeconds < video.durationSeconds;
+
                     return (
                       <li
-                        key={video.id}
+                        key={`${day.date}:${video.id}:${seg.partIndex}`}
                         className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
                       >
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -895,28 +1027,50 @@ export const ScheduleView = React.memo(function ScheduleView({
                             </span>
                           </button>
                           <div className="min-w-0 flex-1">
-                            <p
-                              className={`text-sm font-medium truncate ${
-                                video.completed
-                                  ? 'line-through text-ink-muted dark:text-ink-muted/70'
-                                  : 'text-ink'
-                              }`}
-                            >
-                              {video.title}
-                            </p>
-                            <div className="text-xs text-ink-muted font-mono tabular-nums flex flex-wrap items-center gap-2 mt-0.5">
-                              <span>{formatDurationClock(video.durationSeconds)}</span>
-                              {(course.plan.playbackSpeed !== 1 || course.plan.bufferMinutesPerVideo > 0) && (
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <p
+                                className={`text-sm font-medium truncate ${
+                                  video.completed
+                                    ? 'line-through text-ink-muted dark:text-ink-muted/70'
+                                    : 'text-ink'
+                                }`}
+                              >
+                                {video.title}
+                              </p>
+                              {isSplit && (
+                                <span className="inline-flex items-center rounded border border-primary/25 bg-primary-soft/65 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-primary dark:text-accent shrink-0">
+                                  Bölüm {seg.partIndex}/{seg.totalParts}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="text-xs text-ink-muted font-mono tabular-nums flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                              {isSplit || isPartialSingle ? (
                                 <>
+                                  <span>
+                                    {formatDurationClock(seg.startSeconds)} – {formatDurationClock(seg.endSeconds)}
+                                  </span>
                                   <span aria-hidden="true">·</span>
-                                  <span>Plan: {formatDurationTurkish(effSec)}</span>
+                                  <span>Bölüm: {formatDurationTurkish(seg.effectiveSeconds)}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>Toplam: {formatDurationClock(video.durationSeconds)}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <span>{formatDurationClock(video.durationSeconds)}</span>
+                                  {(course.plan.playbackSpeed !== 1 || course.plan.bufferMinutesPerVideo > 0) && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span>Plan: {formatDurationTurkish(seg.effectiveSeconds)}</span>
+                                    </>
+                                  )}
                                 </>
                               )}
                             </div>
                           </div>
                         </div>
 
-                        {/* Interactive Rescheduling Controls */}
+                        {/* Interactive Rescheduling & Launch Controls */}
                         <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
                           <button
                             type="button"
@@ -938,9 +1092,11 @@ export const ScheduleView = React.memo(function ScheduleView({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onOpenInStudio(video.id)}
-                            aria-label={`"${video.title}" videosunu çalışma ortamında aç`}
-                            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line-strong px-2.5 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
+                            onClick={() =>
+                              onOpenInStudio(video.id, seg.startSeconds > 0 ? seg.startSeconds : undefined)
+                            }
+                            aria-label={`"${video.title}"${isSplit ? ` (${seg.partIndex}. bölüm)` : ''} videosunu çalışma ortamında aç`}
+                            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line-strong px-3 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
                           >
                             <Play className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Aç</span>
@@ -961,15 +1117,17 @@ export const ScheduleView = React.memo(function ScheduleView({
             <article
               key={day.date}
               className={`rounded-xl border bg-surface p-4 flex flex-col justify-between gap-3 ${
-                day.isToday
-                  ? 'border-primary'
-                  : 'border-line'
+                day.isToday ? 'border-primary' : 'border-line'
               }`}
             >
               <div className="space-y-3">
                 <div className="flex items-baseline justify-between gap-2 pb-2 border-b border-line">
                   <div>
-                    <span className={`font-mono text-xs tabular-nums ${day.isToday ? 'text-primary dark:text-accent font-semibold' : 'text-ink-muted'}`}>
+                    <span
+                      className={`font-mono text-xs tabular-nums ${
+                        day.isToday ? 'text-primary dark:text-accent font-semibold' : 'text-ink-muted'
+                      }`}
+                    >
                       {idx + 1}. Gün {day.isToday ? '· Bugün' : ''}
                     </span>
                     <h3 className="font-display text-sm font-semibold text-ink">
@@ -982,47 +1140,66 @@ export const ScheduleView = React.memo(function ScheduleView({
                 </div>
 
                 <ul className="space-y-1">
-                  {day.videos.map((video) => (
-                    <li key={video.id} className="flex items-start gap-1 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => onToggleComplete(video.id)}
-                        aria-pressed={video.completed}
-                        aria-label={`"${video.title}" durumunu değiştir`}
-                        className="-ml-1.5 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  {day.segments.map((seg) => {
+                    const video = seg.video;
+                    const isSplit = seg.totalParts > 1;
+                    return (
+                      <li
+                        key={`${day.date}:${video.id}:${seg.partIndex}`}
+                        className="flex items-start gap-1 text-xs"
                       >
-                        <span
-                          className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+                        <button
+                          type="button"
+                          onClick={() => onToggleComplete(video.id)}
+                          aria-pressed={video.completed}
+                          aria-label={`"${video.title}" durumunu değiştir`}
+                          className="-ml-1.5 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <span
+                            className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
+                              video.completed
+                                ? 'border-success bg-success text-white'
+                                : 'border-line-strong group-hover:border-primary'
+                            }`}
+                          >
+                            {video.completed && <Check className="h-2.5 w-2.5 stroke-[2.5]" />}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenInStudio(video.id, seg.startSeconds > 0 ? seg.startSeconds : undefined)
+                          }
+                          className={`flex-1 py-1 text-left leading-snug hover:text-primary transition-colors ${
                             video.completed
-                              ? 'border-success bg-success text-white'
-                              : 'border-line-strong group-hover:border-primary'
+                              ? 'line-through text-ink-muted dark:text-ink-muted/70'
+                              : 'text-ink'
                           }`}
                         >
-                          {video.completed && <Check className="h-2.5 w-2.5 stroke-[2.5]" />}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenInStudio(video.id)}
-                        className={`flex-1 py-1 text-left leading-snug hover:text-primary transition-colors ${
-                          video.completed
-                            ? 'line-through text-ink-muted dark:text-ink-muted/70'
-                            : 'text-ink'
-                        }`}
-                      >
-                        {video.title}{' '}
-                        <span className="font-mono text-xs text-ink-muted tabular-nums">
-                          ({formatDurationClock(video.durationSeconds)})
-                        </span>
-                      </button>
-                    </li>
-                  ))}
+                          {video.title}
+                          {isSplit && (
+                            <span className="font-mono text-[11px] font-semibold text-primary dark:text-accent">
+                              {' '}
+                              · {seg.partIndex}/{seg.totalParts}
+                            </span>
+                          )}{' '}
+                          <span className="font-mono text-xs text-ink-muted tabular-nums">
+                            (
+                            {isSplit
+                              ? `${formatDurationClock(seg.startSeconds)}–${formatDurationClock(seg.endSeconds)}`
+                              : formatDurationClock(video.durationSeconds)}
+                            )
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
 
               <div className="pt-2 border-t border-line flex items-center justify-between text-xs text-ink-muted font-mono tabular-nums">
                 <span>
-                  {day.completedCount}/{day.videos.length} tamamlandı
+                  {day.completedCount}/{day.segments.length} tamamlandı
                 </span>
                 <span>{day.isCompletedDay ? 'Bitti' : 'Devam ediyor'}</span>
               </div>
@@ -1033,3 +1210,4 @@ export const ScheduleView = React.memo(function ScheduleView({
     </div>
   );
 });
+

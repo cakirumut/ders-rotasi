@@ -53,10 +53,15 @@ export const VideoListView = React.memo(function VideoListView({
   const [addError, setAddError] = useState('');
 
   const videoDateMap = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, { first: string; last: string }>();
     for (const day of schedule) {
       for (const v of day.videos) {
-        map.set(v.id, day.date);
+        const existing = map.get(v.id);
+        if (!existing) {
+          map.set(v.id, { first: day.date, last: day.date });
+        } else {
+          existing.last = day.date;
+        }
       }
     }
     return map;
@@ -447,7 +452,11 @@ export const VideoListView = React.memo(function VideoListView({
 
                       {!isFreeMode && (
                         <td className="py-3 px-3 align-middle text-xs tabular-nums text-ink-body whitespace-nowrap hidden md:table-cell">
-                          {plannedDate ? formatTurkishShortDate(plannedDate) : '—'}
+                          {plannedDate
+                            ? plannedDate.first === plannedDate.last
+                              ? formatTurkishShortDate(plannedDate.first)
+                              : `${formatTurkishShortDate(plannedDate.first)} – ${formatTurkishShortDate(plannedDate.last)}`
+                            : '—'}
                         </td>
                       )}
 
