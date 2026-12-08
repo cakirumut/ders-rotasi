@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Calendar,
+  CalendarClock,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -28,6 +29,7 @@ import {
   generateStudySchedule,
   getEffectiveVideoSeconds,
   getTodayIso,
+  hasOverdueScheduleVideos,
 } from '../utils/scheduler';
 
 interface ScheduleViewProps {
@@ -39,6 +41,7 @@ interface ScheduleViewProps {
   onAddCategory?: (name: string) => string | null;
   onMoveVideoToDate: (videoId: string, newDateIso: string) => void;
   onClearManualOverrides: () => void;
+  onReplanOverdue?: () => void;
   onToggleComplete: (videoId: string) => void;
   onOpenInStudio: (videoId: string) => void;
   onOpenVideos: () => void;
@@ -57,6 +60,7 @@ export const ScheduleView = React.memo(function ScheduleView({
   onAddCategory,
   onMoveVideoToDate,
   onClearManualOverrides,
+  onReplanOverdue,
   onToggleComplete,
   onOpenInStudio,
   onOpenVideos,
@@ -119,6 +123,7 @@ export const ScheduleView = React.memo(function ScheduleView({
   );
 
   const hasOverrides = Object.keys(course.manualDayOverrides || {}).length > 0;
+  const hasOverdue = useMemo(() => hasOverdueScheduleVideos(schedule), [schedule]);
   const currentGoalMode: StudyGoalMode = course.plan.goalMode ?? 'minutes';
   const remainingVideoCount = summary.remainingVideoCount;
   const currentTargetDays = Math.max(
@@ -340,6 +345,17 @@ export const ScheduleView = React.memo(function ScheduleView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {hasOverdue && onReplanOverdue && (
+            <button
+              type="button"
+              onClick={onReplanOverdue}
+              data-testid="schedule-replan-overdue-btn"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-warning-line bg-warning-soft px-3 py-1.5 text-xs font-semibold text-warning-ink hover:bg-warning-soft/80 transition-colors whitespace-nowrap"
+            >
+              <CalendarClock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Gecikmişleri Bugüne Planla</span>
+            </button>
+          )}
           {hasOverrides && (
             <button
               type="button"

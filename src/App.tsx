@@ -20,6 +20,7 @@ import type {
   CoursePlaylist,
   StudyAppState,
   StudyPlanSettings,
+  VideoItem,
 } from './types/study';
 import { testFirestoreConnection } from './firebase';
 import { createEmptySafeState } from './utils/storage';
@@ -32,8 +33,11 @@ import {
 } from './utils/backupJson';
 import {
   generateStudySchedule,
+  getEffectiveVideoSeconds,
   getTodayIso,
+  replanOverdueCourse,
 } from './utils/scheduler';
+import { getEffectiveRemainingForVideo } from './utils/todaySummary';
 import { moveCourseInList, normalizeCourseCategory } from './utils/courseOrganization';
 import {
   rebuildDailyLogFromCourses,
@@ -809,6 +813,39 @@ export default function App() {
     setFeedback('Çizelge otomatik olarak yeniden sıralandı.');
   }, [updateActiveCourse]);
 
+  const handleReplanOverdueCourse = useCallback(() => {
+    if (!activeCourseId) return;
+    const today = getTodayIso();
+    const target = stateRef.current.courses.find((c) => c.id === activeCourseId);
+    if (!target || replanOverdueCourse(target, today) === target) return;
+
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((course) =>
+        course.id === activeCourseId ? replanOverdueCourse(course, today) : course
+      ),
+    }));
+    setFeedback('Gecikmiş videolar bugünden itibaren yeniden planlandı.');
+  }, [activeCourseId]);
+
+  const handleReplanAllOverdue = useCallback(() => {
+    const today = getTodayIso();
+    const changedCount = stateRef.current.courses.filter(
+      (c) => !c.deletedAt && replanOverdueCourse(c, today) !== c
+    ).length;
+    if (changedCount === 0) return;
+
+    setState((prev) => ({
+      ...prev,
+      courses: prev.courses.map((c) => (c.deletedAt ? c : replanOverdueCourse(c, today))),
+    }));
+    setFeedback(
+      changedCount === 1
+        ? 'Gecikmiş videolar bugünden itibaren yeniden planlandı.'
+        : `${changedCount} dersteki gecikmiş videolar bugünden itibaren yeniden planlandı.`
+    );
+  }, []);
+
   const handleSelectVideoInStudio = useCallback(
     (videoId: string) => {
       setActiveVideoId(videoId);
@@ -1224,6 +1261,36 @@ export default function App() {
     [handleSelectCourseView]
   );
 
+  const handleStartPomodoroFromStudio = useCallback(
+    (video: VideoItem) => {
+      if (!activeCourse) return;
+      const remainingEff = getEffectiveRemainingForVideo(activeCourse, video);
+      const fallbackEff = getEffectiveVideoSeconds(video.durationSeconds, activeCourse.plan);
+      const totalSeconds = Math.max(60, remainingEff || fallbackEff);
+      pomodoroTimer.startVideo(
+        { courseId: activeCourse.id, videoId: video.id },
+        totalSeconds
+      );
+      setFeedback(`"${video.title}" için Odak Sayacı başlatıldı.`);
+    },
+    [activeCourse, pomodoroTimer.startVideo]
+  );
+
+  const studioPomodoroStatus = useMemo(
+    () => ({
+      phase: pomodoroTimer.phase,
+      running: pomodoroTimer.running,
+      targetCourseId: pomodoroTimer.target?.courseId ?? null,
+      targetVideoId: pomodoroTimer.target?.videoId ?? null,
+    }),
+    [
+      pomodoroTimer.phase,
+      pomodoroTimer.running,
+      pomodoroTimer.target?.courseId,
+      pomodoroTimer.target?.videoId,
+    ]
+  );
+
   const handleToggleTheme = useCallback(() => {
     setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
   }, []);
@@ -1574,6 +1641,7 @@ export default function App() {
               onSelectCourseView={handleSelectCourseView}
               onToggleCompleteInCourse={handleToggleCompleteInCourse}
               onOpenAddPlaylist={handleOpenAddModal}
+              onReplanAllOverdue={handleReplanAllOverdue}
               onRebuildSummary={handleRebuildStudySummaryFromFirebase}
               rebuildingSummary={rebuildingSummary}
             />
@@ -1625,6 +1693,7 @@ export default function App() {
                   onAddCategory={handleAddCategory}
                   onMoveVideoToDate={handleMoveVideoToDate}
                   onClearManualOverrides={handleClearManualOverrides}
+                  onReplanOverdue={handleReplanOverdueCourse}
                   onToggleComplete={handleToggleComplete}
                   onOpenInStudio={handleOpenInStudio}
                   onOpenVideos={handleOpenVideosView}
@@ -1656,6 +1725,9 @@ export default function App() {
                   onLogStudyMinutes={handleLogStudyMinutes}
                   onUpdatePlaybackSpeed={handleUpdatePlaybackSpeed}
                   onPlaybackStatusChange={handleStudioPlaybackStatusChange}
+                  pomodoroStatus={studioPomodoroStatus}
+                  onStartPomodoroForVideo={handleStartPomodoroFromStudio}
+                  onOpenPomodoro={handleOpenPomodoro}
                 />
               )}
             </Suspense>

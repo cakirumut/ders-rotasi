@@ -9,7 +9,9 @@ import {
   countStudyDaysBetween,
   generateStudySchedule,
   getEffectiveVideoSeconds,
+  hasOverdueScheduleVideos,
   partitionVideosBalanced,
+  replanOverdueCourse,
 } from './scheduler';
 
 function makeSampleCourse(overrides?: Partial<CoursePlaylist>): CoursePlaylist {
@@ -226,4 +228,96 @@ test('generateStudySchedule in free mode returns empty schedule and null finish 
   assert.deepEqual(metrics.overdueVideos, []);
   assert.equal(metrics.completionPercent, 19);
 });
+
+test('replanOverdueCourse shifts incomplete minutes-mode schedule to today while preserving completedAt', () => {
+  const course = makeSampleCourse({
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-01',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  // On 2026-12-08 (Tuesday), v2/v3/v4 scheduled in the past are overdue
+  const before = generateStudySchedule(course, '2026-12-08');
+  assert.equal(hasOverdueScheduleVideos(before), true);
+
+  const replanned = replanOverdueCourse(course, '2026-12-08');
+  assert.notEqual(replanned, course);
+  assert.equal(replanned.plan.startDate, '2026-12-08');
+
+  const after = generateStudySchedule(replanned, '2026-12-08');
+  assert.equal(hasOverdueScheduleVideos(after), false);
+
+  // Completed video v1 stays on 2026-12-01; incomplete videos start at 2026-12-08
+  assert.equal(after[0].date, '2026-12-01');
+  assert.deepEqual(after[0].videos.map((v) => v.id), ['v1']);
+  assert.equal(after[0].isCompletedDay, true);
+  assert.equal(after[1].date, '2026-12-08');
+  assert.deepEqual(after[1].videos.map((v) => v.id), ['v2']);
+  assert.equal(after[2].date, '2026-12-09');
+  assert.deepEqual(after[2].videos.map((v) => v.id), ['v3']);
+  assert.equal(after[3].date, '2026-12-10');
+  assert.deepEqual(after[3].videos.map((v) => v.id), ['v4']);
+});
+
+test('replanOverdueCourse clears past manualDayOverrides on incomplete videos while keeping future & completed overrides', () => {
+  const course = makeSampleCourse({
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'days',
+      targetDays: 3,
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-01',
+      bufferMinutesPerVideo: 0,
+    },
+    manualDayOverrides: {
+      v1: '2026-12-01', // completed -> preserved
+      v2: '2026-12-03', // incomplete & past -> cleared
+      v4: '2026-12-11', // incomplete & future -> preserved
+    },
+  });
+
+  const before = generateStudySchedule(course, '2026-12-08');
+  assert.equal(hasOverdueScheduleVideos(before), true);
+
+  const replanned = replanOverdueCourse(course, '2026-12-08');
+  assert.equal(replanned.manualDayOverrides.v1, '2026-12-01');
+  assert.equal(replanned.manualDayOverrides.v2, undefined);
+  assert.equal(replanned.manualDayOverrides.v4, '2026-12-11');
+
+  const after = generateStudySchedule(replanned, '2026-12-08');
+  assert.equal(hasOverdueScheduleVideos(after), false);
+});
+
+test('replanOverdueCourse returns same reference when course has no overdue videos or is in free mode', () => {
+  const upToDate = makeSampleCourse({
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-08',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+  assert.equal(replanOverdueCourse(upToDate, '2026-12-08'), upToDate);
+
+  const freeCourse = makeSampleCourse({
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'free',
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-01',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+  assert.equal(replanOverdueCourse(freeCourse, '2026-12-08'), freeCourse);
+});
+
 

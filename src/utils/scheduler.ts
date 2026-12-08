@@ -542,3 +542,94 @@ export function computeCourseMetrics(
 export const MIN_DAILY_MINUTES = 20;
 export const MAX_DAILY_MINUTES = 480;
 export const DAILY_MINUTES_STEP = 5;
+
+/**
+ * Returns true if the generated schedule contains at least one incomplete video
+ * scheduled before today (`isPast`).
+ */
+export function hasOverdueScheduleVideos(schedule: ScheduledDay[]): boolean {
+  return schedule.some((day) => day.isPast && day.videos.some((video) => !video.completed));
+}
+
+/**
+ * Reschedules overdue incomplete videos in a course so nothing incomplete
+ * remains scheduled before `todayIso`.
+ * - Preserves completed videos (`completedAt` and completed past days stay intact).
+ * - Preserves future manual overrides (`>= todayIso`) and completed-video overrides.
+ * - Clears past manual overrides (`< todayIso`) on incomplete videos.
+ * - Advances `plan.startDate` to `todayIso` if it is in the past.
+ * - In `'date'` mode, advances a past `targetEndDate` and syncs `dailyMinutes` pace
+ *   for `'days'`/`'date'` modes.
+ */
+export function replanOverdueCourse(
+  course: CoursePlaylist,
+  todayIso: string = getTodayIso()
+): CoursePlaylist {
+  const goalMode = course.plan.goalMode ?? 'minutes';
+  if (goalMode === 'free' || course.videos.length === 0) {
+    return course;
+  }
+
+  const currentSchedule = generateStudySchedule(course, todayIso);
+  if (!hasOverdueScheduleVideos(currentSchedule)) {
+    return course;
+  }
+
+  const videoMap = new Map(course.videos.map((v) => [v.id, v]));
+  const nextOverrides: Record<string, string> = {};
+  let overridesChanged = false;
+
+  for (const [videoId, dateIso] of Object.entries(course.manualDayOverrides || {})) {
+    const video = videoMap.get(videoId);
+    if (!video) {
+      overridesChanged = true;
+      continue;
+    }
+    if (!video.completed && dateIso < todayIso) {
+      overridesChanged = true;
+      continue;
+    }
+    nextOverrides[videoId] = dateIso;
+  }
+
+  let nextPlan: StudyPlanSettings = { ...course.plan };
+  let planChanged = false;
+
+  if (!nextPlan.startDate || !/^\d{4}-\d{2}-\d{2}$/.test(nextPlan.startDate) || nextPlan.startDate < todayIso) {
+    nextPlan = { ...nextPlan, startDate: todayIso };
+    planChanged = true;
+  }
+
+  if (goalMode === 'date' && nextPlan.targetEndDate && nextPlan.targetEndDate < todayIso) {
+    nextPlan = {
+      ...nextPlan,
+      targetEndDate: addDaysIso(todayIso, DEFAULT_TARGET_DAYS - 1),
+    };
+    planChanged = true;
+  }
+
+  const candidate: CoursePlaylist = {
+    ...course,
+    plan: nextPlan,
+    manualDayOverrides: overridesChanged ? nextOverrides : course.manualDayOverrides,
+  };
+
+  if (goalMode === 'days' || goalMode === 'date') {
+    const nextSchedule = generateStudySchedule(candidate, todayIso);
+    const nextPace = computeSchedulePaceSummary(candidate, nextSchedule);
+    if (nextPace.avgMinutesPerDay > 0) {
+      const syncedDaily = Math.max(15, Math.min(600, nextPace.avgMinutesPerDay));
+      if (syncedDaily !== candidate.plan.dailyMinutes) {
+        candidate.plan = { ...candidate.plan, dailyMinutes: syncedDaily };
+        planChanged = true;
+      }
+    }
+  }
+
+  if (!overridesChanged && !planChanged) {
+    return course;
+  }
+
+  return candidate;
+}
+

@@ -29,6 +29,7 @@ interface HomeDashboardViewProps {
   ) => void;
   onToggleCompleteInCourse: (courseId: string, videoId: string) => void;
   onOpenAddPlaylist?: () => void;
+  onReplanAllOverdue?: () => void;
   onRebuildSummary?: () => void;
   rebuildingSummary?: boolean;
 }
@@ -40,6 +41,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   onSelectCourseView,
   onToggleCompleteInCourse,
   onOpenAddPlaylist,
+  onReplanAllOverdue,
   onRebuildSummary,
   rebuildingSummary = false,
 }: HomeDashboardViewProps) {
@@ -421,36 +423,49 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
           aria-labelledby="overdue-videos-toggle"
           className="rounded-xl border border-line bg-surface overflow-hidden"
         >
-          <button
-            id="overdue-videos-toggle"
-            type="button"
-            aria-expanded={overdueOpen}
-            onClick={() => setOverdueOpen((prev) => !prev)}
-            className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-surface-hover/65 dark:hover:bg-surface-hover/70 transition-colors"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ChevronRight
-                className={`h-4 w-4 text-ink-muted shrink-0 transition-transform ${
-                  overdueOpen ? 'rotate-90' : ''
-                }`}
-                aria-hidden="true"
-              />
-              <CalendarClock
-                className="h-4 w-4 text-warning-ink shrink-0"
-                aria-hidden="true"
-              />
-              <span className="text-sm font-semibold text-ink truncate">
-                Geciken Videolar
-              </span>
-              <span className="font-mono text-xs tabular-nums text-warning-ink shrink-0">
-                ({data.overdueItems.length})
-              </span>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-2.5 hover:bg-surface-hover/40 transition-colors">
+            <button
+              id="overdue-videos-toggle"
+              type="button"
+              aria-expanded={overdueOpen}
+              onClick={() => setOverdueOpen((prev) => !prev)}
+              className="flex-1 min-w-0 flex items-center justify-between gap-3 py-1 text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <ChevronRight
+                  className={`h-4 w-4 text-ink-muted shrink-0 transition-transform ${
+                    overdueOpen ? 'rotate-90' : ''
+                  }`}
+                  aria-hidden="true"
+                />
+                <CalendarClock
+                  className="h-4 w-4 text-warning-ink shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="text-sm font-semibold text-ink truncate">
+                  Geciken Videolar
+                </span>
+                <span className="font-mono text-xs tabular-nums text-warning-ink shrink-0">
+                  ({data.overdueItems.length})
+                </span>
+              </div>
 
-            <span className="font-mono text-xs tabular-nums text-ink-muted whitespace-nowrap shrink-0">
-              {formatDurationTurkish(data.overdueRemainingEffectiveSeconds)}
-            </span>
-          </button>
+              <span className="hidden sm:inline font-mono text-xs tabular-nums text-ink-muted whitespace-nowrap shrink-0">
+                {formatDurationTurkish(data.overdueRemainingEffectiveSeconds)}
+              </span>
+            </button>
+
+            {onReplanAllOverdue && (
+              <button
+                type="button"
+                onClick={onReplanAllOverdue}
+                data-testid="home-replan-overdue-btn"
+                className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-warning-line bg-warning-soft px-2.5 py-1 text-xs font-semibold text-warning-ink hover:bg-warning-soft/80 transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>Bugünden Planla</span>
+              </button>
+            )}
+          </div>
 
           {overdueOpen && (
             <ul className="border-t border-line divide-y divide-line">

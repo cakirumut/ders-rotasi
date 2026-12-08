@@ -9,8 +9,9 @@ import {
   Minimize2,
   Search,
   SkipForward,
+  Timer,
 } from 'lucide-react';
-import type { CoursePlaylist } from '../types/study';
+import type { CoursePlaylist, VideoItem } from '../types/study';
 import {
   formatDurationClock,
   formatDurationTurkish,
@@ -47,6 +48,14 @@ interface StudioViewProps {
     videoId: string,
     status: PlayerSyncStatus | 'inactive'
   ) => void;
+  pomodoroStatus?: {
+    phase: 'idle' | 'focus' | 'break';
+    running: boolean;
+    targetCourseId: string | null;
+    targetVideoId: string | null;
+  };
+  onStartPomodoroForVideo?: (video: VideoItem) => void;
+  onOpenPomodoro?: () => void;
 }
 
 type QueueFilter = 'all' | 'remaining' | 'bookmarked';
@@ -72,6 +81,9 @@ export const StudioView = React.memo(function StudioView({
   onLogStudyMinutes,
   onUpdatePlaybackSpeed,
   onPlaybackStatusChange,
+  pomodoroStatus,
+  onStartPomodoroForVideo,
+  onOpenPomodoro,
 }: StudioViewProps) {
   const resolvedVideoId = useMemo(() => {
     if (activeVideoId && course.videos.some((v) => v.id === activeVideoId)) {
@@ -729,6 +741,41 @@ export const StudioView = React.memo(function StudioView({
                   <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{video.bookmarked ? 'İşaretli' : 'İşaretle'}</span>
                 </button>
+
+                {pomodoroStatus &&
+                pomodoroStatus.phase !== 'idle' &&
+                pomodoroStatus.targetCourseId === course.id &&
+                pomodoroStatus.targetVideoId === video.id &&
+                onOpenPomodoro ? (
+                  <button
+                    type="button"
+                    onClick={onOpenPomodoro}
+                    data-testid="studio-pomodoro-btn"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/35 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary dark:text-accent hover:bg-primary/15 transition-colors whitespace-nowrap"
+                  >
+                    <Timer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>
+                      {pomodoroStatus.phase === 'break'
+                        ? 'Mola · Odak Sayacı'
+                        : pomodoroStatus.running
+                          ? 'Odak Aktif'
+                          : 'Odak Duraklatıldı'}
+                    </span>
+                  </button>
+                ) : (
+                  !video.completed &&
+                  onStartPomodoroForVideo && (
+                    <button
+                      type="button"
+                      onClick={() => onStartPomodoroForVideo(video)}
+                      data-testid="studio-pomodoro-btn"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-2 text-xs font-medium text-ink-body hover:border-primary/40 hover:bg-surface-hover dark:hover:bg-line hover:text-ink transition-colors whitespace-nowrap"
+                    >
+                      <Timer className="h-3.5 w-3.5 shrink-0 text-primary dark:text-accent" aria-hidden="true" />
+                      <span>Odak Başlat</span>
+                    </button>
+                  )
+                )}
               </div>
 
               {video.youtubeId && (
