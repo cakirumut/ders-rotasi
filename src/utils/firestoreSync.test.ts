@@ -10,6 +10,7 @@ import {
   buildUserProfileDocData,
   computeDirtyChanges,
   computeSyncFingerprint,
+  mergeStudyAppStates,
   parseCloudSnapshot,
 } from './firestoreSyncHelpers';
 import {
@@ -704,5 +705,229 @@ test('timestamped video bookmarks mark course dirty and round-trip cleanly throu
     assert.equal(parsedBookmarks?.[0].note, 'Çarpanlara ayırma püf noktası');
     assert.equal(areStatesContentEqual(withBookmarks, parsed.state), true);
   }
+});
+
+test('parseCloudSnapshot picks latest updatedAt across profile and course docs', () => {
+  const seed = createSeedState('2026-12-02');
+  const profileDoc = buildUserProfileDocData('uid-1', seed, '2026-12-02T10:00:00.000Z', true);
+  const courseDocs = seed.courses.map((c, idx) => {
+    const ts = idx === 1 ? '2026-12-02T14:30:00.000Z' : '2026-12-02T10:00:00.000Z';
+    const built = buildCourseDocData('uid-1', c, ts, true);
+    return { id: built.courseId, data: built.data };
+  });
+
+  const parsed = parseCloudSnapshot('uid-1', profileDoc, courseDocs);
+  assert.equal(parsed.status, 'ok');
+  if (parsed.status === 'ok') {
+    assert.equal(parsed.updatedAtIso, '2026-12-02T14:30:00.000Z');
+  }
+});
+
+test('syncWithCloudCheck loads newer cloud snapshot when local is clean without writing back', async () => {
+  const baseline = createSeedState('2026-12-02');
+  const remoteNewer: StudyAppState = {
+    ...baseline,
+    courses: baseline.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) => (vi === 4 ? { ...v, watchedSeconds: 750 } : v)),
+          }
+        : c
+    ),
+  };
+
+  let currentState = baseline;
+  const events: string[] = [];
+  let writeCount = 0;
+
+  const coordinator = new FirestoreSyncCoordinator({
+    getState: () => currentState,
+    canSync: () => ({ uid: 'uid-1', ready: true }),
+    isOnline: () => true,
+    onStatusChange: () => {},
+    readFromCloud: async () => {
+      events.push('read');
+      return {
+        status: 'ok',
+        state: remoteNewer,
+        updatedAtIso: '2026-12-02T15:00:00.000Z',
+        hasProfileDoc: true,
+        knownCourseIds: remoteNewer.courses.map((c) => c.id),
+      };
+    },
+    onRemoteStateApplied: (nextState, info) => {
+      events.push(`applied:${info.mode}`);
+      currentState = nextState;
+    },
+    writeToCloud: async () => {
+      writeCount += 1;
+      events.push('write');
+      return {
+        wroteCount: 1,
+        syncedAtIso: '2026-12-02T15:00:01.000Z',
+        hasProfileDoc: true,
+        knownCourseIds: new Set(currentState.courses.map((c) => c.id)),
+      };
+    },
+  });
+
+  coordinator.setBaseline(
+    baseline,
+    { hasProfileDoc: true, knownCourseIds: new Set(baseline.courses.map((c) => c.id)) },
+    '2026-12-02T12:00:00.000Z'
+  );
+
+  const wrote = await coordinator.syncWithCloudCheck({ flushAfter: true });
+  assert.equal(wrote, false);
+  assert.equal(writeCount, 0);
+  assert.deepEqual(events, ['read', 'applied:remote']);
+  assert.equal(currentState.courses[0].videos[4].watchedSeconds, 750);
+});
+
+test('foreground/pre-write cloud check reads newer cloud data BEFORE writing and merges unsynced local edits losslessly', async () => {
+  const baseline = createSeedState('2026-12-02');
+
+  // Remote device completed rt-2 on course 1 and added +15m to dailyLog
+  const remoteState: StudyAppState = {
+    ...baseline,
+    courses: baseline.courses.map((c, idx) =>
+      idx === 1
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) =>
+              vi === 1 ? { ...v, completed: true, watchedSeconds: v.durationSeconds, completedAt: '2026-12-02' } : v
+            ),
+          }
+        : c
+    ),
+    dailyLog: {
+      ...baseline.dailyLog,
+      '2026-12-02': { minutes: baseline.dailyLog['2026-12-02'].minutes + 15, completedVideos: 1 },
+    },
+  };
+
+  // Local device has unsynced watch progress & note on tm-5 in course 0 + +20m dailyLog
+  let currentState: StudyAppState = {
+    ...baseline,
+    courses: baseline.courses.map((c, idx) =>
+      idx === 0
+        ? {
+            ...c,
+            videos: c.videos.map((v, vi) =>
+              vi === 4 ? { ...v, watchedSeconds: 900, notes: 'Yerel önemli not' } : v
+            ),
+          }
+        : c
+    ),
+    dailyLog: {
+      ...baseline.dailyLog,
+      '2026-12-02': { minutes: baseline.dailyLog['2026-12-02'].minutes + 20, completedVideos: 0 },
+    },
+  };
+
+  const events: string[] = [];
+  let writtenState: StudyAppState | null = null;
+
+  const coordinator = new FirestoreSyncCoordinator({
+    getState: () => currentState,
+    canSync: () => ({ uid: 'uid-1', ready: true }),
+    isOnline: () => true,
+    onStatusChange: () => {},
+    readFromCloud: async () => {
+      events.push('read');
+      return {
+        status: 'ok',
+        state: remoteState,
+        updatedAtIso: '2026-12-02T16:00:00.000Z',
+        hasProfileDoc: true,
+        knownCourseIds: remoteState.courses.map((c) => c.id),
+      };
+    },
+    onRemoteStateApplied: (nextState, info) => {
+      events.push(`applied:${info.mode}`);
+      currentState = nextState;
+    },
+    writeToCloud: async (_uid, snapshot) => {
+      events.push('write');
+      writtenState = snapshot;
+      return {
+        wroteCount: 2,
+        syncedAtIso: '2026-12-02T16:00:01.000Z',
+        hasProfileDoc: true,
+        knownCourseIds: new Set(snapshot.courses.map((c) => c.id)),
+      };
+    },
+  });
+
+  coordinator.setBaseline(
+    baseline,
+    { hasProfileDoc: true, knownCourseIds: new Set(baseline.courses.map((c) => c.id)) },
+    '2026-12-02T12:00:00.000Z'
+  );
+  coordinator.markNeedsRemoteCheck();
+
+  // Trigger a write; coordinator must READ cloud first, merge, and then WRITE merged state
+  const wrote = await coordinator.flushNow(false);
+  assert.equal(wrote, true);
+  assert.deepEqual(events, ['read', 'applied:merged', 'write']);
+  assert.ok(writtenState !== null);
+  const finalWritten = writtenState as StudyAppState;
+
+  // Remote edit preserved
+  assert.equal(finalWritten.courses[1].videos[1].completed, true);
+  // Local unsynced edits preserved
+  assert.equal(finalWritten.courses[0].videos[4].watchedSeconds, 900);
+  assert.equal(finalWritten.courses[0].videos[4].notes, 'Yerel önemli not');
+  // 3-way additive dailyLog: base (14) + local (+20) + remote (+15) = 49
+  assert.equal(finalWritten.dailyLog['2026-12-02'].minutes, baseline.dailyLog['2026-12-02'].minutes + 35);
+  assert.equal(finalWritten.dailyLog['2026-12-02'].completedVideos, 1);
+
+  // Direct mergeStudyAppStates verification for local new course + bookmark preservation
+  const merged = mergeStudyAppStates(baseline, currentState, remoteState);
+  assert.equal(merged.courses[0].videos[4].notes, 'Yerel önemli not');
+  assert.equal(merged.courses[1].videos[1].completed, true);
+});
+
+test('foreground cloud check aborts write safely when remote snapshot is corrupted', async () => {
+  const baseline = createSeedState('2026-12-02');
+  const localDirty: StudyAppState = { ...baseline, theme: 'dark' };
+  let writeCount = 0;
+  let errorMsg = '';
+
+  const coordinator = new FirestoreSyncCoordinator({
+    getState: () => localDirty,
+    canSync: () => ({ uid: 'uid-1', ready: true }),
+    isOnline: () => true,
+    onStatusChange: () => {},
+    onError: (err) => {
+      if (err instanceof Error) errorMsg = err.message;
+    },
+    readFromCloud: async () => ({
+      status: 'corrupted',
+      reason: 'Bozuk bulut belgesi',
+    }),
+    writeToCloud: async () => {
+      writeCount += 1;
+      return {
+        wroteCount: 1,
+        syncedAtIso: '2026-12-02T16:00:01.000Z',
+        hasProfileDoc: true,
+        knownCourseIds: new Set(),
+      };
+    },
+  });
+
+  coordinator.setBaseline(
+    baseline,
+    { hasProfileDoc: true, knownCourseIds: new Set(baseline.courses.map((c) => c.id)) },
+    '2026-12-02T12:00:00.000Z'
+  );
+  coordinator.markNeedsRemoteCheck();
+
+  const wrote = await coordinator.flushNow(false);
+  assert.equal(wrote, false);
+  assert.equal(writeCount, 0);
+  assert.equal(errorMsg, 'Bozuk bulut belgesi');
 });
 

@@ -13,9 +13,14 @@ import {
 } from 'lucide-react';
 import type { CoursePlaylist } from '../types/study';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
-import { formatTurkishDate, formatTurkishShortDate } from '../utils/scheduler';
+import {
+  formatTurkishDate,
+  formatTurkishShortDate,
+  type CheckedSegmentOverride,
+} from '../utils/scheduler';
 import { useTodayIso } from '../hooks/useTodayIso';
 import type { DailyLogMap } from '../utils/studyStats';
+import type { VideoToggleSegment } from '../utils/videoProgress';
 import { buildTodayDashboardData } from '../utils/todaySummary';
 import { StudySummaryChart } from './StudySummaryChart';
 
@@ -23,13 +28,19 @@ interface HomeDashboardViewProps {
   courses: CoursePlaylist[];
   activeCourseId: string | null;
   dailyLog: DailyLogMap;
+  checkedSegmentsToday?: CheckedSegmentOverride[];
+  courseTodayMinutes?: Record<string, number>;
   onSelectCourseView: (
     courseId: string,
     view: 'schedule' | 'videos' | 'studio',
     videoId?: string,
     startSeconds?: number
   ) => void;
-  onToggleCompleteInCourse: (courseId: string, videoId: string) => void;
+  onToggleCompleteInCourse: (
+    courseId: string,
+    videoId: string,
+    segment?: VideoToggleSegment
+  ) => void;
   onOpenAddPlaylist?: () => void;
   onReplanAllOverdue?: () => void;
   onRebuildSummary?: () => void;
@@ -40,6 +51,8 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   courses,
   activeCourseId,
   dailyLog,
+  checkedSegmentsToday,
+  courseTodayMinutes,
   onSelectCourseView,
   onToggleCompleteInCourse,
   onOpenAddPlaylist,
@@ -51,8 +64,13 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
 
   const todayIso = useTodayIso();
   const data = useMemo(
-    () => buildTodayDashboardData(courses, activeCourseId, todayIso),
-    [courses, activeCourseId, todayIso]
+    () =>
+      buildTodayDashboardData(courses, activeCourseId, todayIso, {
+        dailyLog,
+        checkedSegmentsToday,
+        courseTodayMinutes,
+      }),
+    [courses, activeCourseId, todayIso, dailyLog, checkedSegmentsToday, courseTodayMinutes]
   );
 
   const firstPlannableCourse = useMemo(
@@ -352,13 +370,24 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                   video,
                   effectiveSeconds,
                   remainingEffectiveSeconds,
+                  completed,
                   startSeconds,
                   endSeconds,
                   partIndex,
                   totalParts,
                 }) => {
                   const isSplit = Boolean(totalParts && totalParts > 1);
-                  const isPartial = !isSplit && !video.completed && (video.watchedSeconds || 0) > 0;
+                  const itemDone = completed ?? video.completed;
+                  const isPartial = !isSplit && !itemDone && (video.watchedSeconds || 0) > 0;
+                  const segmentPayload: VideoToggleSegment | undefined =
+                    isSplit && typeof endSeconds === 'number'
+                      ? {
+                          startSeconds: startSeconds ?? 0,
+                          endSeconds,
+                          partIndex,
+                          totalParts,
+                        }
+                      : undefined;
                   return (
                     <li
                       key={`${course.id}:${video.id}:${partIndex ?? 1}`}
@@ -366,23 +395,23 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                     >
                       <button
                         type="button"
-                        onClick={() => onToggleCompleteInCourse(course.id, video.id)}
-                        aria-pressed={video.completed}
+                        onClick={() => onToggleCompleteInCourse(course.id, video.id, segmentPayload)}
+                        aria-pressed={itemDone}
                         aria-label={
-                          video.completed
-                            ? `"${video.title}" tamamlandı işaretini kaldır`
-                            : `"${video.title}" videosunu tamamlandı olarak işaretle`
+                          itemDone
+                            ? `"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} tamamlandı işaretini kaldır`
+                            : `"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} bölümünü tamamlandı olarak işaretle`
                         }
                         className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                       >
                         <span
                           className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
-                            video.completed
+                            itemDone
                               ? 'border-primary bg-primary text-on-primary'
                               : 'border-line-strong bg-surface dark:bg-page'
                           }`}
                         >
-                          {video.completed && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+                          {itemDone && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
                         </span>
                       </button>
 
@@ -401,7 +430,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div
                             className={`text-sm font-medium leading-snug line-clamp-2 sm:truncate ${
-                              video.completed
+                              itemDone
                                 ? 'line-through text-ink-muted'
                                 : 'text-ink'
                             }`}
@@ -507,12 +536,23 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                   video,
                   scheduledDate,
                   effectiveSeconds,
+                  completed,
                   startSeconds,
                   endSeconds,
                   partIndex,
                   totalParts,
                 }) => {
                   const isSplit = Boolean(totalParts && totalParts > 1);
+                  const itemDone = completed ?? video.completed;
+                  const segmentPayload: VideoToggleSegment | undefined =
+                    isSplit && typeof endSeconds === 'number'
+                      ? {
+                          startSeconds: startSeconds ?? 0,
+                          endSeconds,
+                          partIndex,
+                          totalParts,
+                        }
+                      : undefined;
                   return (
                     <li
                       key={`overdue:${course.id}:${video.id}:${scheduledDate}:${partIndex ?? 1}`}
@@ -520,9 +560,9 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                     >
                       <button
                         type="button"
-                        onClick={() => onToggleCompleteInCourse(course.id, video.id)}
-                        aria-pressed={video.completed}
-                        aria-label={`"${video.title}" gecikmiş videosunu tamamlandı olarak işaretle`}
+                        onClick={() => onToggleCompleteInCourse(course.id, video.id, segmentPayload)}
+                        aria-pressed={itemDone}
+                        aria-label={`"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} gecikmiş bölümünü tamamlandı olarak işaretle`}
                         className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                       >
                         <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-line-strong bg-surface dark:bg-page" />

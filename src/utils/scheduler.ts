@@ -8,6 +8,39 @@ import type {
   VideoItem,
 } from '../types/study';
 
+export type ScheduleDailyLog = Record<string, { minutes: number; completedVideos: number }>;
+
+export interface CheckedSegmentOverride {
+  courseId?: string;
+  videoId: string;
+  dateIso: string;
+  startSeconds: number;
+  endSeconds: number;
+}
+
+export interface GenerateScheduleOptions {
+  dailyLog?: ScheduleDailyLog;
+  checkedSegmentsToday?: CheckedSegmentOverride[];
+  courseTodayMinutes?: Record<string, number>;
+}
+
+export function isSegmentRangeCompleted(
+  video: Pick<VideoItem, 'completed' | 'watchedSeconds' | 'durationSeconds'>,
+  endSeconds: number
+): boolean {
+  if (video.completed) return true;
+  if (endSeconds < video.durationSeconds) {
+    return (video.watchedSeconds || 0) >= endSeconds;
+  }
+  return false;
+}
+
+export function isScheduledSegmentCompleted(
+  seg: Pick<ScheduledVideoSegment, 'video' | 'endSeconds'>
+): boolean {
+  return isSegmentRangeCompleted(seg.video, seg.endSeconds);
+}
+
 export const TURKISH_DAY_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'] as const;
 export const TURKISH_MONTH_SHORT = [
   'Oca',
@@ -135,10 +168,15 @@ function getStudyDatesSequence(
  * sequential non-empty groups minimizing daily workload variance: sum((load_k - mean)^2).
  * Never reorders videos.
  */
-export function partitionVideosBalanced(durationsSeconds: number[], targetDays: number): number[][] {
+export function partitionVideosBalanced(
+  durationsSeconds: number[],
+  targetDays: number,
+  firstGroupBaseLoadSeconds: number = 0
+): number[][] {
   const n = durationsSeconds.length;
   if (n === 0) return [];
   const kEff = Math.max(1, Math.min(n, Math.round(targetDays)));
+  const baseFirstLoad = Math.max(0, firstGroupBaseLoadSeconds);
 
   if (kEff === 1) {
     return [durationsSeconds.map((_, idx) => idx)];
@@ -151,10 +189,10 @@ export function partitionVideosBalanced(durationsSeconds: number[], targetDays: 
   for (let i = 0; i < n; i++) {
     prefix[i + 1] = prefix[i] + Math.max(1, durationsSeconds[i]);
   }
-  const total = prefix[n];
+  const total = prefix[n] + baseFirstLoad;
   const mean = total / kEff;
 
-  // For standard playlists (<= 250 videos), exact DP finds the globally optimal sequential balance.
+  // For standard playlists (<= 300 videos), exact DP finds the globally optimal sequential balance.
   if (n <= 300) {
     const stride = n + 1;
     let prevDp = new Float64Array(stride);
@@ -163,7 +201,7 @@ export function partitionVideosBalanced(durationsSeconds: number[], targetDays: 
 
     prevDp.fill(Infinity);
     for (let i = 1; i <= n - (kEff - 1); i++) {
-      const diff = prefix[i] - mean;
+      const diff = baseFirstLoad + prefix[i] - mean;
       prevDp[i] = diff * diff;
       split[stride + i] = 0;
     }
@@ -233,7 +271,8 @@ export function partitionVideosBalanced(durationsSeconds: number[], targetDays: 
  */
 export function generateStudySchedule(
   course: CoursePlaylist,
-  todayIso: string = getTodayIso()
+  todayIso: string = getTodayIso(),
+  options?: GenerateScheduleOptions
 ): ScheduledDay[] {
   const { videos, plan, manualDayOverrides } = course;
   if (videos.length === 0 || (plan.goalMode ?? 'minutes') === 'free') return [];
@@ -249,10 +288,24 @@ export function generateStudySchedule(
     }
   };
 
-  // Track effective time already assigned to each day via overrides or completions
+  const checkedByVideo = new Map<string, CheckedSegmentOverride[]>();
+  if (options?.checkedSegmentsToday) {
+    for (const entry of options.checkedSegmentsToday) {
+      if (entry.dateIso !== todayIso) continue;
+      if (entry.courseId && entry.courseId !== course.id) continue;
+      const existingList = checkedByVideo.get(entry.videoId);
+      if (existingList) {
+        existingList.push(entry);
+      } else {
+        checkedByVideo.set(entry.videoId, [entry]);
+      }
+    }
+  }
+
+  // Track effective time already assigned to each day via overrides, completions, checked parts, or dailyLog
   const dayLoadSeconds = new Map<string, number>();
 
-  // 1. Assign videos with explicit manual overrides or completedAt dates first
+  // 1. Assign videos with explicit manual overrides, completedAt dates, or checked split segments today
   const autoQueue: VideoItem[] = [];
   for (const video of videos) {
     const override = manualDayOverrides?.[video.id];
@@ -286,7 +339,49 @@ export function generateStudySchedule(
       continue;
     }
 
+    const checkedList = checkedByVideo.get(video.id);
+    if (checkedList && checkedList.length > 0 && !video.completed) {
+      const sortedChecked = [...checkedList].sort((a, b) => a.startSeconds - b.startSeconds);
+      for (const checkedToday of sortedChecked) {
+        if (
+          checkedToday.endSeconds < video.durationSeconds &&
+          (video.watchedSeconds || 0) >= checkedToday.endSeconds
+        ) {
+          const segStart = Math.max(0, Math.min(checkedToday.endSeconds, Math.round(checkedToday.startSeconds)));
+          const segEnd = Math.min(video.durationSeconds, Math.round(checkedToday.endSeconds));
+          const segRaw = Math.max(0, segEnd - segStart);
+          if (segRaw > 0) {
+            const segEff = getEffectiveVideoSeconds(segRaw, plan);
+            pushSegmentToDay(todayIso, {
+              video,
+              startSeconds: segStart,
+              endSeconds: segEnd,
+              rawSeconds: segRaw,
+              effectiveSeconds: segEff,
+              partIndex: 1,
+              totalParts: 1,
+            });
+            dayLoadSeconds.set(todayIso, (dayLoadSeconds.get(todayIso) || 0) + segEff);
+          }
+        }
+      }
+    }
+
     autoQueue.push(video);
+  }
+
+  // Incorporate logged watch minutes (<= todayIso) without double-counting completed/override segments
+  if (options?.dailyLog) {
+    for (const [dateIso, entry] of Object.entries(options.dailyLog)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || dateIso > todayIso) continue;
+      const logSeconds =
+        entry && Number.isFinite(entry.minutes) && entry.minutes > 0
+          ? Math.round(entry.minutes * 60)
+          : 0;
+      if (logSeconds > 0) {
+        dayLoadSeconds.set(dateIso, Math.max(dayLoadSeconds.get(dateIso) || 0, logSeconds));
+      }
+    }
   }
 
   // 2. Schedule remaining autoQueue videos according to goalMode
@@ -299,35 +394,75 @@ export function generateStudySchedule(
       baseStart > todayIso ? baseStart : todayIso,
       plan.studyDays
     );
-    const targetDayCount =
-      goalMode === 'days'
-        ? Math.max(1, Math.min(365, Math.round(plan.targetDays || DEFAULT_TARGET_DAYS)))
-        : countStudyDaysBetween(
-            effectiveStart,
-            plan.targetEndDate && /^\d{4}-\d{2}-\d{2}$/.test(plan.targetEndDate)
-              ? plan.targetEndDate
-              : addDaysIso(effectiveStart, DEFAULT_TARGET_DAYS - 1),
-            plan.studyDays
-          );
 
-    const effDurations = autoQueue.map((v) => getEffectiveVideoSeconds(v.durationSeconds, plan));
-    const partitions = partitionVideosBalanced(effDurations, targetDayCount);
-    const studyDates = getStudyDatesSequence(effectiveStart, plan.studyDays, partitions.length);
+    let targetDayCount: number;
+    if (goalMode === 'days') {
+      const rawTargetDays = Math.max(
+        1,
+        Math.min(365, Math.round(plan.targetDays || DEFAULT_TARGET_DAYS))
+      );
+      const anchorDates = getStudyDatesSequence(baseStart, plan.studyDays, rawTargetDays);
+      const anchorEndDate = anchorDates[anchorDates.length - 1] ?? effectiveStart;
+      targetDayCount = countStudyDaysBetween(effectiveStart, anchorEndDate, plan.studyDays);
+    } else {
+      const targetEndDate =
+        plan.targetEndDate && /^\d{4}-\d{2}-\d{2}$/.test(plan.targetEndDate)
+          ? plan.targetEndDate
+          : addDaysIso(effectiveStart, DEFAULT_TARGET_DAYS - 1);
+      targetDayCount = countStudyDaysBetween(effectiveStart, targetEndDate, plan.studyDays);
+    }
 
-    for (let dayIdx = 0; dayIdx < partitions.length; dayIdx++) {
-      const dateIso = studyDates[dayIdx];
-      for (const videoIdx of partitions[dayIdx]) {
-        const v = autoQueue[videoIdx];
-        const eff = effDurations[videoIdx];
-        pushSegmentToDay(dateIso, {
-          video: v,
-          startSeconds: 0,
-          endSeconds: v.durationSeconds,
-          rawSeconds: v.durationSeconds,
-          effectiveSeconds: eff,
-          partIndex: 1,
-          totalParts: 1,
-        });
+    const autoItems = autoQueue
+      .map((v) => {
+        const startRaw = v.completed
+          ? v.durationSeconds
+          : Math.min(v.durationSeconds, Math.max(0, v.watchedSeconds || 0));
+        const remRaw = Math.max(0, v.durationSeconds - startRaw);
+        const eff = remRaw > 0 ? getEffectiveVideoSeconds(remRaw, plan) : 0;
+        return { video: v, startRaw, remRaw, eff };
+      })
+      .filter((item) => item.remRaw > 0);
+
+    if (autoItems.length > 0) {
+      const todayDoneSeconds = dayLoadSeconds.get(todayIso) || 0;
+      const totalRemEff = autoItems.reduce((sum, item) => sum + item.eff, 0);
+      const idealDailySeconds = (todayDoneSeconds + totalRemEff) / targetDayCount;
+
+      let partitionStartDate = effectiveStart;
+      let partitionDayCount = targetDayCount;
+      let firstDayBaseLoad = 0;
+
+      if (effectiveStart === todayIso && todayDoneSeconds > 0) {
+        if (targetDayCount > 1 && todayDoneSeconds >= idealDailySeconds * 0.85) {
+          partitionStartDate = nextValidStudyDate(addDaysIso(todayIso, 1), plan.studyDays);
+          partitionDayCount = targetDayCount - 1;
+        } else {
+          firstDayBaseLoad = todayDoneSeconds;
+        }
+      }
+
+      const effDurations = autoItems.map((item) => item.eff);
+      const partitions = partitionVideosBalanced(effDurations, partitionDayCount, firstDayBaseLoad);
+      const studyDates = getStudyDatesSequence(
+        partitionStartDate,
+        plan.studyDays,
+        partitions.length
+      );
+
+      for (let dayIdx = 0; dayIdx < partitions.length; dayIdx++) {
+        const dateIso = studyDates[dayIdx];
+        for (const itemIdx of partitions[dayIdx]) {
+          const item = autoItems[itemIdx];
+          pushSegmentToDay(dateIso, {
+            video: item.video,
+            startSeconds: item.startRaw,
+            endSeconds: item.video.durationSeconds,
+            rawSeconds: item.remRaw,
+            effectiveSeconds: item.eff,
+            partIndex: 1,
+            totalParts: 1,
+          });
+        }
       }
     }
   } else {
@@ -338,23 +473,36 @@ export function generateStudySchedule(
     const minSliceEff = Math.min(15 * 60, Math.max(5 * 60, Math.round(dailyBudgetSeconds * 0.35)));
     const minTailEff = Math.min(10 * 60, Math.max(3 * 60, Math.round(dailyBudgetSeconds * 0.25)));
 
+    const isPastQuotaSatisfied = (dateIso: string, load: number): boolean =>
+      dateIso < todayIso && load >= dailyBudgetSeconds * 0.85;
+
+    const isDayFull = (dateIso: string, minRequiredEff: number): boolean => {
+      const load = dayLoadSeconds.get(dateIso) || 0;
+      if (load >= dailyBudgetSeconds || isPastQuotaSatisfied(dateIso, load)) return true;
+      return load > 0 && dailyBudgetSeconds - load < minRequiredEff;
+    };
+
     let cursorDate = nextValidStudyDate(baseStart, plan.studyDays);
 
     for (const video of autoQueue) {
       const startRaw = video.completed
-        ? 0
+        ? video.durationSeconds
         : Math.min(video.durationSeconds, Math.max(0, video.watchedSeconds || 0));
       const remRaw = Math.max(0, video.durationSeconds - startRaw);
-      const effSec = remRaw > 0 ? Math.round(remRaw / speed) + bufferSec : 0;
+      if (remRaw <= 0) continue;
+      const effSec = Math.round(remRaw / speed) + bufferSec;
 
       if (effSec <= softBudget) {
         let safety = 0;
         while (safety < 730) {
           safety++;
           const currentLoad = dayLoadSeconds.get(cursorDate) || 0;
-          const existingCount = segmentBuckets.get(cursorDate)?.length || 0;
 
-          if (existingCount === 0 || currentLoad + effSec <= softBudget) {
+          if (
+            currentLoad < dailyBudgetSeconds &&
+            !isPastQuotaSatisfied(cursorDate, currentLoad) &&
+            (currentLoad === 0 || currentLoad + effSec <= softBudget)
+          ) {
             pushSegmentToDay(cursorDate, {
               video,
               startSeconds: startRaw,
@@ -377,8 +525,9 @@ export function generateStudySchedule(
       }
 
       // Long video exceeds daily budget: split remaining watch range cleanly across study days
-      const initialLoad = dayLoadSeconds.get(cursorDate) || 0;
-      if (initialLoad > 0 && dailyBudgetSeconds - initialLoad < minSliceEff) {
+      let skipGuard = 0;
+      while (isDayFull(cursorDate, minSliceEff) && skipGuard < 730) {
+        skipGuard++;
         cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
       }
 
@@ -394,16 +543,21 @@ export function generateStudySchedule(
       let partGuard = 0;
       while (cursorRaw < video.durationSeconds && partGuard < 180) {
         partGuard += 1;
+        let innerSkipGuard = 0;
+        while (isDayFull(cursorDate, minSliceEff) && innerSkipGuard < 730) {
+          innerSkipGuard++;
+          cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+        }
+
         const currentLoad = dayLoadSeconds.get(cursorDate) || 0;
-        const currentCount = segmentBuckets.get(cursorDate)?.length || 0;
-        const availableEff = Math.max(minSliceEff, dailyBudgetSeconds - currentLoad);
+        const availableEff = Math.max(0, dailyBudgetSeconds - currentLoad);
         const remainingRaw = video.durationSeconds - cursorRaw;
         const partBuffer = parts.length === 0 ? bufferSec : 0;
         const remainingEff = Math.round(remainingRaw / speed) + partBuffer;
 
         if (
           remainingEff <= availableEff + minTailEff ||
-          (currentCount === 0 && remainingEff <= softBudget) ||
+          (currentLoad === 0 && remainingEff <= softBudget) ||
           remainingRaw <= 60
         ) {
           parts.push({
@@ -453,9 +607,29 @@ export function generateStudySchedule(
     }
   }
 
-  // 3. Build sorted ScheduledDay array
+  // 2.5 Normalize partIndex / totalParts across any video that spans multiple segments (including checked parts today)
   const sortedDates = Array.from(segmentBuckets.keys()).sort();
+  const segmentsByVideoId = new Map<string, ScheduledVideoSegment[]>();
+  for (const date of sortedDates) {
+    for (const seg of segmentBuckets.get(date) || []) {
+      const arr = segmentsByVideoId.get(seg.video.id);
+      if (arr) {
+        arr.push(seg);
+      } else {
+        segmentsByVideoId.set(seg.video.id, [seg]);
+      }
+    }
+  }
+  for (const list of segmentsByVideoId.values()) {
+    if (list.length > 1) {
+      for (let i = 0; i < list.length; i++) {
+        list[i].partIndex = i + 1;
+        list[i].totalParts = list.length;
+      }
+    }
+  }
 
+  // 3. Build sorted ScheduledDay array
   return sortedDates.map((date) => {
     const segments = segmentBuckets.get(date) || [];
     const seenVideoIds = new Set<string>();
@@ -468,7 +642,7 @@ export function generateStudySchedule(
     }
     const rawTotalSeconds = segments.reduce((acc, seg) => acc + seg.rawSeconds, 0);
     const effectiveTotalSeconds = segments.reduce((acc, seg) => acc + seg.effectiveSeconds, 0);
-    const completedCount = segments.filter((seg) => seg.video.completed).length;
+    const completedCount = segments.filter((seg) => isScheduledSegmentCompleted(seg)).length;
     const dt = parseIsoDate(date);
 
     return {
@@ -508,7 +682,9 @@ export function computeSchedulePaceSummary(
       paceLabel: 'Serbest çalışma',
     };
   }
-  const remainingDays = schedule.filter((d) => d.videos.some((v) => !v.completed));
+  const remainingDays = schedule.filter((d) =>
+    d.segments.some((seg) => !isScheduledSegmentCompleted(seg))
+  );
 
   if (remainingDays.length === 0) {
     return {
@@ -529,7 +705,7 @@ export function computeSchedulePaceSummary(
   let totalRemainingEffSec = 0;
 
   for (const day of remainingDays) {
-    const remSegments = day.segments.filter((seg) => !seg.video.completed);
+    const remSegments = day.segments.filter((seg) => !isScheduledSegmentCompleted(seg));
     const effSec = remSegments.reduce((sum, seg) => sum + seg.effectiveSeconds, 0);
     totalRemainingEffSec += effSec;
     dayCounts.push(remSegments.length);
@@ -564,14 +740,20 @@ export function computeSchedulePaceSummary(
  * Recommends a practical active study days count (~55 min/day) for a playlist.
  */
 export function computeSuggestedTargetDays(
-  videos: Array<Pick<VideoItem, 'durationSeconds' | 'completed'>>,
+  videos: Array<Pick<VideoItem, 'durationSeconds' | 'completed'> & { watchedSeconds?: number }>,
   plan: Pick<StudyPlanSettings, 'playbackSpeed' | 'bufferMinutesPerVideo'>
 ): number {
   const remaining = videos.filter((v) => !v.completed);
   if (remaining.length === 0) return DEFAULT_TARGET_DAYS;
 
   const totalMinutes =
-    remaining.reduce((sum, v) => sum + getEffectiveVideoSeconds(v.durationSeconds, plan), 0) / 60;
+    remaining.reduce((sum, v) => {
+      const remRaw = Math.max(
+        0,
+        v.durationSeconds - Math.min(v.durationSeconds, Math.max(0, v.watchedSeconds || 0))
+      );
+      return sum + (remRaw > 0 ? getEffectiveVideoSeconds(remRaw, plan) : 0);
+    }, 0) / 60;
   const roughDays = Math.round(totalMinutes / 55);
   return Math.max(1, Math.min(remaining.length, Math.min(30, Math.max(3, roughDays))));
 }
@@ -642,9 +824,16 @@ export function computeCourseMetrics(
 
   const todayEntry = schedule.find((d) => d.isToday);
   const todayVideos = todayEntry ? todayEntry.videos : [];
-  const overdueVideos = schedule
-    .filter((d) => d.isPast)
-    .flatMap((d) => d.videos.filter((v) => !v.completed));
+  const overdueVideoMap = new Map<string, VideoItem>();
+  for (const d of schedule) {
+    if (!d.isPast) continue;
+    for (const seg of d.segments) {
+      if (!isScheduledSegmentCompleted(seg) && !overdueVideoMap.has(seg.video.id)) {
+        overdueVideoMap.set(seg.video.id, seg.video);
+      }
+    }
+  }
+  const overdueVideos = Array.from(overdueVideoMap.values());
 
   return {
     totalVideos,
@@ -668,33 +857,30 @@ export const MAX_DAILY_MINUTES = 480;
 export const DAILY_MINUTES_STEP = 5;
 
 /**
- * Returns true if the generated schedule contains at least one incomplete video
+ * Returns true if the generated schedule contains at least one incomplete segment
  * scheduled before today (`isPast`).
  */
 export function hasOverdueScheduleVideos(schedule: ScheduledDay[]): boolean {
-  return schedule.some((day) => day.isPast && day.videos.some((video) => !video.completed));
+  return schedule.some(
+    (day) => day.isPast && day.segments.some((seg) => !isScheduledSegmentCompleted(seg))
+  );
 }
 
 /**
  * Reschedules overdue incomplete videos in a course so nothing incomplete
  * remains scheduled before `todayIso`.
- * - Preserves completed videos (`completedAt` and completed past days stay intact).
- * - Preserves future manual overrides (`>= todayIso`) and completed-video overrides.
- * - Clears past manual overrides (`< todayIso`) on incomplete videos.
- * - Advances `plan.startDate` to `todayIso` if it is in the past.
- * - In `'date'` mode, advances a past `targetEndDate` and syncs `dailyMinutes` pace
- *   for `'days'`/`'date'` modes.
  */
 export function replanOverdueCourse(
   course: CoursePlaylist,
-  todayIso: string = getTodayIso()
+  todayIso: string = getTodayIso(),
+  options?: GenerateScheduleOptions
 ): CoursePlaylist {
   const goalMode = course.plan.goalMode ?? 'minutes';
   if (goalMode === 'free' || course.videos.length === 0) {
     return course;
   }
 
-  const currentSchedule = generateStudySchedule(course, todayIso);
+  const currentSchedule = generateStudySchedule(course, todayIso, options);
   if (!hasOverdueScheduleVideos(currentSchedule)) {
     return course;
   }
@@ -739,7 +925,7 @@ export function replanOverdueCourse(
   };
 
   if (goalMode === 'days' || goalMode === 'date') {
-    const nextSchedule = generateStudySchedule(candidate, todayIso);
+    const nextSchedule = generateStudySchedule(candidate, todayIso, options);
     const nextPace = computeSchedulePaceSummary(candidate, nextSchedule);
     if (nextPace.avgMinutesPerDay > 0) {
       const syncedDaily = Math.max(15, Math.min(600, nextPace.avgMinutesPerDay));
@@ -756,4 +942,73 @@ export function replanOverdueCourse(
 
   return candidate;
 }
+
+/**
+ * Scopes global `dailyLog[todayIso]` and `checkedSegmentsToday` to a single target course
+ * so studying or completing items in another course does not drain this course's daily budget.
+ */
+export function scopeScheduleOptionsForCourse(
+  courses: CoursePlaylist[],
+  targetCourseId: string,
+  todayIso: string,
+  options?: GenerateScheduleOptions
+): GenerateScheduleOptions | undefined {
+  if (!options) return undefined;
+  const scopedChecked = options.checkedSegmentsToday?.filter(
+    (entry) => !entry.courseId || entry.courseId === targetCourseId
+  );
+  const dailyLog = options.dailyLog;
+  const todayEntry = dailyLog?.[todayIso];
+  if (!todayEntry || todayEntry.minutes <= 0) {
+    return {
+      dailyLog,
+      checkedSegmentsToday: scopedChecked,
+    };
+  }
+
+  let otherAttributedMinutes = 0;
+  for (const other of courses) {
+    if (other.deletedAt || other.id === targetCourseId) continue;
+    const sessionMins = Math.max(0, options.courseTodayMinutes?.[other.id] ?? 0);
+    let completedTodaySecs = 0;
+    for (const v of other.videos) {
+      if (v.completed && v.completedAt === todayIso) {
+        completedTodaySecs += getEffectiveVideoSeconds(v.durationSeconds, other.plan);
+      }
+    }
+    let checkedTodaySecs = 0;
+    if (options.checkedSegmentsToday) {
+      for (const e of options.checkedSegmentsToday) {
+        if (e.dateIso === todayIso && e.courseId === other.id) {
+          checkedTodaySecs += getEffectiveVideoSeconds(
+            Math.max(0, e.endSeconds - e.startSeconds),
+            other.plan
+          );
+        }
+      }
+    }
+    const derivedMins = Math.round((completedTodaySecs + checkedTodaySecs) / 60);
+    otherAttributedMinutes += sessionMins > 0 ? sessionMins : derivedMins;
+  }
+
+  if (otherAttributedMinutes <= 0) {
+    return {
+      dailyLog,
+      checkedSegmentsToday: scopedChecked,
+    };
+  }
+
+  const scopedTodayMinutes = Math.max(0, todayEntry.minutes - otherAttributedMinutes);
+  return {
+    dailyLog: {
+      ...dailyLog,
+      [todayIso]: {
+        minutes: scopedTodayMinutes,
+        completedVideos: todayEntry.completedVideos,
+      },
+    },
+    checkedSegmentsToday: scopedChecked,
+  };
+}
+
 

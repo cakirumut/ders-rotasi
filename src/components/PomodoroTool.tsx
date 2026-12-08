@@ -29,6 +29,7 @@ import {
   type PomodoroMode,
 } from '../utils/pomodoro';
 import { formatDurationTurkish } from '../utils/playlistParser';
+import type { CheckedSegmentOverride, ScheduleDailyLog } from '../utils/scheduler';
 import {
   buildTodayDashboardData,
   getEffectiveRemainingForVideo,
@@ -42,6 +43,9 @@ interface PomodoroToolProps {
   timer: UsePomodoroTimerResult;
   courses: CoursePlaylist[];
   activeCourseId: string | null;
+  dailyLog?: ScheduleDailyLog;
+  checkedSegmentsToday?: CheckedSegmentOverride[];
+  courseTodayMinutes?: Record<string, number>;
   onOpenVideoInStudio?: (courseId: string, videoId: string) => void;
 }
 
@@ -84,6 +88,9 @@ export const PomodoroTool = memo(function PomodoroTool({
   timer,
   courses,
   activeCourseId,
+  dailyLog,
+  checkedSegmentsToday,
+  courseTodayMinutes,
   onOpenVideoInStudio,
 }: PomodoroToolProps) {
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -98,8 +105,13 @@ export const PomodoroTool = memo(function PomodoroTool({
 
   const todayIso = useTodayIso();
   const todayData = useMemo(
-    () => buildTodayDashboardData(courses, activeCourseId, todayIso),
-    [courses, activeCourseId, todayIso]
+    () =>
+      buildTodayDashboardData(courses, activeCourseId, todayIso, {
+        dailyLog,
+        checkedSegmentsToday,
+        courseTodayMinutes,
+      }),
+    [courses, activeCourseId, todayIso, dailyLog, checkedSegmentsToday, courseTodayMinutes]
   );
 
   const todayVideoIdsByCourse = useMemo(() => {

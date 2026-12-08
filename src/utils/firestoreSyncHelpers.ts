@@ -497,14 +497,11 @@ export function parseCloudSnapshot(
     : [];
   const categories = normalizeCategories(rawCategories);
 
-  const updatedAtIso =
-    extractIsoFromTimestamp(profileData?.updatedAt) ??
-    courseDocEntries
-      .map((entry) => extractIsoFromTimestamp(entry.data.updatedAt))
-      .filter((ts): ts is string => ts !== null)
-      .sort()
-      .pop() ??
-    null;
+  const updatedAtCandidates = [
+    extractIsoFromTimestamp(profileData?.updatedAt),
+    ...courseDocEntries.map((entry) => extractIsoFromTimestamp(entry.data.updatedAt)),
+  ].filter((ts): ts is string => ts !== null);
+  const updatedAtIso = updatedAtCandidates.sort().pop() ?? null;
 
   return {
     status: 'ok',
@@ -537,4 +534,558 @@ export function formatCloudTimeTurkish(iso: string | null | undefined): string {
   } catch {
     return iso;
   }
+}
+
+function pickThreeWay<T>(
+  baseVal: T,
+  localVal: T,
+  remoteVal: T,
+  hasBaseline: boolean,
+  isEqual: (a: T, b: T) => boolean = (a, b) => a === b
+): T {
+  if (!hasBaseline) {
+    return remoteVal;
+  }
+  const localChanged = !isEqual(localVal, baseVal);
+  const remoteChanged = !isEqual(remoteVal, baseVal);
+  if (localChanged && !remoteChanged) return localVal;
+  if (!localChanged && remoteChanged) return remoteVal;
+  if (localChanged && remoteChanged) return localVal;
+  return remoteVal;
+}
+
+function mergeCategoriesThreeWay(
+  baseCats: string[] | undefined,
+  localCats: string[],
+  remoteCats: string[],
+  usedByCourses: string[]
+): string[] {
+  const hasBase = Array.isArray(baseCats);
+  const baseKeys = new Set((baseCats ?? []).map((c) => c.trim().toLocaleLowerCase('tr-TR')));
+  const localKeys = new Set(localCats.map((c) => c.trim().toLocaleLowerCase('tr-TR')));
+  const remoteKeys = new Set(remoteCats.map((c) => c.trim().toLocaleLowerCase('tr-TR')));
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (cat: string) => {
+    const cleaned = cat.trim().slice(0, 40);
+    if (!cleaned) return;
+    const key = cleaned.toLocaleLowerCase('tr-TR');
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(cleaned);
+  };
+
+  for (const cat of remoteCats) {
+    const key = cat.trim().toLocaleLowerCase('tr-TR');
+    if (hasBase && baseKeys.has(key) && !localKeys.has(key)) {
+      continue;
+    }
+    pushUnique(cat);
+  }
+
+  for (const cat of localCats) {
+    const key = cat.trim().toLocaleLowerCase('tr-TR');
+    if (hasBase && baseKeys.has(key) && !remoteKeys.has(key)) {
+      continue;
+    }
+    pushUnique(cat);
+  }
+
+  for (const cat of usedByCourses) {
+    pushUnique(cat);
+  }
+
+  return normalizeCategories(out);
+}
+
+function mergeDailyLogThreeWay(
+  baseLog: StudyAppState['dailyLog'] | undefined,
+  localLog: StudyAppState['dailyLog'],
+  remoteLog: StudyAppState['dailyLog']
+): StudyAppState['dailyLog'] {
+  const hasBase = Boolean(baseLog);
+  const dates = new Set<string>([
+    ...Object.keys(baseLog ?? {}),
+    ...Object.keys(localLog),
+    ...Object.keys(remoteLog),
+  ]);
+
+  const merged: StudyAppState['dailyLog'] = {};
+  for (const date of dates) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const b = baseLog?.[date];
+    const l = localLog[date];
+    const r = remoteLog[date];
+
+    const bMin = b?.minutes ?? 0;
+    const lMin = l?.minutes ?? 0;
+    const rMin = r?.minutes ?? 0;
+
+    let minutes: number;
+    if (!hasBase) {
+      minutes = Math.max(lMin, rMin);
+    } else if (lMin === bMin) {
+      minutes = rMin;
+    } else if (rMin === bMin) {
+      minutes = lMin;
+    } else {
+      minutes = Math.max(0, bMin + (lMin - bMin) + (rMin - bMin));
+    }
+
+    const bComp = b?.completedVideos ?? 0;
+    const lComp = l?.completedVideos ?? 0;
+    const rComp = r?.completedVideos ?? 0;
+
+    let completedVideos: number;
+    if (!hasBase) {
+      completedVideos = Math.max(lComp, rComp);
+    } else if (lComp === bComp) {
+      completedVideos = rComp;
+    } else if (rComp === bComp) {
+      completedVideos = lComp;
+    } else {
+      completedVideos = Math.max(0, bComp + (lComp - bComp) + (rComp - bComp));
+    }
+
+    if (minutes > 0 || completedVideos > 0) {
+      merged[date] = { minutes, completedVideos };
+    }
+  }
+
+  return normalizeDailyLog(merged);
+}
+
+function mergeBookmarksThreeWay(
+  baseList: VideoItem['bookmarks'] | undefined,
+  localList: VideoItem['bookmarks'] | undefined,
+  remoteList: VideoItem['bookmarks'] | undefined,
+  hasBase: boolean
+): NonNullable<VideoItem['bookmarks']> {
+  const baseMap = new Map((baseList ?? []).map((b) => [b.id, b]));
+  const localMap = new Map((localList ?? []).map((b) => [b.id, b]));
+  const remoteMap = new Map((remoteList ?? []).map((b) => [b.id, b]));
+
+  const allIds = new Set<string>([...remoteMap.keys(), ...localMap.keys()]);
+  const out: NonNullable<VideoItem['bookmarks']> = [];
+
+  for (const id of allIds) {
+    const b = baseMap.get(id);
+    const l = localMap.get(id);
+    const r = remoteMap.get(id);
+
+    if (l && r) {
+      const note = pickThreeWay(b?.note ?? '', l.note, r.note, hasBase && Boolean(b));
+      const timeSeconds = pickThreeWay(
+        b?.timeSeconds ?? r.timeSeconds,
+        l.timeSeconds,
+        r.timeSeconds,
+        hasBase && Boolean(b)
+      );
+      out.push({
+        id,
+        timeSeconds,
+        note,
+        ...(l.createdAt || r.createdAt ? { createdAt: r.createdAt ?? l.createdAt } : {}),
+      });
+    } else if (l && !r) {
+      if (!hasBase || !b) {
+        out.push(l);
+      } else if (b.note !== l.note || b.timeSeconds !== l.timeSeconds) {
+        out.push(l);
+      }
+    } else if (!l && r) {
+      if (!hasBase || !b) {
+        out.push(r);
+      } else if (b.note !== r.note || b.timeSeconds !== r.timeSeconds) {
+        out.push(r);
+      }
+    }
+  }
+
+  return out
+    .sort((a, b) => a.timeSeconds - b.timeSeconds)
+    .slice(0, 50);
+}
+
+function mergeVideoItemsThreeWay(
+  baseV: VideoItem | undefined,
+  localV: VideoItem,
+  remoteV: VideoItem,
+  hasBaseCourse: boolean
+): VideoItem {
+  const hasBase = hasBaseCourse && Boolean(baseV);
+
+  const durationSeconds = pickThreeWay(
+    baseV?.durationSeconds ?? remoteV.durationSeconds,
+    localV.durationSeconds,
+    remoteV.durationSeconds,
+    hasBase
+  );
+  const title = pickThreeWay(baseV?.title ?? remoteV.title, localV.title, remoteV.title, hasBase);
+  const channel = pickThreeWay(
+    baseV?.channel ?? remoteV.channel,
+    localV.channel,
+    remoteV.channel,
+    hasBase
+  );
+  const thumbnailUrl = pickThreeWay(
+    baseV?.thumbnailUrl ?? remoteV.thumbnailUrl,
+    localV.thumbnailUrl,
+    remoteV.thumbnailUrl,
+    hasBase
+  );
+  const youtubeId = pickThreeWay(
+    baseV?.youtubeId ?? remoteV.youtubeId,
+    localV.youtubeId,
+    remoteV.youtubeId,
+    hasBase
+  );
+
+  // Merge watch progress
+  const localProgSame =
+    hasBase &&
+    Boolean(localV.completed) === Boolean(baseV?.completed) &&
+    (localV.watchedSeconds || 0) === (baseV?.watchedSeconds || 0) &&
+    (localV.completedAt ?? undefined) === (baseV?.completedAt ?? undefined);
+  const remoteProgSame =
+    hasBase &&
+    Boolean(remoteV.completed) === Boolean(baseV?.completed) &&
+    (remoteV.watchedSeconds || 0) === (baseV?.watchedSeconds || 0) &&
+    (remoteV.completedAt ?? undefined) === (baseV?.completedAt ?? undefined);
+
+  let completed: boolean;
+  let completedAt: string | undefined;
+  let watchedSeconds: number;
+
+  if (localProgSame) {
+    completed = Boolean(remoteV.completed);
+    completedAt = remoteV.completedAt;
+    watchedSeconds = remoteV.watchedSeconds;
+  } else if (remoteProgSame) {
+    completed = Boolean(localV.completed);
+    completedAt = localV.completedAt;
+    watchedSeconds = localV.watchedSeconds;
+  } else if (localV.completed || remoteV.completed) {
+    completed = true;
+    watchedSeconds = durationSeconds;
+    completedAt = localV.completedAt ?? remoteV.completedAt;
+  } else {
+    completed = false;
+    completedAt = undefined;
+    watchedSeconds = Math.min(
+      durationSeconds,
+      Math.max(localV.watchedSeconds || 0, remoteV.watchedSeconds || 0)
+    );
+  }
+
+  // Merge notes
+  const bNote = baseV?.notes ?? '';
+  const lNote = localV.notes ?? '';
+  const rNote = remoteV.notes ?? '';
+  let notes: string;
+  if (!hasBase) {
+    if (lNote === rNote) notes = lNote;
+    else if (!lNote) notes = rNote;
+    else if (!rNote) notes = lNote;
+    else notes = `${rNote}\n---\n${lNote}`.slice(0, 4000);
+  } else if (lNote === bNote) {
+    notes = rNote;
+  } else if (rNote === bNote || lNote === rNote) {
+    notes = lNote;
+  } else if (!lNote) {
+    notes = rNote;
+  } else if (!rNote) {
+    notes = lNote;
+  } else {
+    notes = `${rNote}\n---\n${lNote}`.slice(0, 4000);
+  }
+
+  // Merge bookmarks & bookmarked flag
+  const mergedBookmarks = mergeBookmarksThreeWay(
+    baseV?.bookmarks,
+    localV.bookmarks,
+    remoteV.bookmarks,
+    hasBase
+  );
+  const bookmarkedChangedLocal = hasBase && Boolean(localV.bookmarked) !== Boolean(baseV?.bookmarked);
+  const bookmarkedChangedRemote =
+    hasBase && Boolean(remoteV.bookmarked) !== Boolean(baseV?.bookmarked);
+  const bookmarked =
+    mergedBookmarks.length > 0 ||
+    (bookmarkedChangedLocal && !bookmarkedChangedRemote
+      ? Boolean(localV.bookmarked)
+      : !bookmarkedChangedLocal && bookmarkedChangedRemote
+        ? Boolean(remoteV.bookmarked)
+        : Boolean(localV.bookmarked || remoteV.bookmarked));
+
+  return {
+    id: remoteV.id,
+    title,
+    durationSeconds,
+    watchedSeconds: completed ? durationSeconds : Math.max(0, Math.min(durationSeconds, watchedSeconds)),
+    completed,
+    ...(completed && completedAt ? { completedAt } : {}),
+    notes,
+    ...(bookmarked ? { bookmarked: true } : {}),
+    ...(mergedBookmarks.length > 0 ? { bookmarks: mergedBookmarks } : {}),
+    ...(youtubeId ? { youtubeId } : {}),
+    ...(channel ? { channel } : {}),
+    ...(thumbnailUrl ? { thumbnailUrl } : {}),
+  };
+}
+
+function mergeCourseThreeWay(
+  baseC: CoursePlaylist | undefined,
+  localC: CoursePlaylist,
+  remoteC: CoursePlaylist,
+  hasBaseline: boolean
+): CoursePlaylist {
+  const hasBase = hasBaseline && Boolean(baseC);
+  if (hasBase && baseC) {
+    if (stableCourseFingerprint(localC) === stableCourseFingerprint(baseC)) {
+      return remoteC;
+    }
+    if (stableCourseFingerprint(remoteC) === stableCourseFingerprint(baseC)) {
+      return localC;
+    }
+  }
+
+  const bPlan = baseC?.plan;
+  const lPlan = localC.plan;
+  const rPlan = remoteC.plan;
+  const sameDays = (a: number[], b: number[]) =>
+    a.length === b.length && [...a].sort().every((v, idx) => v === [...b].sort()[idx]);
+
+  const mergedPlan: CoursePlaylist['plan'] = {
+    dailyMinutes: pickThreeWay(
+      bPlan?.dailyMinutes ?? rPlan.dailyMinutes,
+      lPlan.dailyMinutes,
+      rPlan.dailyMinutes,
+      hasBase
+    ),
+    goalMode: pickThreeWay(bPlan?.goalMode, lPlan.goalMode, rPlan.goalMode, hasBase),
+    targetDays: pickThreeWay(bPlan?.targetDays, lPlan.targetDays, rPlan.targetDays, hasBase),
+    targetEndDate: pickThreeWay(
+      bPlan?.targetEndDate,
+      lPlan.targetEndDate,
+      rPlan.targetEndDate,
+      hasBase
+    ),
+    studyDays: pickThreeWay(
+      bPlan?.studyDays ?? rPlan.studyDays,
+      lPlan.studyDays,
+      rPlan.studyDays,
+      hasBase,
+      sameDays
+    ),
+    playbackSpeed: pickThreeWay(
+      bPlan?.playbackSpeed ?? rPlan.playbackSpeed,
+      lPlan.playbackSpeed,
+      rPlan.playbackSpeed,
+      hasBase
+    ),
+    startDate: pickThreeWay(
+      bPlan?.startDate ?? rPlan.startDate,
+      lPlan.startDate,
+      rPlan.startDate,
+      hasBase
+    ),
+    bufferMinutesPerVideo: pickThreeWay(
+      bPlan?.bufferMinutesPerVideo ?? rPlan.bufferMinutesPerVideo,
+      lPlan.bufferMinutesPerVideo,
+      rPlan.bufferMinutesPerVideo,
+      hasBase
+    ),
+  };
+
+  // Merge manualDayOverrides
+  const bOverrides = baseC?.manualDayOverrides ?? {};
+  const lOverrides = localC.manualDayOverrides ?? {};
+  const rOverrides = remoteC.manualDayOverrides ?? {};
+  const overrideKeys = new Set([
+    ...Object.keys(bOverrides),
+    ...Object.keys(lOverrides),
+    ...Object.keys(rOverrides),
+  ]);
+  const mergedOverrides: Record<string, string> = {};
+  for (const k of overrideKeys) {
+    const picked = pickThreeWay(bOverrides[k], lOverrides[k], rOverrides[k], hasBase);
+    if (picked) {
+      mergedOverrides[k] = picked;
+    }
+  }
+
+  // Merge videos preserving remote order + local additions
+  const bVideoMap = new Map((baseC?.videos ?? []).map((v) => [v.id, v]));
+  const lVideoMap = new Map(localC.videos.map((v) => [v.id, v]));
+
+  const mergedVideos: VideoItem[] = [];
+  const addedVideoIds = new Set<string>();
+
+  for (const rVid of remoteC.videos) {
+    const bVid = bVideoMap.get(rVid.id);
+    const lVid = lVideoMap.get(rVid.id);
+    if (lVid) {
+      mergedVideos.push(mergeVideoItemsThreeWay(bVid, lVid, rVid, hasBase));
+      addedVideoIds.add(rVid.id);
+    } else if (!hasBase || !bVid) {
+      mergedVideos.push(rVid);
+      addedVideoIds.add(rVid.id);
+    }
+  }
+
+  for (const lVid of localC.videos) {
+    if (addedVideoIds.has(lVid.id)) continue;
+    const bVid = bVideoMap.get(lVid.id);
+    if (!hasBase || !bVid) {
+      mergedVideos.push(lVid);
+      addedVideoIds.add(lVid.id);
+    }
+  }
+
+  // Deleted status: if both changed differently, prefer active (undefined) so neither side loses work
+  const localDeletedChanged = hasBase && (localC.deletedAt ?? null) !== (baseC?.deletedAt ?? null);
+  const remoteDeletedChanged = hasBase && (remoteC.deletedAt ?? null) !== (baseC?.deletedAt ?? null);
+  let deletedAt: string | undefined;
+  if (localDeletedChanged && !remoteDeletedChanged) {
+    deletedAt = localC.deletedAt;
+  } else if (!localDeletedChanged && remoteDeletedChanged) {
+    deletedAt = remoteC.deletedAt;
+  } else if (localDeletedChanged && remoteDeletedChanged) {
+    deletedAt = !localC.deletedAt || !remoteC.deletedAt ? undefined : localC.deletedAt;
+  } else {
+    deletedAt = remoteC.deletedAt ?? localC.deletedAt;
+  }
+
+  const lastWatchedRaw = pickThreeWay(
+    baseC?.lastWatchedVideoId,
+    localC.lastWatchedVideoId,
+    remoteC.lastWatchedVideoId,
+    hasBase
+  );
+  const lastWatchedVideoId =
+    lastWatchedRaw && mergedVideos.some((v) => v.id === lastWatchedRaw)
+      ? lastWatchedRaw
+      : undefined;
+
+  return {
+    id: remoteC.id,
+    title: pickThreeWay(baseC?.title ?? remoteC.title, localC.title, remoteC.title, hasBase),
+    category: pickThreeWay(
+      baseC?.category ?? remoteC.category,
+      localC.category,
+      remoteC.category,
+      hasBase
+    ),
+    createdAt: remoteC.createdAt || localC.createdAt,
+    videos: mergedVideos.slice(0, MAX_VIDEOS_PER_COURSE),
+    plan: mergedPlan,
+    manualDayOverrides: mergedOverrides,
+    ...(pickThreeWay(baseC?.channel, localC.channel, remoteC.channel, hasBase)
+      ? { channel: pickThreeWay(baseC?.channel, localC.channel, remoteC.channel, hasBase) }
+      : {}),
+    ...(pickThreeWay(baseC?.sourceUrl, localC.sourceUrl, remoteC.sourceUrl, hasBase)
+      ? { sourceUrl: pickThreeWay(baseC?.sourceUrl, localC.sourceUrl, remoteC.sourceUrl, hasBase) }
+      : {}),
+    ...(lastWatchedVideoId ? { lastWatchedVideoId } : {}),
+    ...(deletedAt ? { deletedAt } : {}),
+  };
+}
+
+/**
+ * Lossless 3-way merge of local unsynced changes onto a newer remote cloud snapshot,
+ * preserving remote updates while retaining unsynced local additions, watch progress,
+ * notes, bookmarks, plan changes, and dailyLog minutes.
+ */
+export function mergeStudyAppStates(
+  baseline: StudyAppState | null,
+  local: StudyAppState,
+  remote: StudyAppState
+): StudyAppState {
+  const hasBaseline = baseline !== null;
+  const baseCourses = new Map((baseline?.courses ?? []).map((c) => [c.id, c]));
+  const localCourses = new Map(local.courses.map((c) => [c.id, c]));
+  const remoteCourses = new Map(remote.courses.map((c) => [c.id, c]));
+
+  const mergedCourses: CoursePlaylist[] = [];
+  const seenCourseIds = new Set<string>();
+
+  // Prepend newly added local-only courses so newly created playlists appear at the top
+  for (const lCourse of local.courses) {
+    if (!remoteCourses.has(lCourse.id) && (!hasBaseline || !baseCourses.has(lCourse.id))) {
+      mergedCourses.push(lCourse);
+      seenCourseIds.add(lCourse.id);
+    }
+  }
+
+  for (const rCourse of remote.courses) {
+    if (seenCourseIds.has(rCourse.id)) continue;
+    const bCourse = baseCourses.get(rCourse.id);
+    const lCourse = localCourses.get(rCourse.id);
+
+    if (lCourse) {
+      mergedCourses.push(mergeCourseThreeWay(bCourse, lCourse, rCourse, hasBaseline));
+      seenCourseIds.add(rCourse.id);
+    } else if (!hasBaseline || !bCourse) {
+      mergedCourses.push(rCourse);
+      seenCourseIds.add(rCourse.id);
+    } else if (stableCourseFingerprint(rCourse) !== stableCourseFingerprint(bCourse)) {
+      // Remote modified a course that local removed -> preserve remote edits
+      mergedCourses.push(rCourse);
+      seenCourseIds.add(rCourse.id);
+    }
+  }
+
+  // Keep any local courses that were modified locally even if removed remotely
+  for (const lCourse of local.courses) {
+    if (seenCourseIds.has(lCourse.id)) continue;
+    const bCourse = baseCourses.get(lCourse.id);
+    if (!hasBaseline || !bCourse || stableCourseFingerprint(lCourse) !== stableCourseFingerprint(bCourse)) {
+      mergedCourses.push(lCourse);
+      seenCourseIds.add(lCourse.id);
+    }
+  }
+
+  const finalCourses = mergedCourses.slice(0, 50);
+  const categories = mergeCategoriesThreeWay(
+    baseline?.categories,
+    local.categories,
+    remote.categories,
+    finalCourses.map((c) => c.category)
+  );
+  const dailyLog = mergeDailyLogThreeWay(baseline?.dailyLog, local.dailyLog, remote.dailyLog);
+
+  const activeSet = new Set(finalCourses.filter((c) => !c.deletedAt).map((c) => c.id));
+  const pickedActive = pickThreeWay(
+    baseline?.activeCourseId ?? null,
+    local.activeCourseId,
+    remote.activeCourseId,
+    hasBaseline
+  );
+  const activeCourseId =
+    pickedActive && activeSet.has(pickedActive)
+      ? pickedActive
+      : remote.activeCourseId && activeSet.has(remote.activeCourseId)
+        ? remote.activeCourseId
+        : local.activeCourseId && activeSet.has(local.activeCourseId)
+          ? local.activeCourseId
+          : finalCourses.find((c) => !c.deletedAt)?.id ?? null;
+
+  const theme = pickThreeWay(
+    baseline?.theme ?? remote.theme,
+    local.theme,
+    remote.theme,
+    hasBaseline
+  );
+
+  return {
+    version: 1,
+    courses: finalCourses,
+    activeCourseId,
+    categories,
+    dailyLog,
+    theme,
+    ...(remote.updatedAt ? { updatedAt: remote.updatedAt } : {}),
+  };
 }

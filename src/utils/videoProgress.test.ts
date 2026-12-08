@@ -8,6 +8,7 @@ import {
   computeCappedWallClockDeltaSeconds,
   computeRemainingCompletionMinutes,
   consumePendingWatchMinutes,
+  createToggleUndoStore,
   resolveBufferingPlaybackStatus,
   shouldAutoCompleteVideo,
 } from './videoProgress';
@@ -165,4 +166,160 @@ test('applyStudyMinutesLog increments dailyLog minutes cleanly for target date',
   assert.equal(next.dailyLog['2026-12-15'].minutes, 3);
   assert.equal(next.dailyLog['2026-12-15'].completedVideos, 0);
   assert.equal(applyStudyMinutesLog(next, 0, '2026-12-15'), next);
+});
+
+test('applyToggleVideoComplete on split segment stops at segment.endSeconds, logs only segment minutes, and restores prior watchedSeconds on undo', () => {
+  const base = createSeedState('2026-12-10');
+  const undoStore = createToggleUndoStore();
+  const longVideoCourse = {
+    ...base.courses[0],
+    id: 'course-split',
+    plan: {
+      ...base.courses[0].plan,
+      dailyMinutes: 90,
+      playbackSpeed: 1.25,
+    },
+    videos: [
+      {
+        id: 'split-1',
+        title: 'Uzun Ders',
+        durationSeconds: 11555,
+        watchedSeconds: 1200, // user already watched 20 min
+        completed: false,
+        notes: '',
+      },
+    ],
+  };
+  const state = {
+    ...base,
+    courses: [longVideoCourse],
+    activeCourseId: 'course-split',
+    dailyLog: { '2026-12-10': { minutes: 16, completedVideos: 0 } },
+  };
+
+  // Part 1: 0..6750 (remaining 6750 - 1200 = 5550s raw @ 1.25x = 4440s eff = 74 min)
+  const part1 = { startSeconds: 0, endSeconds: 6750, partIndex: 1, totalParts: 2 };
+  const afterPart1 = applyToggleVideoComplete(
+    state,
+    'course-split',
+    'split-1',
+    '2026-12-10',
+    part1,
+    undoStore
+  );
+  const vAfter1 = afterPart1.courses[0].videos[0];
+  assert.equal(vAfter1.completed, false);
+  assert.equal(vAfter1.completedAt, undefined);
+  assert.equal(vAfter1.watchedSeconds, 6750);
+  assert.equal(afterPart1.dailyLog['2026-12-10'].completedVideos, 0);
+  assert.equal(afterPart1.dailyLog['2026-12-10'].minutes, 16 + 74);
+
+  // Unticking Part 1 restores exact pre-tick watchedSeconds (1200) and reverts exact logged minutes
+  const undonePart1 = applyToggleVideoComplete(
+    afterPart1,
+    'course-split',
+    'split-1',
+    '2026-12-10',
+    part1,
+    undoStore
+  );
+  const vUndone1 = undonePart1.courses[0].videos[0];
+  assert.equal(vUndone1.completed, false);
+  assert.equal(vUndone1.watchedSeconds, 1200);
+  assert.deepEqual(undonePart1.dailyLog['2026-12-10'], { minutes: 16, completedVideos: 0 });
+
+  // Re-tick Part 1, then tick Part 2 (final segment 6750..11555 -> 4805s @ 1.25x = 64 min)
+  const reTick1 = applyToggleVideoComplete(
+    undonePart1,
+    'course-split',
+    'split-1',
+    '2026-12-10',
+    part1,
+    undoStore
+  );
+  const part2 = { startSeconds: 6750, endSeconds: 11555, partIndex: 2, totalParts: 2 };
+  const afterPart2 = applyToggleVideoComplete(
+    reTick1,
+    'course-split',
+    'split-1',
+    '2026-12-11',
+    part2,
+    undoStore
+  );
+  const vAfter2 = afterPart2.courses[0].videos[0];
+  assert.equal(vAfter2.completed, true);
+  assert.equal(vAfter2.watchedSeconds, 11555);
+  assert.equal(vAfter2.completedAt, '2026-12-11');
+  assert.equal(afterPart2.dailyLog['2026-12-11'].completedVideos, 1);
+  assert.equal(afterPart2.dailyLog['2026-12-11'].minutes, 64);
+
+  // Unticking Part 2 restores end of Part 1 (6750) instead of 0, and clears only Part 2's day log
+  const undonePart2 = applyToggleVideoComplete(
+    afterPart2,
+    'course-split',
+    'split-1',
+    '2026-12-11',
+    part2,
+    undoStore
+  );
+  assert.equal(undonePart2.courses[0].videos[0].completed, false);
+  assert.equal(undonePart2.courses[0].videos[0].watchedSeconds, 6750);
+  assert.equal(undonePart2.dailyLog['2026-12-11'], undefined);
+  assert.equal(undonePart2.dailyLog['2026-12-10'].minutes, 16 + 74);
+});
+
+test('applyToggleVideoComplete preserves previous watchedSeconds when unticking a partially watched whole video', () => {
+  const state = createSeedState('2026-12-10');
+  const undoStore = createToggleUndoStore();
+  const partialVideo = state.courses[0].videos[3]; // tm-4: watchedSeconds: 820, durationSeconds: 2340
+  assert.equal(partialVideo.watchedSeconds, 820);
+
+  const completed = applyToggleVideoComplete(
+    state,
+    state.courses[0].id,
+    partialVideo.id,
+    '2026-12-10',
+    undefined,
+    undoStore
+  );
+  assert.equal(completed.courses[0].videos[3].completed, true);
+  assert.equal(completed.courses[0].videos[3].watchedSeconds, 2340);
+
+  const unticked = applyToggleVideoComplete(
+    completed,
+    state.courses[0].id,
+    partialVideo.id,
+    '2026-12-10',
+    undefined,
+    undoStore
+  );
+  assert.equal(unticked.courses[0].videos[3].completed, false);
+  assert.equal(unticked.courses[0].videos[3].watchedSeconds, 820);
+  assert.deepEqual(unticked.dailyLog['2026-12-10'], state.dailyLog['2026-12-10']);
+
+  // Fallback without undoStore (e.g. reload) unticking a split segment restores segment.startSeconds
+  const splitCompletedState = {
+    ...state,
+    courses: [
+      {
+        ...state.courses[0],
+        videos: [
+          {
+            ...partialVideo,
+            durationSeconds: 10000,
+            watchedSeconds: 5000,
+            completed: false,
+          },
+        ],
+      },
+    ],
+  };
+  const fallbackUnticked = applyToggleVideoComplete(
+    splitCompletedState,
+    state.courses[0].id,
+    partialVideo.id,
+    '2026-12-10',
+    { startSeconds: 2500, endSeconds: 5000, partIndex: 2, totalParts: 4 }
+  );
+  assert.equal(fallbackUnticked.courses[0].videos[0].watchedSeconds, 2500);
 });

@@ -4,7 +4,10 @@ import {
   generateStudySchedule,
   getEffectiveVideoSeconds,
   getTodayIso,
+  isScheduledSegmentCompleted,
   parseIsoDate,
+  scopeScheduleOptionsForCourse,
+  type GenerateScheduleOptions,
 } from './scheduler';
 
 const TURKISH_MONTH_FULL = [
@@ -46,6 +49,7 @@ interface TodayScheduledVideoItem {
   video: VideoItem;
   effectiveSeconds: number;
   remainingEffectiveSeconds: number;
+  completed?: boolean;
   startSeconds?: number;
   endSeconds?: number;
   partIndex?: number;
@@ -133,7 +137,8 @@ function buildResumeTarget(course: CoursePlaylist, video: VideoItem): TodayResum
 export function buildTodayDashboardData(
   courses: CoursePlaylist[],
   activeCourseId: string | null,
-  todayIso: string = getTodayIso()
+  todayIso: string = getTodayIso(),
+  options?: GenerateScheduleOptions
 ): TodayDashboardData {
   const activeCourses = courses.filter((c) => !c.deletedAt);
   const plannableCourses = activeCourses.filter((c) => (c.plan.goalMode ?? 'minutes') !== 'free');
@@ -149,30 +154,63 @@ export function buildTodayDashboardData(
     totalPlannedVideosAcrossCourses += course.videos.length;
     remainingPlannedVideosAcrossCourses += course.videos.filter((v) => !v.completed).length;
 
-    const schedule = generateStudySchedule(course, todayIso);
+    const scopedOptions = scopeScheduleOptionsForCourse(
+      plannableCourses,
+      course.id,
+      todayIso,
+      options
+    );
+    const schedule = generateStudySchedule(course, todayIso, scopedOptions);
     for (const day of schedule) {
       if (day.isToday) {
         for (const seg of day.segments) {
           const isSplit = seg.totalParts > 1;
+          const isSegCompleted = isScheduledSegmentCompleted(seg);
+          const clampedWatched = Math.min(
+            seg.video.durationSeconds,
+            Math.max(0, seg.video.watchedSeconds || 0)
+          );
+          const segRemRaw = isSegCompleted
+            ? 0
+            : Math.max(0, seg.endSeconds - Math.max(seg.startSeconds, clampedWatched));
+          const segRemEff = isSegCompleted
+            ? 0
+            : isSplit
+              ? segRemRaw > 0
+                ? Math.max(1, getEffectiveVideoSeconds(segRemRaw, course.plan))
+                : 0
+              : getEffectiveRemainingForVideo(course, seg.video);
+
           todayItems.push({
             course,
             video: seg.video,
             effectiveSeconds: isSplit
               ? seg.effectiveSeconds
               : getEffectiveVideoSeconds(seg.video.durationSeconds, course.plan),
-            remainingEffectiveSeconds: isSplit
-              ? seg.video.completed
-                ? 0
-                : seg.effectiveSeconds
-              : getEffectiveRemainingForVideo(course, seg.video),
+            remainingEffectiveSeconds: segRemEff,
+            completed: isSegCompleted,
             ...(isSplit || seg.startSeconds > 0 ? { startSeconds: seg.startSeconds } : {}),
-            ...(isSplit ? { endSeconds: seg.endSeconds, partIndex: seg.partIndex, totalParts: seg.totalParts } : {}),
+            ...(isSplit
+              ? {
+                  endSeconds: seg.endSeconds,
+                  partIndex: seg.partIndex,
+                  totalParts: seg.totalParts,
+                }
+              : {}),
           });
         }
       } else if (day.isPast) {
         for (const seg of day.segments) {
-          if (seg.video.completed) continue;
+          if (isScheduledSegmentCompleted(seg)) continue;
           const isSplit = seg.totalParts > 1;
+          const clampedWatched = Math.min(
+            seg.video.durationSeconds,
+            Math.max(0, seg.video.watchedSeconds || 0)
+          );
+          const segRemRaw = Math.max(
+            0,
+            seg.endSeconds - Math.max(seg.startSeconds, clampedWatched)
+          );
           overdueItems.push({
             course,
             video: seg.video,
@@ -181,13 +219,22 @@ export function buildTodayDashboardData(
               ? seg.effectiveSeconds
               : getEffectiveVideoSeconds(seg.video.durationSeconds, course.plan),
             remainingEffectiveSeconds: isSplit
-              ? seg.effectiveSeconds
+              ? segRemRaw > 0
+                ? Math.max(1, getEffectiveVideoSeconds(segRemRaw, course.plan))
+                : 0
               : getEffectiveRemainingForVideo(course, seg.video),
+            completed: false,
             ...(isSplit || seg.startSeconds > 0 ? { startSeconds: seg.startSeconds } : {}),
-            ...(isSplit ? { endSeconds: seg.endSeconds, partIndex: seg.partIndex, totalParts: seg.totalParts } : {}),
+            ...(isSplit
+              ? {
+                  endSeconds: seg.endSeconds,
+                  partIndex: seg.partIndex,
+                  totalParts: seg.totalParts,
+                }
+              : {}),
           });
         }
-      } else if (day.date > todayIso && day.videos.some((v) => !v.completed)) {
+      } else if (day.date > todayIso && day.segments.some((seg) => !isScheduledSegmentCompleted(seg))) {
         if (!nextPlannedDate || day.date < nextPlannedDate) {
           nextPlannedDate = day.date;
         }
@@ -244,9 +291,9 @@ export function buildTodayDashboardData(
     }
   }
 
-  // 4. First incomplete video scheduled for today
+  // 4. First incomplete segment scheduled for today
   if (!resumeTarget) {
-    const firstTodayPending = todayItems.find((item) => !item.video.completed);
+    const firstTodayPending = todayItems.find((item) => !(item.completed ?? item.video.completed));
     if (firstTodayPending) {
       resumeTarget = buildResumeTarget(firstTodayPending.course, firstTodayPending.video);
     }
@@ -279,7 +326,7 @@ export function buildTodayDashboardData(
   for (const item of todayItems) {
     totalEffectiveSeconds += item.effectiveSeconds;
     remainingEffectiveSeconds += item.remainingEffectiveSeconds;
-    if (item.video.completed) {
+    if (item.completed ?? item.video.completed) {
       completedVideos += 1;
       completedEffectiveSeconds += item.effectiveSeconds;
     } else {

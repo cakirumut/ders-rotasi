@@ -37,6 +37,9 @@ import {
   getEffectiveVideoSeconds,
   getTodayIso,
   replanOverdueCourse,
+  scopeScheduleOptionsForCourse,
+  type CheckedSegmentOverride,
+  type GenerateScheduleOptions,
 } from './utils/scheduler';
 import { getEffectiveRemainingForVideo } from './utils/todaySummary';
 import { moveCourseInList, normalizeCourseCategory } from './utils/courseOrganization';
@@ -54,6 +57,9 @@ import {
   applyStudyMinutesLog,
   applyToggleVideoComplete,
   applyWatchedSecondsUpdate,
+  createToggleUndoStore,
+  type ToggleUndoStore,
+  type VideoToggleSegment,
 } from './utils/videoProgress';
 import {
   clearYouTubeAccessToken,
@@ -148,6 +154,88 @@ function ViewFallback() {
   );
 }
 
+const CHECKED_SEGMENTS_SESSION_KEY = 'dersrotasi.checked-segments.v1';
+const COURSE_TODAY_MINUTES_SESSION_KEY = 'dersrotasi.course-today-minutes.v1';
+const FOREGROUND_CLOUD_CHECK_THROTTLE_MS = 4000;
+
+interface CourseTodayMinutesSession {
+  dateIso: string;
+  byCourse: Record<string, number>;
+}
+
+function readCourseTodayMinutesSession(todayIso: string): CourseTodayMinutesSession {
+  if (typeof window === 'undefined') return { dateIso: todayIso, byCourse: {} };
+  try {
+    const raw = window.sessionStorage.getItem(COURSE_TODAY_MINUTES_SESSION_KEY);
+    if (!raw) return { dateIso: todayIso, byCourse: {} };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || parsed.dateIso !== todayIso || !parsed.byCourse) {
+      return { dateIso: todayIso, byCourse: {} };
+    }
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed.byCourse as Record<string, unknown>)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        clean[k] = v;
+      }
+    }
+    return { dateIso: todayIso, byCourse: clean };
+  } catch {
+    return { dateIso: todayIso, byCourse: {} };
+  }
+}
+
+function writeCourseTodayMinutesSession(session: CourseTodayMinutesSession): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (Object.keys(session.byCourse).length === 0) {
+      window.sessionStorage.removeItem(COURSE_TODAY_MINUTES_SESSION_KEY);
+    } else {
+      window.sessionStorage.setItem(COURSE_TODAY_MINUTES_SESSION_KEY, JSON.stringify(session));
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
+function readCheckedSegmentsSession(todayIso: string): CheckedSegmentOverride[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.sessionStorage.getItem(CHECKED_SEGMENTS_SESSION_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (entry): entry is CheckedSegmentOverride =>
+        Boolean(entry) &&
+        typeof entry === 'object' &&
+        entry.dateIso === todayIso &&
+        typeof entry.videoId === 'string' &&
+        (entry.courseId === undefined || typeof entry.courseId === 'string') &&
+        typeof entry.startSeconds === 'number' &&
+        Number.isFinite(entry.startSeconds) &&
+        entry.startSeconds >= 0 &&
+        typeof entry.endSeconds === 'number' &&
+        Number.isFinite(entry.endSeconds) &&
+        entry.endSeconds > entry.startSeconds
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeCheckedSegmentsSession(entries: CheckedSegmentOverride[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (entries.length === 0) {
+      window.sessionStorage.removeItem(CHECKED_SEGMENTS_SESSION_KEY);
+    } else {
+      window.sessionStorage.setItem(CHECKED_SEGMENTS_SESSION_KEY, JSON.stringify(entries));
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts
+  }
+}
+
 function createInitialClientState(): StudyAppState {
   const initial = createEmptySafeState();
   if (typeof window !== 'undefined') {
@@ -168,6 +256,11 @@ function createInitialClientState(): StudyAppState {
 export default function App() {
   const [state, setState] = useState<StudyAppState>(() => createInitialClientState());
   const todayIso = useTodayIso();
+  const [checkedSegmentsToday, setCheckedSegmentsToday] = useState<CheckedSegmentOverride[]>(() =>
+    readCheckedSegmentsSession(getTodayIso())
+  );
+  const [courseTodayMinutesState, setCourseTodayMinutesState] =
+    useState<CourseTodayMinutesSession>(() => readCourseTodayMinutesSession(getTodayIso()));
   const [activeView, setActiveView] = useState<ActiveView>('home');
   const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
   const studioSeekNonceRef = useRef(0);
@@ -210,6 +303,8 @@ export default function App() {
   const wasOfflineRef = useRef<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
   const studioLeaveFlushRef = useRef<(() => StudioPendingFlush | null) | null>(null);
   const autoGuestAppliedRef = useRef<boolean>(false);
+  const toggleUndoStoreRef = useRef<ToggleUndoStore>(createToggleUndoStore());
+  const lastForegroundCloudCheckAtRef = useRef<number>(0);
 
   const syncCoordinatorRef = useRef<FirestoreSyncCoordinator | null>(null);
   if (!syncCoordinatorRef.current) {
@@ -220,8 +315,37 @@ export default function App() {
         ready: cloudReadyRef.current && activeSyncUidRef.current === googleUserRef.current?.uid,
       }),
       isOnline: () => navigator.onLine,
+      readFromCloud: (uid) => loadUserCloudSnapshot(uid, 'server'),
       writeToCloud: (uid, snapshot, diff, remoteMeta) =>
         flushDirtyStateToCloud(uid, snapshot, diff, remoteMeta),
+      onRemoteStateApplied: (nextRemoteOrMerged, info) => {
+        const reconciled =
+          info.mode === 'remote'
+            ? reconcileDailyLogWithCourses(nextRemoteOrMerged.dailyLog, nextRemoteOrMerged.courses)
+            : { changed: false, dailyLog: nextRemoteOrMerged.dailyLog };
+        const finalState = reconciled.changed
+          ? { ...nextRemoteOrMerged, dailyLog: reconciled.dailyLog }
+          : nextRemoteOrMerged;
+
+        // Sync ref immediately before coordinator evaluates remaining local dirty diff
+        stateRef.current = finalState;
+        setState(finalState);
+        setActiveVideoId((prevVid) => {
+          if (!prevVid) return null;
+          const activeCourseAfter =
+            finalState.courses.find((c) => !c.deletedAt && c.id === finalState.activeCourseId) ??
+            finalState.courses.find((c) => !c.deletedAt);
+          return activeCourseAfter?.videos.some((v) => v.id === prevVid) ? prevVid : null;
+        });
+        if (info.updatedAtIso) {
+          setCloudLastSyncedAt(info.updatedAtIso);
+        }
+        setFeedback(
+          info.mode === 'merged'
+            ? 'Buluttaki güncel veriler yerel değişikliklerinle birleştirildi.'
+            : 'Buluttaki en güncel veriler yüklendi.'
+        );
+      },
       onStatusChange: (status) => setCloudStatus(status),
       onSynced: (syncedAtIso) => setCloudLastSyncedAt(syncedAtIso),
       onError: (err) => {
@@ -280,10 +404,18 @@ export default function App() {
 
         if (snapshot.status === 'empty') {
           const empty = createEmptySafeState();
-          syncCoordinatorRef.current?.setBaseline(empty, {
-            hasProfileDoc: false,
-            knownCourseIds: new Set<string>(),
-          });
+          syncCoordinatorRef.current?.setBaseline(
+            empty,
+            {
+              hasProfileDoc: false,
+              knownCourseIds: new Set<string>(),
+            },
+            null
+          );
+          toggleUndoStoreRef.current.clear();
+          setCheckedSegmentsToday([]);
+          setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
+          stateRef.current = empty;
           setState(empty);
           setActiveVideoId(null);
           setCloudLastSyncedAt(null);
@@ -303,10 +435,18 @@ export default function App() {
           ? { ...snapshot.state, dailyLog: reconciled.dailyLog }
           : snapshot.state;
 
-        syncCoordinatorRef.current?.setBaseline(snapshot.state, {
-          hasProfileDoc: snapshot.hasProfileDoc,
-          knownCourseIds: new Set(snapshot.knownCourseIds),
-        });
+        syncCoordinatorRef.current?.setBaseline(
+          snapshot.state,
+          {
+            hasProfileDoc: snapshot.hasProfileDoc,
+            knownCourseIds: new Set(snapshot.knownCourseIds),
+          },
+          snapshot.updatedAtIso
+        );
+        toggleUndoStoreRef.current.clear();
+        setCheckedSegmentsToday([]);
+        setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
+        stateRef.current = nextLoadedState;
         setState(nextLoadedState);
         setActiveVideoId(null);
         setCloudLastSyncedAt(snapshot.updatedAtIso ?? new Date().toISOString());
@@ -338,6 +478,9 @@ export default function App() {
       () => {
         activeSyncUidRef.current = null;
         syncCoordinatorRef.current?.reset();
+        toggleUndoStoreRef.current.clear();
+        setCheckedSegmentsToday([]);
+        setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
         setGoogleUser(null);
         setYouTubeAccessToken(null);
         setAddModalOpen(false);
@@ -444,26 +587,60 @@ export default function App() {
     return false;
   }, []);
 
-  // Flush pending Studio watch progress and cloud sync immediately if the user hides or leaves the tab/PWA
+  // Flush pending Studio watch progress and reconcile newer cloud snapshots across background/foreground transitions
   useEffect(() => {
     const flushOnLeave = () => {
       flushStudioProgressSynchronously();
       if (googleUserRef.current && cloudReadyRef.current) {
+        syncCoordinatorRef.current?.markNeedsRemoteCheck();
         void syncCoordinatorRef.current?.flushIfScheduled();
       }
     };
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') flushOnLeave();
+
+    const checkCloudOnForeground = () => {
+      const uid = googleUserRef.current?.uid;
+      if (!uid || activeSyncUidRef.current !== uid) return;
+      syncCoordinatorRef.current?.markNeedsRemoteCheck();
+
+      const now = Date.now();
+      if (now - lastForegroundCloudCheckAtRef.current < FOREGROUND_CLOUD_CHECK_THROTTLE_MS) {
+        return;
+      }
+      if (!navigator.onLine) return;
+      lastForegroundCloudCheckAtRef.current = now;
+
+      if (cloudReadyRef.current) {
+        void syncCoordinatorRef.current?.syncWithCloudCheck({ flushAfter: true });
+      } else {
+        void loadFromFirebase(uid, false);
+      }
     };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushOnLeave();
+      } else if (document.visibilityState === 'visible') {
+        checkCloudOnForeground();
+      }
+    };
+
+    const handleWindowFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkCloudOnForeground();
+      }
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
     window.addEventListener('pagehide', flushOnLeave);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', handleWindowFocus);
       window.removeEventListener('pagehide', flushOnLeave);
     };
-  }, [flushStudioProgressSynchronously]);
+  }, [flushStudioProgressSynchronously, loadFromFirebase]);
 
-  // Automatically resync strictly on an offline -> online connectivity transition
+  // Automatically check/merge cloud before writing on an offline -> online connectivity transition
   useEffect(() => {
     if (!isOnline) {
       wasOfflineRef.current = true;
@@ -473,11 +650,12 @@ export default function App() {
     wasOfflineRef.current = false;
     if (!googleUser) return;
     if (cloudReady) {
-      void flushDirtyNow(false);
+      syncCoordinatorRef.current?.markNeedsRemoteCheck();
+      void syncCoordinatorRef.current?.syncWithCloudCheck({ flushAfter: true });
     } else {
       void loadFromFirebase(googleUser.uid, false);
     }
-  }, [isOnline, googleUser, cloudReady, flushDirtyNow, loadFromFirebase]);
+  }, [isOnline, googleUser, cloudReady, loadFromFirebase]);
 
   // Sync Tailwind v4 `.dark` class on <html> and persist UI theme hint for splash screen
   useEffect(() => {
@@ -523,12 +701,62 @@ export default function App() {
     [activeCourses, state.activeCourseId]
   );
 
+  const validCheckedSegmentsToday = useMemo(() => {
+    if (checkedSegmentsToday.length === 0) return [];
+    const courseMap = new Map(activeCourses.map((c) => [c.id, c]));
+    return checkedSegmentsToday.filter((entry) => {
+      if (entry.dateIso !== todayIso || !entry.courseId) return false;
+      const course = courseMap.get(entry.courseId);
+      if (!course) return false;
+      const video = course.videos.find((v) => v.id === entry.videoId);
+      if (!video || video.completed) return false;
+      if (entry.endSeconds >= video.durationSeconds) return false;
+      return (video.watchedSeconds || 0) >= entry.endSeconds;
+    });
+  }, [checkedSegmentsToday, activeCourses, todayIso]);
+
+  useEffect(() => {
+    writeCheckedSegmentsSession(validCheckedSegmentsToday);
+  }, [validCheckedSegmentsToday]);
+
+  const validCourseTodayMinutes = useMemo(
+    () => (courseTodayMinutesState.dateIso === todayIso ? courseTodayMinutesState.byCourse : {}),
+    [courseTodayMinutesState, todayIso]
+  );
+
+  useEffect(() => {
+    writeCourseTodayMinutesSession({
+      dateIso: todayIso,
+      byCourse: validCourseTodayMinutes,
+    });
+  }, [todayIso, validCourseTodayMinutes]);
+
+  const scheduleOptions = useMemo<GenerateScheduleOptions>(
+    () => ({
+      dailyLog: state.dailyLog,
+      checkedSegmentsToday: validCheckedSegmentsToday,
+      courseTodayMinutes: validCourseTodayMinutes,
+    }),
+    [state.dailyLog, validCheckedSegmentsToday, validCourseTodayMinutes]
+  );
+  const scheduleOptionsRef = useRef<GenerateScheduleOptions>(scheduleOptions);
+  scheduleOptionsRef.current = scheduleOptions;
+
+  const activeCourseScheduleOptions = useMemo<GenerateScheduleOptions>(
+    () =>
+      activeCourse
+        ? scopeScheduleOptionsForCourse(activeCourses, activeCourse.id, todayIso, scheduleOptions) ??
+          scheduleOptions
+        : scheduleOptions,
+    [activeCourse, activeCourses, todayIso, scheduleOptions]
+  );
+
   const schedule = useMemo(() => {
     if (!activeCourse || (activeView !== 'schedule' && activeView !== 'videos')) {
       return [];
     }
-    return generateStudySchedule(activeCourse, todayIso);
-  }, [activeCourse, activeView, todayIso]);
+    return generateStudySchedule(activeCourse, todayIso, activeCourseScheduleOptions);
+  }, [activeCourse, activeView, todayIso, activeCourseScheduleOptions]);
 
   const activeCourseId = activeCourse?.id ?? null;
 
@@ -572,6 +800,9 @@ export default function App() {
 
   const handleEnterGuestMode = useCallback(() => {
     writeGuestActiveFlag(true);
+    toggleUndoStoreRef.current.clear();
+    setCheckedSegmentsToday([]);
+    setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
     setState((prev) => loadGuestState(getTodayIso(), prev.theme));
     setIsGuestMode(true);
     setActiveView('home');
@@ -583,6 +814,9 @@ export default function App() {
   const handleExitGuestMode = useCallback(() => {
     flushStudioProgressSynchronously();
     writeGuestActiveFlag(false);
+    toggleUndoStoreRef.current.clear();
+    setCheckedSegmentsToday([]);
+    setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
     setIsGuestMode(false);
     setAddModalOpen(false);
     setTrashModalOpen(false);
@@ -596,6 +830,9 @@ export default function App() {
   }, [flushStudioProgressSynchronously]);
 
   const handleResetGuestData = useCallback(() => {
+    toggleUndoStoreRef.current.clear();
+    setCheckedSegmentsToday([]);
+    setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
     setState((prev) => resetGuestState(getTodayIso(), prev.theme));
     setActiveVideoId(null);
     setStudioSeekRequest(null);
@@ -644,6 +881,7 @@ export default function App() {
       await loadFromFirebase(googleUser.uid, true);
       return;
     }
+    syncCoordinatorRef.current?.markNeedsRemoteCheck();
     await flushDirtyNow(true);
   }, [googleUser, cloudReady, clearPendingDebounce, loadFromFirebase, flushDirtyNow]);
 
@@ -680,10 +918,14 @@ export default function App() {
 
       if (snapshot.status === 'empty') {
         const empty = createEmptySafeState();
-        syncCoordinatorRef.current?.setBaseline(empty, {
-          hasProfileDoc: false,
-          knownCourseIds: new Set<string>(),
-        });
+        syncCoordinatorRef.current?.setBaseline(
+          empty,
+          {
+            hasProfileDoc: false,
+            knownCourseIds: new Set<string>(),
+          },
+          null
+        );
         stateRef.current = empty;
         setState(empty);
         setCloudReady(true);
@@ -698,10 +940,14 @@ export default function App() {
         dailyLog: rebuiltDailyLog,
       };
 
-      syncCoordinatorRef.current?.setBaseline(snapshot.state, {
-        hasProfileDoc: snapshot.hasProfileDoc,
-        knownCourseIds: new Set(snapshot.knownCourseIds),
-      });
+      syncCoordinatorRef.current?.setBaseline(
+        snapshot.state,
+        {
+          hasProfileDoc: snapshot.hasProfileDoc,
+          knownCourseIds: new Set(snapshot.knownCourseIds),
+        },
+        snapshot.updatedAtIso
+      );
       stateRef.current = nextState;
       setState(nextState);
       setCloudReady(true);
@@ -717,6 +963,10 @@ export default function App() {
   }, [rebuildingSummary, clearPendingDebounce]);
 
   const applyRestoredBackup = useCallback((parsed: ParseBackupSuccess) => {
+    toggleUndoStoreRef.current.clear();
+    setCheckedSegmentsToday([]);
+    setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
+    stateRef.current = parsed.state;
     setState(parsed.state);
     setActiveVideoId(null);
     setActiveView('home');
@@ -787,15 +1037,93 @@ export default function App() {
     [applyRestoredBackup]
   );
 
-  const handleToggleCompleteInCourse = useCallback((courseId: string, videoId: string) => {
-    const today = getTodayIso();
-    setState((prev) => applyToggleVideoComplete(prev, courseId, videoId, today));
-  }, []);
+  const handleToggleCompleteInCourse = useCallback(
+    (courseId: string, videoId: string, segment?: VideoToggleSegment) => {
+      const today = getTodayIso();
+      const prevState = stateRef.current;
+      const prevCourse = prevState.courses.find((c) => c.id === courseId);
+      const prevVideo = prevCourse?.videos.find((v) => v.id === videoId);
+      const nextState = applyToggleVideoComplete(
+        prevState,
+        courseId,
+        videoId,
+        today,
+        segment,
+        toggleUndoStoreRef.current
+      );
+      if (nextState === prevState) return;
+      stateRef.current = nextState;
+      setState(nextState);
+
+      const prevTodayMins = prevState.dailyLog[today]?.minutes ?? 0;
+      const nextTodayMins = nextState.dailyLog[today]?.minutes ?? 0;
+      const todayDelta = nextTodayMins - prevTodayMins;
+      if (todayDelta !== 0) {
+        setCourseTodayMinutesState((prevSession) => {
+          const base = prevSession.dateIso === today ? prevSession.byCourse : {};
+          const nextCourseMins = Math.max(0, (base[courseId] ?? 0) + todayDelta);
+          const nextByCourse = { ...base };
+          if (nextCourseMins === 0) {
+            delete nextByCourse[courseId];
+          } else {
+            nextByCourse[courseId] = nextCourseMins;
+          }
+          return { dateIso: today, byCourse: nextByCourse };
+        });
+      }
+
+      const nextCourse = nextState.courses.find((c) => c.id === courseId);
+      const nextVideo = nextCourse?.videos.find((v) => v.id === videoId);
+      if (!nextVideo) return;
+
+      if (
+        segment &&
+        !nextVideo.completed &&
+        segment.endSeconds < nextVideo.durationSeconds &&
+        nextVideo.watchedSeconds >= segment.endSeconds &&
+        (!prevVideo || (!prevVideo.completed && (prevVideo.watchedSeconds || 0) < segment.endSeconds))
+      ) {
+        setCheckedSegmentsToday((prevEntries) => {
+          const filtered = prevEntries.filter(
+            (e) =>
+              e.dateIso === today &&
+              !(
+                e.courseId === courseId &&
+                e.videoId === videoId &&
+                Math.round(e.endSeconds) === Math.round(segment.endSeconds)
+              )
+          );
+          return [
+            ...filtered,
+            {
+              courseId,
+              videoId,
+              dateIso: today,
+              startSeconds: Math.max(0, Math.round(segment.startSeconds)),
+              endSeconds: Math.round(segment.endSeconds),
+            },
+          ];
+        });
+      } else {
+        setCheckedSegmentsToday((prevEntries) =>
+          prevEntries.filter((e) => {
+            if (e.dateIso !== today) return false;
+            if (e.courseId !== courseId || e.videoId !== videoId) return true;
+            if (nextVideo.completed) return false;
+            return (
+              nextVideo.watchedSeconds >= e.endSeconds && e.endSeconds < nextVideo.durationSeconds
+            );
+          })
+        );
+      }
+    },
+    []
+  );
 
   const handleToggleComplete = useCallback(
-    (videoId: string) => {
+    (videoId: string, segment?: VideoToggleSegment) => {
       if (!activeCourseId) return;
-      handleToggleCompleteInCourse(activeCourseId, videoId);
+      handleToggleCompleteInCourse(activeCourseId, videoId, segment);
     },
     [activeCourseId, handleToggleCompleteInCourse]
   );
@@ -860,16 +1188,35 @@ export default function App() {
     (videoId: string, watchedSeconds: number, actualDurationSeconds?: number) => {
       if (!activeCourseId) return;
       const today = getTodayIso();
-      setState((prev) =>
-        applyWatchedSecondsUpdate(
-          prev,
-          activeCourseId,
-          videoId,
-          watchedSeconds,
-          today,
-          actualDurationSeconds
-        )
+      const prevState = stateRef.current;
+      const nextState = applyWatchedSecondsUpdate(
+        prevState,
+        activeCourseId,
+        videoId,
+        watchedSeconds,
+        today,
+        actualDurationSeconds
       );
+      if (nextState === prevState) return;
+      stateRef.current = nextState;
+      setState(nextState);
+
+      const prevTodayMins = prevState.dailyLog[today]?.minutes ?? 0;
+      const nextTodayMins = nextState.dailyLog[today]?.minutes ?? 0;
+      const todayDelta = nextTodayMins - prevTodayMins;
+      if (todayDelta !== 0) {
+        setCourseTodayMinutesState((prevSession) => {
+          const base = prevSession.dateIso === today ? prevSession.byCourse : {};
+          const nextCourseMins = Math.max(0, (base[activeCourseId] ?? 0) + todayDelta);
+          const nextByCourse = { ...base };
+          if (nextCourseMins === 0) {
+            delete nextByCourse[activeCourseId];
+          } else {
+            nextByCourse[activeCourseId] = nextCourseMins;
+          }
+          return { dateIso: today, byCourse: nextByCourse };
+        });
+      }
     },
     [activeCourseId]
   );
@@ -988,13 +1335,20 @@ export default function App() {
   const handleReplanOverdueCourse = useCallback(() => {
     if (!activeCourseId) return;
     const today = getTodayIso();
+    const activeList = stateRef.current.courses.filter((c) => !c.deletedAt);
+    const opts = scopeScheduleOptionsForCourse(
+      activeList,
+      activeCourseId,
+      today,
+      scheduleOptionsRef.current
+    );
     const target = stateRef.current.courses.find((c) => c.id === activeCourseId);
-    if (!target || replanOverdueCourse(target, today) === target) return;
+    if (!target || replanOverdueCourse(target, today, opts) === target) return;
 
     setState((prev) => ({
       ...prev,
       courses: prev.courses.map((course) =>
-        course.id === activeCourseId ? replanOverdueCourse(course, today) : course
+        course.id === activeCourseId ? replanOverdueCourse(course, today, opts) : course
       ),
     }));
     setFeedback('Gecikmiş videolar bugünden itibaren yeniden planlandı.');
@@ -1002,14 +1356,21 @@ export default function App() {
 
   const handleReplanAllOverdue = useCallback(() => {
     const today = getTodayIso();
-    const changedCount = stateRef.current.courses.filter(
-      (c) => !c.deletedAt && replanOverdueCourse(c, today) !== c
-    ).length;
+    const activeList = stateRef.current.courses.filter((c) => !c.deletedAt);
+    const baseOpts = scheduleOptionsRef.current;
+    const changedCount = activeList.filter((c) => {
+      const scoped = scopeScheduleOptionsForCourse(activeList, c.id, today, baseOpts);
+      return replanOverdueCourse(c, today, scoped) !== c;
+    }).length;
     if (changedCount === 0) return;
 
     setState((prev) => ({
       ...prev,
-      courses: prev.courses.map((c) => (c.deletedAt ? c : replanOverdueCourse(c, today))),
+      courses: prev.courses.map((c) => {
+        if (c.deletedAt) return c;
+        const scoped = scopeScheduleOptionsForCourse(activeList, c.id, today, baseOpts);
+        return replanOverdueCourse(c, today, scoped);
+      }),
     }));
     setFeedback(
       changedCount === 1
@@ -1317,7 +1678,26 @@ export default function App() {
   const handleLogStudyMinutes = useCallback((minutes: number) => {
     if (!Number.isFinite(minutes) || minutes <= 0) return;
     const today = getTodayIso();
-    setState((prev) => applyStudyMinutesLog(prev, minutes, today));
+    const prevState = stateRef.current;
+    const nextState = applyStudyMinutesLog(prevState, minutes, today);
+    if (nextState === prevState) return;
+    stateRef.current = nextState;
+    setState(nextState);
+
+    const delta = (nextState.dailyLog[today]?.minutes ?? 0) - (prevState.dailyLog[today]?.minutes ?? 0);
+    const targetCourseId = prevState.activeCourseId;
+    if (delta > 0 && targetCourseId) {
+      setCourseTodayMinutesState((prevSession) => {
+        const base = prevSession.dateIso === today ? prevSession.byCourse : {};
+        return {
+          dateIso: today,
+          byCourse: {
+            ...base,
+            [targetCourseId]: (base[targetCourseId] ?? 0) + delta,
+          },
+        };
+      });
+    }
   }, []);
 
   const pomodoroTimer = usePomodoroTimer({
@@ -1884,6 +2264,8 @@ export default function App() {
               courses={activeCourses}
               activeCourseId={activeCourse?.id ?? null}
               dailyLog={state.dailyLog}
+              checkedSegmentsToday={validCheckedSegmentsToday}
+              courseTodayMinutes={validCourseTodayMinutes}
               onSelectCourseView={handleSelectCourseView}
               onToggleCompleteInCourse={handleToggleCompleteInCourse}
               onOpenAddPlaylist={handleOpenAddModal}
@@ -1937,6 +2319,8 @@ export default function App() {
                 <ScheduleView
                   course={activeCourse}
                   schedule={schedule}
+                  dailyLog={activeCourseScheduleOptions.dailyLog}
+                  checkedSegmentsToday={activeCourseScheduleOptions.checkedSegmentsToday}
                   onUpdatePlan={handleUpdatePlan}
                   onMoveVideoToDate={handleMoveVideoToDate}
                   onClearManualOverrides={handleClearManualOverrides}
@@ -2033,6 +2417,9 @@ export default function App() {
             timer={pomodoroTimer}
             courses={activeCourses}
             activeCourseId={activeCourse?.id ?? null}
+            dailyLog={state.dailyLog}
+            checkedSegmentsToday={validCheckedSegmentsToday}
+            courseTodayMinutes={validCourseTodayMinutes}
             onOpenVideoInStudio={handleOpenVideoInStudioFromPomodoro}
           />
         </Suspense>

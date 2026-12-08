@@ -1,4 +1,4 @@
-import type { StudyAppState } from '../types/study';
+import type { StudyAppState, VideoItem } from '../types/study';
 import { getEffectiveVideoSeconds } from './scheduler';
 import { computeManualCompletionMinutes } from './studyStats';
 
@@ -116,22 +116,68 @@ export function computeRemainingCompletionMinutes(
   return Math.max(0, targetEffectiveMins - Math.max(0, Math.round(alreadyLoggedMinutes)));
 }
 
+export interface VideoToggleSegment {
+  startSeconds: number;
+  endSeconds: number;
+  partIndex?: number;
+  totalParts?: number;
+}
+
+export interface ToggleUndoEntry {
+  prevWatched: number;
+  postWatched: number;
+  wasCompleted: boolean;
+  wasCompletedAt?: string;
+  targetDate: string;
+  deltaMinutes: number;
+  deltaCompleted: number;
+}
+
+export type ToggleUndoStore = Map<string, ToggleUndoEntry[]>;
+
+export function createToggleUndoStore(): ToggleUndoStore {
+  return new Map();
+}
+
+const videoUndoWeakMap = new WeakMap<VideoItem, ToggleUndoEntry[]>();
+
+function findUndoEntryIndex(
+  stack: ToggleUndoEntry[],
+  watchedSeconds: number,
+  targetEnd: number,
+  isFinalOrWhole: boolean
+): number {
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const entry = stack[i];
+    if (isFinalOrWhole) {
+      if (entry.postWatched === watchedSeconds) return i;
+    } else {
+      if (entry.postWatched === targetEnd) return i;
+      if (entry.postWatched >= targetEnd && entry.prevWatched < targetEnd) return i;
+    }
+  }
+  return -1;
+}
+
 /**
- * Pure state transition for manual video completion toggle.
- * - On completion: records `completedAt: todayIso` and increments `dailyLog[todayIso]`.
- * - On un-completion: reverts from the video's original `completedAt` date (not `todayIso`)
- *   and subtracts its effective minutes so repeated toggles never inflate study time.
+ * Pure state transition for manual video or split-segment completion toggle.
+ * - On split segment (non-final) completion: advances `watchedSeconds` only up to `segment.endSeconds`
+ *   and logs only that segment's effective minutes without marking the whole video completed.
+ * - On final/whole completion: records `completedAt: todayIso` and increments `dailyLog[todayIso]`.
+ * - On un-completion: preserves/restores the previous `watchedSeconds` position and reverts the exact
+ *   logged minutes/completions on their original `targetDate` (never inflating study time).
  */
 export function applyToggleVideoComplete(
   prev: StudyAppState,
   courseId: string,
   videoId: string,
-  todayIso: string
+  todayIso: string,
+  segment?: VideoToggleSegment,
+  undoStore?: ToggleUndoStore
 ): StudyAppState {
   let changed = false;
-  let targetDate = todayIso;
-  let deltaCompleted = 0;
-  let deltaMinutes = 0;
+  const logAdjustments: Array<{ date: string; deltaMinutes: number; deltaCompleted: number }> = [];
+  const storeKey = `${courseId}:${videoId}`;
 
   const nextCourses = prev.courses.map((course) => {
     if (course.id !== courseId) return course;
@@ -140,57 +186,199 @@ export function applyToggleVideoComplete(
       videos: course.videos.map((v) => {
         if (v.id !== videoId) return v;
         changed = true;
-        const nextCompleted = !v.completed;
-        if (nextCompleted) {
-          targetDate = todayIso;
-          deltaCompleted = 1;
-          deltaMinutes = computeManualCompletionMinutes(
-            v.durationSeconds,
-            v.watchedSeconds,
-            course.plan.playbackSpeed
-          );
-          return {
+
+        const isFinalOrWhole =
+          !segment ||
+          segment.endSeconds >= v.durationSeconds ||
+          shouldAutoCompleteVideo(segment.endSeconds, v.durationSeconds);
+
+        const targetEnd = isFinalOrWhole
+          ? v.durationSeconds
+          : Math.max(0, Math.min(v.durationSeconds, Math.round(segment.endSeconds)));
+
+        const currentWatched = Math.max(
+          0,
+          Math.min(v.durationSeconds, Math.round(v.watchedSeconds || 0))
+        );
+
+        const isCurrentlyDone = isFinalOrWhole
+          ? v.completed
+          : v.completed || currentWatched >= targetEnd;
+
+        const existingStack = [
+          ...(undoStore?.get(storeKey) ?? videoUndoWeakMap.get(v) ?? []),
+        ];
+
+        if (!isCurrentlyDone) {
+          let targetDate = todayIso;
+          let deltaCompleted = 0;
+          let deltaMinutes = 0;
+          let nextCompleted = v.completed;
+          let nextCompletedAt = v.completedAt;
+          let nextWatched = currentWatched;
+
+          if (isFinalOrWhole) {
+            nextCompleted = true;
+            nextCompletedAt = todayIso;
+            nextWatched = v.durationSeconds;
+            targetDate = todayIso;
+            deltaCompleted = 1;
+            deltaMinutes = computeManualCompletionMinutes(
+              v.durationSeconds,
+              currentWatched,
+              course.plan.playbackSpeed
+            );
+          } else {
+            nextCompleted = false;
+            nextCompletedAt = undefined;
+            nextWatched = Math.max(currentWatched, targetEnd);
+            targetDate = todayIso;
+            deltaCompleted = 0;
+            deltaMinutes =
+              nextWatched > currentWatched
+                ? computeManualCompletionMinutes(
+                    nextWatched,
+                    currentWatched,
+                    course.plan.playbackSpeed
+                  )
+                : 0;
+          }
+
+          if (deltaMinutes !== 0 || deltaCompleted !== 0) {
+            logAdjustments.push({ date: targetDate, deltaMinutes, deltaCompleted });
+          }
+
+          const updatedVideo: VideoItem = {
             ...v,
-            completed: true,
-            completedAt: todayIso,
-            watchedSeconds: v.durationSeconds,
+            completed: nextCompleted,
+            completedAt: nextCompletedAt,
+            watchedSeconds: nextWatched,
           };
+
+          const entry: ToggleUndoEntry = {
+            prevWatched: currentWatched,
+            postWatched: nextWatched,
+            wasCompleted: v.completed,
+            wasCompletedAt: v.completedAt,
+            targetDate,
+            deltaMinutes,
+            deltaCompleted,
+          };
+          const nextStack = [...existingStack, entry].slice(-10);
+          videoUndoWeakMap.set(updatedVideo, nextStack);
+          undoStore?.set(storeKey, nextStack);
+
+          return updatedVideo;
         }
 
-        targetDate =
-          v.completedAt && /^\d{4}-\d{2}-\d{2}$/.test(v.completedAt)
-            ? v.completedAt
-            : todayIso;
-        deltaCompleted = -1;
-        deltaMinutes = -computeManualCompletionMinutes(
-          v.durationSeconds,
-          0,
-          course.plan.playbackSpeed
-        );
-        return {
+        // Unchecking (segment or whole video)
+        const matchIdx = findUndoEntryIndex(existingStack, currentWatched, targetEnd, isFinalOrWhole);
+        let restoredWatched: number;
+        let nextStack = existingStack;
+
+        if (matchIdx >= 0) {
+          const matched = existingStack[matchIdx];
+          restoredWatched = Math.max(0, Math.min(v.durationSeconds, matched.prevWatched));
+          // If unchecking an earlier split segment while a later segment had completed the whole video,
+          // revert every subsequent toggle entry from matchIdx onward so dailyLog & watch position stay exact.
+          const revertedEntries = existingStack.slice(matchIdx);
+          nextStack = existingStack.slice(0, matchIdx);
+
+          if (v.completed && revertedEntries.every((e) => e.deltaCompleted === 0)) {
+            const origDate =
+              v.completedAt && /^\d{4}-\d{2}-\d{2}$/.test(v.completedAt)
+                ? v.completedAt
+                : todayIso;
+            logAdjustments.push({
+              date: origDate,
+              deltaMinutes: -computeManualCompletionMinutes(
+                v.durationSeconds,
+                matched.postWatched,
+                course.plan.playbackSpeed
+              ),
+              deltaCompleted: -1,
+            });
+          }
+
+          for (const e of revertedEntries) {
+            if (e.deltaMinutes !== 0 || e.deltaCompleted !== 0) {
+              logAdjustments.push({
+                date: e.targetDate,
+                deltaMinutes: -e.deltaMinutes,
+                deltaCompleted: -e.deltaCompleted,
+              });
+            }
+          }
+        } else {
+          // No in-memory undo history (e.g. after page reload)
+          restoredWatched =
+            segment && segment.startSeconds > 0
+              ? Math.max(0, Math.min(v.durationSeconds, Math.round(segment.startSeconds)))
+              : 0;
+
+          if (v.completed) {
+            const origDate =
+              v.completedAt && /^\d{4}-\d{2}-\d{2}$/.test(v.completedAt)
+                ? v.completedAt
+                : todayIso;
+            logAdjustments.push({
+              date: origDate,
+              deltaMinutes: -computeManualCompletionMinutes(
+                v.durationSeconds,
+                restoredWatched,
+                course.plan.playbackSpeed
+              ),
+              deltaCompleted: -1,
+            });
+          } else if (currentWatched > restoredWatched) {
+            const cappedCurrent = Math.min(currentWatched, targetEnd);
+            if (cappedCurrent > restoredWatched) {
+              logAdjustments.push({
+                date: todayIso,
+                deltaMinutes: -computeManualCompletionMinutes(
+                  cappedCurrent,
+                  restoredWatched,
+                  course.plan.playbackSpeed
+                ),
+                deltaCompleted: 0,
+              });
+            }
+          }
+        }
+
+        const updatedVideo: VideoItem = {
           ...v,
           completed: false,
           completedAt: undefined,
-          watchedSeconds: 0,
+          watchedSeconds: restoredWatched,
         };
+        if (nextStack.length > 0) {
+          videoUndoWeakMap.set(updatedVideo, nextStack);
+          undoStore?.set(storeKey, nextStack);
+        } else {
+          undoStore?.delete(storeKey);
+        }
+
+        return updatedVideo;
       }),
     };
   });
 
   if (!changed) return prev;
 
-  const existingLog = prev.dailyLog[targetDate] ?? { minutes: 0, completedVideos: 0 };
-  const nextMinutes = Math.max(0, existingLog.minutes + deltaMinutes);
-  const nextCompletedVideos = Math.max(0, existingLog.completedVideos + deltaCompleted);
-
   const nextDailyLog = { ...prev.dailyLog };
-  if (nextMinutes === 0 && nextCompletedVideos === 0) {
-    delete nextDailyLog[targetDate];
-  } else {
-    nextDailyLog[targetDate] = {
-      minutes: nextMinutes,
-      completedVideos: nextCompletedVideos,
-    };
+  for (const adj of logAdjustments) {
+    const existingLog = nextDailyLog[adj.date] ?? { minutes: 0, completedVideos: 0 };
+    const nextMinutes = Math.max(0, existingLog.minutes + adj.deltaMinutes);
+    const nextCompletedVideos = Math.max(0, existingLog.completedVideos + adj.deltaCompleted);
+    if (nextMinutes === 0 && nextCompletedVideos === 0) {
+      delete nextDailyLog[adj.date];
+    } else {
+      nextDailyLog[adj.date] = {
+        minutes: nextMinutes,
+        completedVideos: nextCompletedVideos,
+      };
+    }
   }
 
   return {

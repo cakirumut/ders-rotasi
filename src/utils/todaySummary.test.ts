@@ -214,3 +214,127 @@ test('buildTodayDashboardData sorts overdueItems chronologically across multiple
     [dayMinus3, dayMinus1]
   );
 });
+
+test('buildTodayDashboardData forwards dailyLog and checkedSegmentsToday for split progress and overdue prevention', () => {
+  const today = '2026-12-09';
+  const yesterday = addDaysIso(today, -1);
+
+  const agsCourse = makeCourse({
+    id: 'ags',
+    title: 'AGS Tarih',
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: yesterday,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      {
+        id: 'ags-1',
+        title: 'GÜN 1',
+        durationSeconds: 10800,
+        watchedSeconds: 7200, // 60m yesterday + 60m today (Part 2 ticked)
+        completed: false,
+        notes: '',
+      },
+    ],
+  });
+
+  const summary = buildTodayDashboardData([agsCourse], 'ags', today, {
+    dailyLog: {
+      [yesterday]: { minutes: 60, completedVideos: 0 },
+      [today]: { minutes: 60, completedVideos: 0 },
+    },
+    checkedSegmentsToday: [
+      {
+        courseId: 'ags',
+        videoId: 'ags-1',
+        dateIso: today,
+        startSeconds: 3600,
+        endSeconds: 7200,
+      },
+    ],
+  });
+
+  assert.equal(summary.overdueItems.length, 0);
+  assert.equal(summary.todayItems.length, 1);
+  assert.equal(summary.todayItems[0].completed, true);
+  assert.equal(summary.todayItems[0].startSeconds, 3600);
+  assert.equal(summary.todayItems[0].endSeconds, 7200);
+  assert.equal(summary.todayStats.completedVideos, 1);
+  assert.equal(summary.todayStats.remainingEffectiveSeconds, 0);
+});
+
+test('buildTodayDashboardData scopes dailyLog[todayIso] per course so completing Course A does not drain Course B budget', () => {
+  const today = '2026-12-08';
+
+  const mathCourse = makeCourse({
+    id: 'course-math',
+    title: 'Matematik',
+    plan: {
+      dailyMinutes: 65,
+      goalMode: 'minutes',
+      studyDays: [1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: today,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      {
+        id: 'm-1',
+        title: 'M1',
+        durationSeconds: 1800,
+        watchedSeconds: 1800,
+        completed: true,
+        completedAt: today,
+        notes: '',
+      },
+      {
+        id: 'm-2',
+        title: 'M2',
+        durationSeconds: 1500,
+        watchedSeconds: 0,
+        completed: false,
+        notes: '',
+      },
+    ],
+  });
+
+  const reactCourse = makeCourse({
+    id: 'course-react',
+    title: 'React',
+    plan: {
+      dailyMinutes: 50,
+      goalMode: 'minutes',
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: today,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      {
+        id: 'r-1',
+        title: 'R1',
+        durationSeconds: 1500,
+        watchedSeconds: 0,
+        completed: false,
+        notes: '',
+      },
+    ],
+  });
+
+  const summary = buildTodayDashboardData([mathCourse, reactCourse], 'course-math', today, {
+    dailyLog: {
+      [today]: { minutes: 44, completedVideos: 1 }, // 14m partial + 30m completed in math
+    },
+    courseTodayMinutes: {
+      'course-math': 30,
+    },
+  });
+
+  const ids = summary.todayItems.map((i) => `${i.course.id}:${i.video.id}`);
+  assert.deepEqual(ids, ['course-math:m-1', 'course-math:m-2', 'course-react:r-1']);
+});
+

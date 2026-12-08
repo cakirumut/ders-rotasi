@@ -413,5 +413,155 @@ test('generateStudySchedule splits multi-hour videos at 1.25x within daily 90m b
   assert.equal(firstVidSegments[firstVidSegments.length - 1].endSeconds, 11555);
 });
 
+test('generateStudySchedule deducts today dailyLog minutes, blocks extra videos/parts once today quota is exhausted, and prevents false overdue for compliant users', () => {
+  const course = makeSampleCourse({
+    videos: [
+      { id: 'u1', title: 'Uzun 1', durationSeconds: 7200, watchedSeconds: 3600, completed: false, notes: '' }, // 60m left
+      { id: 'u2', title: 'Uzun 2', durationSeconds: 3600, watchedSeconds: 0, completed: false, notes: '' }, // 60m
+    ],
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: '2026-12-08', // yesterday
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  // User already studied 60m yesterday (completing half of u1) and 60m today (e.g. Pomodoro/other lesson)
+  const schedule = generateStudySchedule(course, '2026-12-09', {
+    dailyLog: {
+      '2026-12-08': { minutes: 60, completedVideos: 0 },
+      '2026-12-09': { minutes: 60, completedVideos: 0 },
+    },
+  });
+
+  // Compliant user must NOT look overdue on yesterday, and nothing new is added to today (2026-12-09)
+  assert.equal(hasOverdueScheduleVideos(schedule), false);
+  assert.equal(schedule.some((d) => d.date === '2026-12-08'), false);
+  assert.equal(schedule.some((d) => d.date === '2026-12-09'), false);
+  assert.equal(schedule[0].date, '2026-12-10');
+  assert.deepEqual(schedule[0].videos.map((v) => v.id), ['u1']);
+
+  // Partial watch today (40m logged of 60m budget) leaves only 20m for today; 30m whole video moves to tomorrow
+  const partialCourse = makeSampleCourse({
+    videos: [
+      { id: 'p1', title: 'Video 1', durationSeconds: 1800, watchedSeconds: 0, completed: false, notes: '' }, // 30m
+    ],
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: '2026-12-09',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+  const partialSchedule = generateStudySchedule(partialCourse, '2026-12-09', {
+    dailyLog: { '2026-12-09': { minutes: 40, completedVideos: 0 } },
+  });
+  assert.equal(partialSchedule[0].date, '2026-12-10');
+
+  // Checked split segment stays visible & checked on today while remaining part moves to next day
+  const splitCourse = makeSampleCourse({
+    videos: [
+      { id: 's1', title: 'Split Ders', durationSeconds: 7200, watchedSeconds: 3600, completed: false, notes: '' },
+    ],
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: '2026-12-09',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+  const checkedSchedule = generateStudySchedule(splitCourse, '2026-12-09', {
+    dailyLog: { '2026-12-09': { minutes: 60, completedVideos: 0 } },
+    checkedSegmentsToday: [
+      { courseId: splitCourse.id, videoId: 's1', dateIso: '2026-12-09', startSeconds: 0, endSeconds: 3600 },
+    ],
+  });
+  assert.equal(checkedSchedule.length, 2);
+  assert.equal(checkedSchedule[0].date, '2026-12-09');
+  assert.equal(checkedSchedule[0].isCompletedDay, true);
+  assert.equal(checkedSchedule[0].segments[0].partIndex, 1);
+  assert.equal(checkedSchedule[0].segments[0].totalParts, 2);
+  assert.equal(checkedSchedule[1].date, '2026-12-10');
+  assert.equal(checkedSchedule[1].segments[0].startSeconds, 3600);
+  assert.equal(checkedSchedule[1].segments[0].partIndex, 2);
+  assert.equal(checkedSchedule[1].segments[0].totalParts, 2);
+});
+
+test('days mode keeps finish date anchored to plan.startDate across days and accounts for watchedSeconds in days & date modes', () => {
+  const videos = Array.from({ length: 6 }, (_, i) => ({
+    id: `d${i + 1}`,
+    title: `Ders ${i + 1}`,
+    durationSeconds: 1800,
+    watchedSeconds: 0,
+    completed: false,
+    notes: '',
+  }));
+
+  const daysCourse = makeSampleCourse({
+    videos,
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'days',
+      targetDays: 5, // Mon..Fri from Dec 1 (Tue) => Tue Dec 1, Wed Dec 2, Thu Dec 3, Fri Dec 4, Mon Dec 7
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-01',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  const day1Schedule = generateStudySchedule(daysCourse, '2026-12-01');
+  assert.equal(day1Schedule[day1Schedule.length - 1].date, '2026-12-07');
+
+  // Advance today to Thursday Dec 3 (user completed d1..d2 earlier); finish date must remain Monday Dec 7 (not slide to Dec 9!)
+  const progressedDaysCourse: CoursePlaylist = {
+    ...daysCourse,
+    videos: daysCourse.videos.map((v, idx) =>
+      idx < 2 ? { ...v, completed: true, watchedSeconds: v.durationSeconds, completedAt: '2026-12-02' } : v
+    ),
+  };
+  const day3Schedule = generateStudySchedule(progressedDaysCourse, '2026-12-03', {
+    dailyLog: { '2026-12-02': { minutes: 60, completedVideos: 2 } },
+  });
+  assert.equal(day3Schedule[day3Schedule.length - 1].date, '2026-12-07');
+  assert.equal(hasOverdueScheduleVideos(day3Schedule), false);
+
+  // Half-watched video in days & date modes uses remaining duration, startSeconds, and balance
+  const halfWatchedCourse = makeSampleCourse({
+    videos: [
+      { id: 'hw1', title: 'Yarım 1', durationSeconds: 3600, watchedSeconds: 2700, completed: false, notes: '' }, // 15m left
+      { id: 'hw2', title: 'Video 2', durationSeconds: 900, watchedSeconds: 0, completed: false, notes: '' }, // 15m
+      { id: 'hw3', title: 'Video 3', durationSeconds: 1800, watchedSeconds: 0, completed: false, notes: '' }, // 30m
+    ],
+    plan: {
+      dailyMinutes: 30,
+      goalMode: 'date',
+      targetEndDate: '2026-12-02', // 2 days: Dec 1 and Dec 2
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: '2026-12-01',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+  const halfSchedule = generateStudySchedule(halfWatchedCourse, '2026-12-01');
+  assert.equal(halfSchedule.length, 2);
+  // Optimal balance groups [hw1(15m) + hw2(15m) = 30m] on day 1 and [hw3(30m)] on day 2
+  assert.deepEqual(halfSchedule[0].videos.map((v) => v.id), ['hw1', 'hw2']);
+  assert.equal(halfSchedule[0].segments[0].startSeconds, 2700);
+  assert.equal(halfSchedule[0].segments[0].effectiveSeconds, 900);
+  assert.deepEqual(halfSchedule[1].videos.map((v) => v.id), ['hw3']);
+
+  const suggested = computeSuggestedTargetDays(halfWatchedCourse.videos, halfWatchedCourse.plan);
+  assert.ok(suggested >= 1 && suggested <= 3);
+});
+
+
 
 

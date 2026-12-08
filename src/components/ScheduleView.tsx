@@ -25,17 +25,23 @@ import {
   generateStudySchedule,
   getEffectiveVideoSeconds,
   hasOverdueScheduleVideos,
+  isScheduledSegmentCompleted,
+  type CheckedSegmentOverride,
+  type ScheduleDailyLog,
 } from '../utils/scheduler';
+import type { VideoToggleSegment } from '../utils/videoProgress';
 import { useTodayIso } from '../hooks/useTodayIso';
 
 interface ScheduleViewProps {
   course: CoursePlaylist;
   schedule: ScheduledDay[];
+  dailyLog?: ScheduleDailyLog;
+  checkedSegmentsToday?: CheckedSegmentOverride[];
   onUpdatePlan: (patch: Partial<StudyPlanSettings>, notifyMessage?: string) => void;
   onMoveVideoToDate: (videoId: string, newDateIso: string) => void;
   onClearManualOverrides: () => void;
   onReplanOverdue?: () => void;
-  onToggleComplete: (videoId: string) => void;
+  onToggleComplete: (videoId: string, segment?: VideoToggleSegment) => void;
   onOpenInStudio: (videoId: string, startSeconds?: number) => void;
   onOpenVideos: () => void;
 }
@@ -119,6 +125,8 @@ function computeScheduleSummary(
 export const ScheduleView = React.memo(function ScheduleView({
   course,
   schedule,
+  dailyLog,
+  checkedSegmentsToday,
   onUpdatePlan,
   onMoveVideoToDate,
   onClearManualOverrides,
@@ -176,9 +184,14 @@ export const ScheduleView = React.memo(function ScheduleView({
     [course, draftPlan]
   );
 
+  const scheduleOptions = useMemo(
+    () => (dailyLog || checkedSegmentsToday ? { dailyLog, checkedSegmentsToday } : undefined),
+    [dailyLog, checkedSegmentsToday]
+  );
+
   const previewSchedule = useMemo(
-    () => (hasDirtyDraft ? generateStudySchedule(previewCourse, todayIso) : schedule),
-    [hasDirtyDraft, previewCourse, schedule, todayIso]
+    () => (hasDirtyDraft ? generateStudySchedule(previewCourse, todayIso, scheduleOptions) : schedule),
+    [hasDirtyDraft, previewCourse, schedule, todayIso, scheduleOptions]
   );
 
   const previewPaceSummary = useMemo(
@@ -234,7 +247,7 @@ export const ScheduleView = React.memo(function ScheduleView({
         nextPlan.studyDays = [...patch.studyDays].sort((a, b) => a - b);
       }
       if (nextPlan.goalMode === 'days' || nextPlan.goalMode === 'date') {
-        const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan }, todayIso);
+        const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan }, todayIso, scheduleOptions);
         const nextPace = computeSchedulePaceSummary({ ...course, plan: nextPlan }, nextSchedule);
         if (nextPace.avgMinutesPerDay > 0) {
           nextPlan = {
@@ -287,7 +300,7 @@ export const ScheduleView = React.memo(function ScheduleView({
             };
     const nextPlan: StudyPlanSettings = { ...course.plan, ...patch };
     if (nextMode === 'days' || nextMode === 'date') {
-      const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan }, todayIso);
+      const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan }, todayIso, scheduleOptions);
       const nextPace = computeSchedulePaceSummary({ ...course, plan: nextPlan }, nextSchedule);
       if (nextPace.avgMinutesPerDay > 0) {
         patch.dailyMinutes = Math.max(15, Math.min(600, nextPace.avgMinutesPerDay));
@@ -1021,6 +1034,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                 <ul className="divide-y divide-line">
                   {day.segments.map((seg) => {
                     const video = seg.video;
+                    const segCompleted = isScheduledSegmentCompleted(seg);
                     const isSplit = seg.totalParts > 1;
                     const isPartialSingle =
                       !isSplit && seg.startSeconds > 0 && seg.rawSeconds < video.durationSeconds;
@@ -1033,30 +1047,37 @@ export const ScheduleView = React.memo(function ScheduleView({
                         <div className="flex items-center gap-1.5 min-w-0 flex-1">
                           <button
                             type="button"
-                            onClick={() => onToggleComplete(video.id)}
-                            aria-pressed={video.completed}
+                            onClick={() =>
+                              onToggleComplete(video.id, {
+                                startSeconds: seg.startSeconds,
+                                endSeconds: seg.endSeconds,
+                                partIndex: seg.partIndex,
+                                totalParts: seg.totalParts,
+                              })
+                            }
+                            aria-pressed={segCompleted}
                             aria-label={
-                              video.completed
-                                ? `"${video.title}" tamamlandı işaretini kaldır`
-                                : `"${video.title}" videosunu tamamlandı işaretle`
+                              segCompleted
+                                ? `"${video.title}"${isSplit ? ` (${seg.partIndex}. bölüm)` : ''} tamamlandı işaretini kaldır`
+                                : `"${video.title}"${isSplit ? ` (${seg.partIndex}. bölüm)` : ''} bölümünü tamamlandı işaretle`
                             }
                             className="inline-flex h-8 w-8 -ml-1.5 shrink-0 items-center justify-center rounded-lg group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                           >
                             <span
                               className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
-                                video.completed
+                                segCompleted
                                   ? 'border-success bg-success text-white'
                                   : 'border-line-strong bg-surface dark:bg-surface-hover group-hover:border-primary'
                               }`}
                             >
-                              {video.completed && <Check className="h-3 w-3 stroke-[2.5]" />}
+                              {segCompleted && <Check className="h-3 w-3 stroke-[2.5]" />}
                             </span>
                           </button>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2 min-w-0">
                               <p
                                 className={`text-sm font-medium truncate ${
-                                  video.completed
+                                  segCompleted
                                     ? 'line-through text-ink-muted dark:text-ink-muted/70'
                                     : 'text-ink'
                                 }`}
@@ -1168,6 +1189,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                 <ul className="space-y-1">
                   {day.segments.map((seg) => {
                     const video = seg.video;
+                    const segCompleted = isScheduledSegmentCompleted(seg);
                     const isSplit = seg.totalParts > 1;
                     return (
                       <li
@@ -1176,19 +1198,26 @@ export const ScheduleView = React.memo(function ScheduleView({
                       >
                         <button
                           type="button"
-                          onClick={() => onToggleComplete(video.id)}
-                          aria-pressed={video.completed}
-                          aria-label={`"${video.title}" durumunu değiştir`}
+                          onClick={() =>
+                            onToggleComplete(video.id, {
+                              startSeconds: seg.startSeconds,
+                              endSeconds: seg.endSeconds,
+                              partIndex: seg.partIndex,
+                              totalParts: seg.totalParts,
+                            })
+                          }
+                          aria-pressed={segCompleted}
+                          aria-label={`"${video.title}"${isSplit ? ` (${seg.partIndex}. bölüm)` : ''} durumunu değiştir`}
                           className="-ml-1.5 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                         >
                           <span
                             className={`inline-flex h-4 w-4 items-center justify-center rounded border transition-colors ${
-                              video.completed
+                              segCompleted
                                 ? 'border-success bg-success text-white'
                                 : 'border-line-strong group-hover:border-primary'
                             }`}
                           >
-                            {video.completed && <Check className="h-2.5 w-2.5 stroke-[2.5]" />}
+                            {segCompleted && <Check className="h-2.5 w-2.5 stroke-[2.5]" />}
                           </span>
                         </button>
                         <button
@@ -1197,7 +1226,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                             onOpenInStudio(video.id, seg.startSeconds > 0 ? seg.startSeconds : undefined)
                           }
                           className={`flex-1 py-1 text-left leading-snug hover:text-primary transition-colors ${
-                            video.completed
+                            segCompleted
                               ? 'line-through text-ink-muted dark:text-ink-muted/70'
                               : 'text-ink'
                           }`}
