@@ -10,6 +10,7 @@ import {
   Minus,
   Moon,
   PanelLeft,
+  PinOff,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -47,6 +48,7 @@ export interface SettingsDrawerProps {
   rebuildingSummary: boolean;
   theme: 'light' | 'dark';
   desktopSidebarOpen: boolean;
+  sidebarAutoHide: boolean;
   pomodoroSettings: PomodoroSettings;
   activeCoursesCount: number;
   totalVideosCount: number;
@@ -62,6 +64,7 @@ export interface SettingsDrawerProps {
   onSelectBackupFile: (file: File) => void | Promise<void>;
   onSetTheme: (theme: 'light' | 'dark') => void;
   onToggleDesktopSidebar: () => void;
+  onToggleSidebarAutoHide: () => void;
   onUpdatePomodoroSettings: (partial: Partial<PomodoroSettings>) => void;
   onOpenPomodoro: () => void;
   onRebuildSummary: () => void;
@@ -156,6 +159,7 @@ export const SettingsDrawer = memo(function SettingsDrawer({
   rebuildingSummary,
   theme,
   desktopSidebarOpen,
+  sidebarAutoHide,
   pomodoroSettings,
   activeCoursesCount,
   totalVideosCount,
@@ -171,6 +175,7 @@ export const SettingsDrawer = memo(function SettingsDrawer({
   onSelectBackupFile,
   onSetTheme,
   onToggleDesktopSidebar,
+  onToggleSidebarAutoHide,
   onUpdatePomodoroSettings,
   onOpenPomodoro,
   onRebuildSummary,
@@ -930,6 +935,36 @@ export const SettingsDrawer = memo(function SettingsDrawer({
                   aria-hidden="true"
                   className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
                     desktopSidebarOpen ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="hidden lg:flex items-center justify-between gap-3 pt-2 border-t border-line">
+              <div className="flex items-center gap-2 min-w-0">
+                <PinOff className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-ink">Yan paneli otomatik gizle</p>
+                  <p className="text-[11px] text-ink-muted">
+                    Açıldıktan sonra seçim yapınca veya dışarı çıkınca gizle
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sidebarAutoHide}
+                data-testid="settings-sidebar-autohide-switch"
+                onClick={onToggleSidebarAutoHide}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                  sidebarAutoHide ? 'bg-primary' : 'bg-line-strong'
+                }`}
+              >
+                <span className="sr-only">Yan paneli otomatik gizlemeyi aç veya kapat</span>
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+                    sidebarAutoHide ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>

@@ -14,6 +14,8 @@ import {
   Moon,
   MoreVertical,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Settings,
   Sun,
@@ -27,6 +29,11 @@ import {
   normalizeCourseCategory,
   partitionCoursesByCompletion,
 } from '../utils/courseOrganization';
+import {
+  SIDEBAR_AUTO_HIDE_LEAVE_DELAY_MS,
+  shouldAutoHideSidebarOnInteraction,
+  shouldScheduleAutoHideOnPointerLeave,
+} from '../utils/sidebarAutoHide';
 
 interface SidebarProps {
   courses: CoursePlaylist[];
@@ -37,7 +44,10 @@ interface SidebarProps {
   theme: 'light' | 'dark';
   mobileOpen: boolean;
   desktopOpen: boolean;
+  autoHideDesktop: boolean;
   onCloseMobile: () => void;
+  onAutoHideDesktop: () => void;
+  onToggleAutoHideDesktop: () => void;
   onSelectView: (view: ActiveView) => void;
   onSelectCourse: (courseId: string) => void;
   onRenameCourse: (courseId: string, newTitle: string) => void;
@@ -68,7 +78,10 @@ export const Sidebar = memo(function Sidebar({
   theme,
   mobileOpen,
   desktopOpen,
+  autoHideDesktop,
   onCloseMobile,
+  onAutoHideDesktop,
+  onToggleAutoHideDesktop,
   onSelectView,
   onSelectCourse,
   onRenameCourse,
@@ -90,10 +103,121 @@ export const Sidebar = memo(function Sidebar({
   const activeMenuRef = React.useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const categoryTabsRef = React.useRef<HTMLDivElement | null>(null);
+  const leaveTimerRef = React.useRef<number | null>(null);
+  const pointerEnteredRef = React.useRef<boolean>(false);
+  const [overlayRendered, setOverlayRendered] = React.useState<boolean>(
+    () => autoHideDesktop && desktopOpen
+  );
+  const [overlayVisible, setOverlayVisible] = React.useState<boolean>(
+    () => autoHideDesktop && desktopOpen
+  );
   const [catScrollEdges, setCatScrollEdges] = React.useState<{ left: boolean; right: boolean }>({
     left: false,
     right: false,
   });
+
+  const clearLeaveTimer = React.useCallback(() => {
+    if (leaveTimerRef.current !== null) {
+      window.clearTimeout(leaveTimerRef.current);
+      leaveTimerRef.current = null;
+    }
+  }, []);
+
+  React.useEffect(() => {
+    return () => clearLeaveTimer();
+  }, [clearLeaveTimer]);
+
+  // Smooth 200ms slide-in/out lifecycle when desktop auto-hide overlay is active
+  React.useEffect(() => {
+    clearLeaveTimer();
+    const shouldShowOverlay = autoHideDesktop && desktopOpen;
+    if (!shouldShowOverlay) {
+      pointerEnteredRef.current = false;
+      setOverlayVisible(false);
+      const reduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (reduced || !autoHideDesktop) {
+        setOverlayRendered(false);
+        return;
+      }
+      const timer = window.setTimeout(() => setOverlayRendered(false), 200);
+      return () => window.clearTimeout(timer);
+    }
+
+    setOverlayRendered(true);
+    const reduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      setOverlayVisible(true);
+      return;
+    }
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => setOverlayVisible(true));
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [autoHideDesktop, desktopOpen, clearLeaveTimer]);
+
+  // Escape closes mobile drawer or auto-hide desktop overlay when not editing / using a menu
+  React.useEffect(() => {
+    const canCloseMobile = mobileOpen && !editingCourseId && !openMenuCourseId;
+    const canCloseDesktop =
+      desktopOpen && autoHideDesktop && !editingCourseId && !openMenuCourseId;
+    if (!canCloseMobile && !canCloseDesktop) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (canCloseMobile) {
+        onCloseMobile();
+      } else if (canCloseDesktop) {
+        clearLeaveTimer();
+        onAutoHideDesktop();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [
+    mobileOpen,
+    desktopOpen,
+    autoHideDesktop,
+    editingCourseId,
+    openMenuCourseId,
+    onCloseMobile,
+    onAutoHideDesktop,
+    clearLeaveTimer,
+  ]);
+
+  const dismissAfterSelection = React.useCallback(
+    (isMobile: boolean) => {
+      if (isMobile) {
+        onCloseMobile();
+        return;
+      }
+      if (
+        shouldAutoHideSidebarOnInteraction({
+          autoHideEnabled: autoHideDesktop,
+          isEditingCourse: Boolean(editingCourseId),
+          isCourseMenuOpen: Boolean(openMenuCourseId),
+        })
+      ) {
+        clearLeaveTimer();
+        onAutoHideDesktop();
+      }
+    },
+    [
+      autoHideDesktop,
+      editingCourseId,
+      openMenuCourseId,
+      onCloseMobile,
+      onAutoHideDesktop,
+      clearLeaveTimer,
+    ]
+  );
 
   const updateCategoryScrollEdges = React.useCallback(() => {
     const el = categoryTabsRef.current;
@@ -200,7 +324,11 @@ export const Sidebar = memo(function Sidebar({
     setEditingTitle('');
   };
 
-  const renderCourseList = (list: CoursePlaylist[], isCompletedGroup: boolean) => {
+  const renderCourseList = (
+    list: CoursePlaylist[],
+    isCompletedGroup: boolean,
+    isMobile: boolean
+  ) => {
     const scopeIds = list.map((c) => c.id);
 
     return (
@@ -272,7 +400,7 @@ export const Sidebar = memo(function Sidebar({
                 onClick={() => {
                   setOpenMenuCourseId(null);
                   onSelectCourse(course.id);
-                  onCloseMobile();
+                  dismissAfterSelection(isMobile);
                 }}
                 className={`flex min-h-[38px] flex-1 min-w-0 items-center justify-between gap-2 pl-2.5 pr-1 py-2 text-left text-sm transition-colors ${
                   isSelected
@@ -404,21 +532,55 @@ export const Sidebar = memo(function Sidebar({
   const renderSidebarContent = (isMobile: boolean) => (
     <div className="flex h-full flex-col bg-surface border-r border-line">
       {/* Brand header */}
-      <div className="flex h-16 items-center justify-between px-5 border-b border-line shrink-0">
+      <div className="flex h-16 items-center justify-between gap-2 px-5 border-b border-line shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <img src="/favicon.svg" alt="DersRotası" className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs" />
           <span className="font-display text-lg font-bold tracking-tight text-ink whitespace-nowrap">
             DersRotası
           </span>
         </div>
-        <button
-          type="button"
-          onClick={onCloseMobile}
-          aria-label="Menüyü kapat"
-          className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        {!isMobile ? (
+          <button
+            type="button"
+            onClick={() => {
+              clearLeaveTimer();
+              if (!autoHideDesktop) {
+                pointerEnteredRef.current = true;
+              }
+              onToggleAutoHideDesktop();
+            }}
+            aria-pressed={autoHideDesktop}
+            aria-label={
+              autoHideDesktop ? 'Yan paneli sabitle' : 'Yan paneli otomatik gizle'
+            }
+            title={
+              autoHideDesktop
+                ? 'Otomatik gizleme açık · Sabitlemek için tıkla'
+                : 'Yan panel sabit · Otomatik gizlemek için tıkla'
+            }
+            data-testid="sidebar-autohide-toggle"
+            className={`hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
+              autoHideDesktop
+                ? 'bg-primary-soft text-primary dark:text-accent hover:bg-primary-soft/80'
+                : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
+            }`}
+          >
+            {autoHideDesktop ? (
+              <PinOff className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Pin className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onCloseMobile}
+            aria-label="Menüyü kapat"
+            className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
       </div>
 
       {/* Primary Views */}
@@ -432,7 +594,7 @@ export const Sidebar = memo(function Sidebar({
               type="button"
               onClick={() => {
                 onSelectView(item.id);
-                onCloseMobile();
+                dismissAfterSelection(isMobile);
               }}
               aria-current={isActive ? 'page' : undefined}
               className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
@@ -458,7 +620,7 @@ export const Sidebar = memo(function Sidebar({
             type="button"
             onClick={() => {
               onOpenAddModal();
-              onCloseMobile();
+              dismissAfterSelection(isMobile);
             }}
             aria-label="Yeni oynatma listesi ekle"
             className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-primary/25 bg-primary-soft/60 dark:bg-primary/15 px-2 py-1 text-xs font-semibold text-primary dark:text-accent hover:bg-primary-soft dark:hover:bg-primary/25 transition-colors whitespace-nowrap shrink-0"
@@ -538,7 +700,7 @@ export const Sidebar = memo(function Sidebar({
           </p>
         ) : (
           <div className="space-y-3">
-            {inProgressCourses.length > 0 && renderCourseList(inProgressCourses, false)}
+            {inProgressCourses.length > 0 && renderCourseList(inProgressCourses, false, isMobile)}
 
             {completedCourses.length > 0 && (
               <div
@@ -565,7 +727,7 @@ export const Sidebar = memo(function Sidebar({
                   </span>
                 </button>
                 {completedExpanded && (
-                  <div className="mt-1.5">{renderCourseList(completedCourses, true)}</div>
+                  <div className="mt-1.5">{renderCourseList(completedCourses, true, isMobile)}</div>
                 )}
               </div>
             )}
@@ -578,7 +740,7 @@ export const Sidebar = memo(function Sidebar({
             type="button"
             onClick={() => {
               onOpenTrash();
-              onCloseMobile();
+              dismissAfterSelection(isMobile);
             }}
             className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink transition-colors"
           >
@@ -601,7 +763,11 @@ export const Sidebar = memo(function Sidebar({
           ref={!isMobile ? settingsTriggerRef : undefined}
           type="button"
           onClick={(e) => {
+            clearLeaveTimer();
             onOpenSettings(e.currentTarget);
+            if (!isMobile && autoHideDesktop) {
+              onAutoHideDesktop();
+            }
           }}
           aria-haspopup="dialog"
           aria-expanded={settingsOpen}
@@ -634,11 +800,61 @@ export const Sidebar = memo(function Sidebar({
 
   return (
     <>
-      {/* Desktop collapsible sidebar */}
-      {desktopOpen && (
-        <aside className="hidden lg:block w-[280px] shrink-0 h-screen sticky top-0">
+      {/* Desktop sidebar: docked when pinned, smooth slide-over overlay when auto-hide is enabled */}
+      {!autoHideDesktop && desktopOpen && (
+        <aside
+          data-testid="desktop-sidebar-docked"
+          className="hidden lg:block w-[280px] shrink-0 h-screen sticky top-0"
+        >
           {renderSidebarContent(false)}
         </aside>
+      )}
+
+      {autoHideDesktop && overlayRendered && (
+        <div
+          data-testid="desktop-sidebar-overlay-root"
+          className="hidden lg:flex fixed inset-0 z-40"
+        >
+          <div
+            data-testid="desktop-sidebar-backdrop"
+            aria-hidden="true"
+            onClick={() => {
+              clearLeaveTimer();
+              onAutoHideDesktop();
+            }}
+            className={`fixed inset-0 bg-black/10 transition-opacity duration-200 motion-reduce:transition-none ${
+              overlayVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          <aside
+            data-testid="desktop-sidebar-overlay"
+            onMouseEnter={() => {
+              pointerEnteredRef.current = true;
+              clearLeaveTimer();
+            }}
+            onMouseLeave={() => {
+              if (
+                shouldScheduleAutoHideOnPointerLeave({
+                  autoHideEnabled: autoHideDesktop,
+                  pointerHasEntered: pointerEnteredRef.current,
+                  isEditingCourse: Boolean(editingCourseId),
+                  isCourseMenuOpen: Boolean(openMenuCourseId),
+                })
+              ) {
+                clearLeaveTimer();
+                leaveTimerRef.current = window.setTimeout(() => {
+                  leaveTimerRef.current = null;
+                  onAutoHideDesktop();
+                }, SIDEBAR_AUTO_HIDE_LEAVE_DELAY_MS);
+              }
+            }}
+            className={`relative z-10 w-[280px] h-full shadow-2xl will-change-transform transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+              overlayVisible ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
+            {renderSidebarContent(false)}
+          </aside>
+        </div>
       )}
 
       {/* Mobile drawer overlay */}

@@ -91,6 +91,10 @@ import { Sidebar } from './components/Sidebar';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
 import type { SettingsSectionId } from './utils/settingsDrawer';
+import {
+  readSidebarAutoHidePreference,
+  writeSidebarAutoHidePreference,
+} from './utils/sidebarAutoHide';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
@@ -286,7 +290,12 @@ export default function App() {
   const [settingsOpenNonce, setSettingsOpenNonce] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [sidebarAutoHide, setSidebarAutoHide] = useState<boolean>(() =>
+    readSidebarAutoHidePreference()
+  );
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(
+    () => !readSidebarAutoHidePreference()
+  );
   const [toolsSubView, setToolsSubView] = useState<ToolsSubView>('menu');
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const sidebarSettingsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -2058,6 +2067,27 @@ export default function App() {
     setDesktopSidebarOpen((open) => !open);
   }, []);
 
+  const handleAutoHideDesktopSidebar = useCallback(() => {
+    setDesktopSidebarOpen(false);
+  }, []);
+
+  const handleToggleSidebarAutoHide = useCallback(() => {
+    setSidebarAutoHide((prev) => {
+      const next = !prev;
+      writeSidebarAutoHidePreference(next);
+      if (next) {
+        if (settingsOpen) {
+          setDesktopSidebarOpen(false);
+        }
+        setFeedback('Yan panel otomatik gizleme açıldı.');
+      } else {
+        setDesktopSidebarOpen(true);
+        setFeedback('Yan panel sabitlendi.');
+      }
+      return next;
+    });
+  }, [settingsOpen]);
+
   const handleEnterGoogleAuth = useCallback(() => {
     void handleGoogleSignIn();
   }, [handleGoogleSignIn]);
@@ -2275,7 +2305,10 @@ export default function App() {
         theme={state.theme}
         mobileOpen={mobileMenuOpen}
         desktopOpen={desktopSidebarOpen}
+        autoHideDesktop={sidebarAutoHide}
         onCloseMobile={handleCloseMobile}
+        onAutoHideDesktop={handleAutoHideDesktopSidebar}
+        onToggleAutoHideDesktop={handleToggleSidebarAutoHide}
         onSelectView={handleSelectView}
         onSelectCourse={handleSelectCourse}
         onRenameCourse={handleRenameCourse}
@@ -2307,6 +2340,7 @@ export default function App() {
               aria-expanded={desktopSidebarOpen}
               aria-label={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
               title={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
+              data-testid="desktop-sidebar-toggle"
               className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line-strong bg-surface dark:bg-surface-hover text-ink-body hover:bg-surface-hover dark:hover:bg-line hover:text-ink transition-colors shrink-0"
             >
               {desktopSidebarOpen ? (
@@ -2411,7 +2445,7 @@ export default function App() {
         {/* Main Workspace Viewport */}
         <main
           className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16 transition-[max-width] ${
-            desktopSidebarOpen ? 'max-w-6xl' : 'max-w-7xl'
+            desktopSidebarOpen && !sidebarAutoHide ? 'max-w-6xl' : 'max-w-7xl'
           }`}
         >
 
@@ -2639,6 +2673,7 @@ export default function App() {
             rebuildingSummary={rebuildingSummary}
             theme={state.theme}
             desktopSidebarOpen={desktopSidebarOpen}
+            sidebarAutoHide={sidebarAutoHide}
             pomodoroSettings={pomodoroTimer.settings}
             activeCoursesCount={activeCourses.length}
             totalVideosCount={totalVideosCount}
@@ -2654,6 +2689,7 @@ export default function App() {
             onSelectBackupFile={handleSelectBackupFile}
             onSetTheme={handleSetTheme}
             onToggleDesktopSidebar={handleToggleDesktopSidebar}
+            onToggleSidebarAutoHide={handleToggleSidebarAutoHide}
             onUpdatePomodoroSettings={pomodoroTimer.updateSettings}
             onOpenPomodoro={handleOpenPomodoro}
             onRebuildSummary={handleRebuildStudySummaryFromFirebase}
