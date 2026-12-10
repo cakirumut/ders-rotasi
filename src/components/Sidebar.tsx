@@ -14,8 +14,6 @@ import {
   Moon,
   MoreVertical,
   Pencil,
-  Pin,
-  PinOff,
   Plus,
   Settings,
   Sun,
@@ -30,9 +28,8 @@ import {
   partitionCoursesByCompletion,
 } from '../utils/courseOrganization';
 import {
-  SIDEBAR_AUTO_HIDE_LEAVE_DELAY_MS,
-  shouldAutoHideSidebarOnInteraction,
-  shouldScheduleAutoHideOnPointerLeave,
+  isSidebarTextInputElement,
+  shouldRunSidebarAutoCloseTimer,
 } from '../utils/sidebarAutoHide';
 
 interface SidebarProps {
@@ -42,12 +39,11 @@ interface SidebarProps {
   activeCourseId: string | null;
   activeView: ActiveView;
   theme: 'light' | 'dark';
-  mobileOpen: boolean;
-  desktopOpen: boolean;
-  autoHideDesktop: boolean;
-  onCloseMobile: () => void;
-  onAutoHideDesktop: () => void;
-  onToggleAutoHideDesktop: () => void;
+  open: boolean;
+  autoHideEnabled: boolean;
+  autoHideDelayMs: number;
+  hasBlockingOverlay?: boolean;
+  onClose: () => void;
   onSelectView: (view: ActiveView) => void;
   onSelectCourse: (courseId: string) => void;
   onRenameCourse: (courseId: string, newTitle: string) => void;
@@ -60,6 +56,8 @@ interface SidebarProps {
   settingsTriggerRef?: React.RefObject<HTMLButtonElement | null>;
   onOpenSettings: (opener?: HTMLElement | null) => void;
 }
+
+const SIDEBAR_ANIMATION_MS = 220;
 
 const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Ana Sayfa', icon: CalendarCheck },
@@ -76,12 +74,11 @@ export const Sidebar = memo(function Sidebar({
   activeCourseId,
   activeView,
   theme,
-  mobileOpen,
-  desktopOpen,
-  autoHideDesktop,
-  onCloseMobile,
-  onAutoHideDesktop,
-  onToggleAutoHideDesktop,
+  open,
+  autoHideEnabled,
+  autoHideDelayMs,
+  hasBlockingOverlay = false,
+  onClose,
   onSelectView,
   onSelectCourse,
   onRenameCourse,
@@ -100,124 +97,138 @@ export const Sidebar = memo(function Sidebar({
   const [completedExpanded, setCompletedExpanded] = React.useState<boolean>(true);
   const [openMenuCourseId, setOpenMenuCourseId] = React.useState<string | null>(null);
   const [openMenuUpward, setOpenMenuUpward] = React.useState<boolean>(false);
+  const [isInputFocused, setIsInputFocused] = React.useState<boolean>(false);
+  const [isTouchActive, setIsTouchActive] = React.useState<boolean>(false);
+  const asideRef = React.useRef<HTMLElement | null>(null);
   const activeMenuRef = React.useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const categoryTabsRef = React.useRef<HTMLDivElement | null>(null);
-  const leaveTimerRef = React.useRef<number | null>(null);
-  const pointerEnteredRef = React.useRef<boolean>(false);
-  const [overlayRendered, setOverlayRendered] = React.useState<boolean>(
-    () => autoHideDesktop && desktopOpen
-  );
-  const [overlayVisible, setOverlayVisible] = React.useState<boolean>(
-    () => autoHideDesktop && desktopOpen
-  );
+  const autoCloseTimerRef = React.useRef<number | null>(null);
+  const [rendered, setRendered] = React.useState<boolean>(open);
+  const [visible, setVisible] = React.useState<boolean>(open);
   const [catScrollEdges, setCatScrollEdges] = React.useState<{ left: boolean; right: boolean }>({
     left: false,
     right: false,
   });
 
-  const clearLeaveTimer = React.useCallback(() => {
-    if (leaveTimerRef.current !== null) {
-      window.clearTimeout(leaveTimerRef.current);
-      leaveTimerRef.current = null;
+  const clearAutoCloseTimer = React.useCallback(() => {
+    if (autoCloseTimerRef.current !== null) {
+      window.clearTimeout(autoCloseTimerRef.current);
+      autoCloseTimerRef.current = null;
     }
   }, []);
 
-  React.useEffect(() => {
-    return () => clearLeaveTimer();
-  }, [clearLeaveTimer]);
+  const scheduleAutoClose = React.useCallback(() => {
+    clearAutoCloseTimer();
+    if (
+      !shouldRunSidebarAutoCloseTimer({
+        isOpen: open,
+        autoHideEnabled,
+        isEditingCourse: Boolean(editingCourseId),
+        isInputFocused,
+        isCourseMenuOpen: Boolean(openMenuCourseId),
+        hasBlockingOverlay,
+        isTouchActive,
+      })
+    ) {
+      return;
+    }
+    autoCloseTimerRef.current = window.setTimeout(() => {
+      autoCloseTimerRef.current = null;
+      onClose();
+    }, autoHideDelayMs);
+  }, [
+    clearAutoCloseTimer,
+    open,
+    autoHideEnabled,
+    editingCourseId,
+    isInputFocused,
+    openMenuCourseId,
+    hasBlockingOverlay,
+    isTouchActive,
+    autoHideDelayMs,
+    onClose,
+  ]);
 
-  // Smooth 200ms slide-in/out lifecycle when desktop auto-hide overlay is active
+  const closeNow = React.useCallback(() => {
+    clearAutoCloseTimer();
+    onClose();
+  }, [clearAutoCloseTimer, onClose]);
+
+  // Inactivity auto-close timer (paused when disabled, input focused, menu/overlay open, or touch active)
   React.useEffect(() => {
-    clearLeaveTimer();
-    const shouldShowOverlay = autoHideDesktop && desktopOpen;
-    if (!shouldShowOverlay) {
-      pointerEnteredRef.current = false;
-      setOverlayVisible(false);
+    scheduleAutoClose();
+    return () => clearAutoCloseTimer();
+  }, [scheduleAutoClose, clearAutoCloseTimer]);
+
+  // Release touch pause safely even if the finger drags off the sidebar before lifting
+  React.useEffect(() => {
+    if (!isTouchActive) return;
+    const handleTouchRelease = () => {
+      setIsTouchActive(false);
+    };
+    window.addEventListener('touchend', handleTouchRelease, { passive: true });
+    window.addEventListener('touchcancel', handleTouchRelease, { passive: true });
+    window.addEventListener('pointerup', handleTouchRelease, { passive: true });
+    window.addEventListener('pointercancel', handleTouchRelease, { passive: true });
+    return () => {
+      window.removeEventListener('touchend', handleTouchRelease);
+      window.removeEventListener('touchcancel', handleTouchRelease);
+      window.removeEventListener('pointerup', handleTouchRelease);
+      window.removeEventListener('pointercancel', handleTouchRelease);
+    };
+  }, [isTouchActive]);
+
+  // Smooth 220ms slide-in/out lifecycle across all viewports (instant on reduced motion)
+  React.useEffect(() => {
+    if (!open) {
+      setOpenMenuCourseId(null);
+      setEditingCourseId(null);
+      setEditingTitle('');
+      setIsInputFocused(false);
+      setIsTouchActive(false);
+      setVisible(false);
       const reduced =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      if (reduced || !autoHideDesktop) {
-        setOverlayRendered(false);
+      if (reduced) {
+        setRendered(false);
         return;
       }
-      const timer = window.setTimeout(() => setOverlayRendered(false), 200);
+      const timer = window.setTimeout(() => setRendered(false), SIDEBAR_ANIMATION_MS);
       return () => window.clearTimeout(timer);
     }
 
-    setOverlayRendered(true);
+    setRendered(true);
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduced) {
-      setOverlayVisible(true);
+      setVisible(true);
       return;
     }
     let raf2 = 0;
     const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => setOverlayVisible(true));
+      raf2 = window.requestAnimationFrame(() => setVisible(true));
     });
     return () => {
       window.cancelAnimationFrame(raf1);
       window.cancelAnimationFrame(raf2);
     };
-  }, [autoHideDesktop, desktopOpen, clearLeaveTimer]);
+  }, [open]);
 
-  // Escape closes mobile drawer or auto-hide desktop overlay when not editing / using a menu
+  // Escape closes the side panel when not editing or interacting with a course menu
   React.useEffect(() => {
-    const canCloseMobile = mobileOpen && !editingCourseId && !openMenuCourseId;
-    const canCloseDesktop =
-      desktopOpen && autoHideDesktop && !editingCourseId && !openMenuCourseId;
-    if (!canCloseMobile && !canCloseDesktop) return;
+    if (!open || editingCourseId || openMenuCourseId) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (canCloseMobile) {
-        onCloseMobile();
-      } else if (canCloseDesktop) {
-        clearLeaveTimer();
-        onAutoHideDesktop();
+      if (e.key === 'Escape') {
+        closeNow();
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [
-    mobileOpen,
-    desktopOpen,
-    autoHideDesktop,
-    editingCourseId,
-    openMenuCourseId,
-    onCloseMobile,
-    onAutoHideDesktop,
-    clearLeaveTimer,
-  ]);
-
-  const dismissAfterSelection = React.useCallback(
-    (isMobile: boolean) => {
-      if (isMobile) {
-        onCloseMobile();
-        return;
-      }
-      if (
-        shouldAutoHideSidebarOnInteraction({
-          autoHideEnabled: autoHideDesktop,
-          isEditingCourse: Boolean(editingCourseId),
-          isCourseMenuOpen: Boolean(openMenuCourseId),
-        })
-      ) {
-        clearLeaveTimer();
-        onAutoHideDesktop();
-      }
-    },
-    [
-      autoHideDesktop,
-      editingCourseId,
-      openMenuCourseId,
-      onCloseMobile,
-      onAutoHideDesktop,
-      clearLeaveTimer,
-    ]
-  );
+  }, [open, editingCourseId, openMenuCourseId, closeNow]);
 
   const updateCategoryScrollEdges = React.useCallback(() => {
     const el = categoryTabsRef.current;
@@ -244,6 +255,7 @@ export const Sidebar = memo(function Sidebar({
   }, [categoryChips, selectedCategory]);
 
   React.useEffect(() => {
+    if (!rendered) return;
     const rafId = window.requestAnimationFrame(updateCategoryScrollEdges);
     const el = categoryTabsRef.current;
     if (!el || typeof ResizeObserver === 'undefined') {
@@ -255,7 +267,7 @@ export const Sidebar = memo(function Sidebar({
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [categoryChips, updateCategoryScrollEdges]);
+  }, [rendered, categoryChips, updateCategoryScrollEdges]);
 
   const filteredCourses = React.useMemo(() => {
     if (selectedCategory === 'ALL') return courses;
@@ -324,11 +336,7 @@ export const Sidebar = memo(function Sidebar({
     setEditingTitle('');
   };
 
-  const renderCourseList = (
-    list: CoursePlaylist[],
-    isCompletedGroup: boolean,
-    isMobile: boolean
-  ) => {
+  const renderCourseList = (list: CoursePlaylist[], isCompletedGroup: boolean) => {
     const scopeIds = list.map((c) => c.id);
 
     return (
@@ -400,7 +408,7 @@ export const Sidebar = memo(function Sidebar({
                 onClick={() => {
                   setOpenMenuCourseId(null);
                   onSelectCourse(course.id);
-                  dismissAfterSelection(isMobile);
+                  closeNow();
                 }}
                 className={`flex min-h-[38px] flex-1 min-w-0 items-center justify-between gap-2 pl-2.5 pr-1 py-2 text-left text-sm transition-colors ${
                   isSelected
@@ -512,6 +520,7 @@ export const Sidebar = memo(function Sidebar({
                       role="menuitem"
                       onClick={() => {
                         setOpenMenuCourseId(null);
+                        clearAutoCloseTimer();
                         onDeleteCourse(course.id);
                       }}
                       className="flex min-h-[34px] w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-danger-ink hover:bg-danger-soft transition-colors whitespace-nowrap"
@@ -529,347 +538,307 @@ export const Sidebar = memo(function Sidebar({
     );
   };
 
-  const renderSidebarContent = (isMobile: boolean) => (
-    <div className="flex h-full flex-col bg-surface border-r border-line">
-      {/* Brand header */}
-      <div className="flex h-16 items-center justify-between gap-2 px-5 border-b border-line shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img src="/favicon.svg" alt="DersRotası" className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs" />
-          <span className="font-display text-lg font-bold tracking-tight text-ink whitespace-nowrap">
-            DersRotası
-          </span>
-        </div>
-        {!isMobile ? (
-          <button
-            type="button"
-            onClick={() => {
-              clearLeaveTimer();
-              if (!autoHideDesktop) {
-                pointerEnteredRef.current = true;
-              }
-              onToggleAutoHideDesktop();
-            }}
-            aria-pressed={autoHideDesktop}
-            aria-label={
-              autoHideDesktop ? 'Yan paneli sabitle' : 'Yan paneli otomatik gizle'
-            }
-            title={
-              autoHideDesktop
-                ? 'Otomatik gizleme açık · Sabitlemek için tıkla'
-                : 'Yan panel sabit · Otomatik gizlemek için tıkla'
-            }
-            data-testid="sidebar-autohide-toggle"
-            className={`hidden lg:inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-colors ${
-              autoHideDesktop
-                ? 'bg-primary-soft text-primary dark:text-accent hover:bg-primary-soft/80'
-                : 'text-ink-muted hover:bg-surface-hover hover:text-ink'
-            }`}
-          >
-            {autoHideDesktop ? (
-              <PinOff className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Pin className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onCloseMobile}
-            aria-label="Menüyü kapat"
-            className="lg:hidden inline-flex h-9 w-9 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        )}
-      </div>
+  if (!rendered) return null;
 
-      {/* Primary Views */}
-      <nav aria-label="Ana menü" className="px-3 py-2.5 space-y-0.5 border-b border-line">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeView === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                onSelectView(item.id);
-                dismissAfterSelection(isMobile);
-              }}
-              aria-current={isActive ? 'page' : undefined}
-              className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
-                isActive
-                  ? 'bg-primary text-on-primary'
-                  : 'text-ink-body hover:bg-surface-hover hover:text-ink'
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Saved Playlists */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-3 pt-2.5 pb-3">
-        <div className="flex items-center justify-between gap-2 px-1.5 mb-2">
-          <h2 className="text-xs font-semibold text-ink-muted truncate">
-            Oynatma Listelerim
-          </h2>
-          <button
-            type="button"
-            onClick={() => {
-              onOpenAddModal();
-              dismissAfterSelection(isMobile);
-            }}
-            aria-label="Yeni oynatma listesi ekle"
-            className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-primary/25 bg-primary-soft/60 dark:bg-primary/15 px-2 py-1 text-xs font-semibold text-primary dark:text-accent hover:bg-primary-soft dark:hover:bg-primary/25 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Ekle</span>
-          </button>
-        </div>
-
-        {/* Single-row Horizontally Scrollable Category Tabs (click active tab again to show all) */}
-        {courses.length > 0 && categoryChips.length > 0 && (
-          <div className="relative rounded-lg bg-surface-tint mb-2.5 overflow-hidden">
-            <div
-              ref={categoryTabsRef}
-              role="group"
-              aria-label="Kategori filtresi"
-              onScroll={updateCategoryScrollEdges}
-              onWheel={(e) => {
-                const el = e.currentTarget;
-                if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                  el.scrollLeft += e.deltaY;
-                }
-              }}
-              className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 scroll-smooth"
-            >
-              {categoryChips.map((chip) => {
-                const isChipActive = selectedCategory === chip.category;
-                return (
-                  <button
-                    key={chip.category}
-                    type="button"
-                    onClick={(e) => {
-                      setSelectedCategory((prev) =>
-                        prev === chip.category ? 'ALL' : chip.category
-                      );
-                      e.currentTarget.scrollIntoView({
-                        behavior: 'smooth',
-                        inline: 'nearest',
-                        block: 'nearest',
-                      });
-                    }}
-                    aria-pressed={isChipActive}
-                    title={
-                      isChipActive
-                        ? 'Filtreyi kaldırmak için tekrar tıkla'
-                        : `${chip.category} listelerini filtrele`
-                    }
-                    className={`min-h-[28px] shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors ${
-                      isChipActive
-                        ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
-                        : 'text-ink-body dark:text-ink-muted hover:text-ink'
-                    }`}
-                  >
-                    {chip.category} ({chip.count})
-                  </button>
-                );
-              })}
+  return (
+    <div data-testid="sidebar-root" className="fixed inset-0 z-40 flex">
+      <div
+        data-testid="sidebar-backdrop"
+        aria-hidden="true"
+        onClick={closeNow}
+        className={`fixed inset-0 bg-black/15 transition-opacity duration-[220ms] ease-out motion-reduce:transition-none ${
+          visible ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+      <aside
+        ref={asideRef}
+        data-testid="sidebar-panel"
+        data-auto-hide-enabled={autoHideEnabled ? 'true' : 'false'}
+        data-auto-close-delay-ms={autoHideDelayMs}
+        aria-label="Yan menü"
+        onTouchStart={() => {
+          clearAutoCloseTimer();
+          setIsTouchActive(true);
+        }}
+        onTouchEnd={() => setIsTouchActive(false)}
+        onTouchCancel={() => setIsTouchActive(false)}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+            clearAutoCloseTimer();
+            setIsTouchActive(true);
+          } else {
+            scheduleAutoClose();
+          }
+        }}
+        onWheel={scheduleAutoClose}
+        onKeyDown={scheduleAutoClose}
+        onFocusCapture={(e) => {
+          if (isSidebarTextInputElement(e.target)) {
+            clearAutoCloseTimer();
+            setIsInputFocused(true);
+          } else {
+            setIsInputFocused(false);
+            scheduleAutoClose();
+          }
+        }}
+        onBlurCapture={(e) => {
+          const next = e.relatedTarget;
+          if (
+            next instanceof Node &&
+            asideRef.current?.contains(next) &&
+            isSidebarTextInputElement(next)
+          ) {
+            setIsInputFocused(true);
+          } else {
+            setIsInputFocused(false);
+          }
+        }}
+        className={`relative z-10 w-[288px] max-w-[85vw] h-full shadow-2xl will-change-transform transition-transform duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
+          visible ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex h-full flex-col bg-surface border-r border-line">
+          {/* Brand header */}
+          <div className="flex h-16 items-center justify-between gap-2 px-5 border-b border-line shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/favicon.svg"
+                alt="DersRotası"
+                className="h-7 w-7 rounded-lg shrink-0 object-cover shadow-xs"
+              />
+              <span className="font-display text-lg font-bold tracking-tight text-ink whitespace-nowrap">
+                DersRotası
+              </span>
             </div>
-            {catScrollEdges.left && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-surface-tint to-transparent"
-              />
-            )}
-            {catScrollEdges.right && (
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-surface-tint to-transparent"
-              />
-            )}
+            <button
+              type="button"
+              onClick={closeNow}
+              aria-label="Yan paneli kapat"
+              data-testid="sidebar-close-btn"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-hover hover:text-ink transition-colors"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-        )}
 
-        {courses.length === 0 ? (
-          <p className="px-3 py-4 text-xs sm:text-sm text-ink-muted">
-            Henüz kayıtlı oynatma listen yok.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {inProgressCourses.length > 0 && renderCourseList(inProgressCourses, false, isMobile)}
-
-            {completedCourses.length > 0 && (
-              <div
-                data-testid="sidebar-completed-group"
-                className={inProgressCourses.length > 0 ? 'pt-3 border-t border-line' : ''}
-              >
+          {/* Primary Views */}
+          <nav aria-label="Ana menü" className="px-3 py-2.5 space-y-0.5 border-b border-line">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeView === item.id;
+              return (
                 <button
+                  key={item.id}
                   type="button"
-                  onClick={() => setCompletedExpanded((prev) => !prev)}
-                  aria-expanded={completedExpanded}
-                  className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs font-semibold text-success-ink hover:bg-surface-hover transition-colors"
+                  onClick={() => {
+                    onSelectView(item.id);
+                    closeNow();
+                  }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex min-h-[38px] w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors whitespace-nowrap ${
+                    isActive
+                      ? 'bg-primary text-on-primary'
+                      : 'text-ink-body hover:bg-surface-hover hover:text-ink'
+                  }`}
                 >
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    {completedExpanded ? (
-                      <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    )}
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate">Tamamlananlar</span>
-                  </span>
-                  <span className="font-mono text-xs tabular-nums shrink-0">
-                    {completedCourses.length}
-                  </span>
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
                 </button>
-                {completedExpanded && (
-                  <div className="mt-1.5">{renderCourseList(completedCourses, true, isMobile)}</div>
+              );
+            })}
+          </nav>
+
+          {/* Saved Playlists */}
+          <div
+            ref={scrollContainerRef}
+            onScroll={scheduleAutoClose}
+            className="flex-1 overflow-y-auto px-3 pt-2.5 pb-3"
+          >
+            <div className="flex items-center justify-between gap-2 px-1.5 mb-2">
+              <h2 className="text-xs font-semibold text-ink-muted truncate">
+                Oynatma Listelerim
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenAddModal();
+                  closeNow();
+                }}
+                aria-label="Yeni oynatma listesi ekle"
+                className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-primary/25 bg-primary-soft/60 dark:bg-primary/15 px-2 py-1 text-xs font-semibold text-primary dark:text-accent hover:bg-primary-soft dark:hover:bg-primary/25 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Ekle</span>
+              </button>
+            </div>
+
+            {/* Single-row Horizontally Scrollable Category Tabs */}
+            {courses.length > 0 && categoryChips.length > 0 && (
+              <div className="relative rounded-lg bg-surface-tint mb-2.5 overflow-hidden">
+                <div
+                  ref={categoryTabsRef}
+                  role="group"
+                  aria-label="Kategori filtresi"
+                  onScroll={() => {
+                    updateCategoryScrollEdges();
+                    scheduleAutoClose();
+                  }}
+                  onWheel={(e) => {
+                    const el = e.currentTarget;
+                    if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                      el.scrollLeft += e.deltaY;
+                    }
+                  }}
+                  className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 scroll-smooth"
+                >
+                  {categoryChips.map((chip) => {
+                    const isChipActive = selectedCategory === chip.category;
+                    return (
+                      <button
+                        key={chip.category}
+                        type="button"
+                        onClick={(e) => {
+                          setSelectedCategory((prev) =>
+                            prev === chip.category ? 'ALL' : chip.category
+                          );
+                          e.currentTarget.scrollIntoView({
+                            behavior: 'smooth',
+                            inline: 'nearest',
+                            block: 'nearest',
+                          });
+                        }}
+                        aria-pressed={isChipActive}
+                        title={
+                          isChipActive
+                            ? 'Filtreyi kaldırmak için tekrar tıkla'
+                            : `${chip.category} listelerini filtrele`
+                        }
+                        className={`min-h-[28px] shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors ${
+                          isChipActive
+                            ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                            : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {chip.category} ({chip.count})
+                      </button>
+                    );
+                  })}
+                </div>
+                {catScrollEdges.left && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-surface-tint to-transparent"
+                  />
+                )}
+                {catScrollEdges.right && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-surface-tint to-transparent"
+                  />
                 )}
               </div>
             )}
-          </div>
-        )}
 
-        {/* Playlist Trash Can Trigger */}
-        <div className="mt-4 pt-3 border-t border-line">
-          <button
-            type="button"
-            onClick={() => {
-              onOpenTrash();
-              dismissAfterSelection(isMobile);
-            }}
-            className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink transition-colors"
-          >
-            <span className="inline-flex items-center gap-2">
-              <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Çöp Kutusu</span>
-            </span>
-            {trashedCount > 0 && (
-              <span className="font-mono text-xs tabular-nums text-ink-muted">
-                {trashedCount}
-              </span>
+            {courses.length === 0 ? (
+              <p className="px-3 py-4 text-xs sm:text-sm text-ink-muted">
+                Henüz kayıtlı oynatma listen yok.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {inProgressCourses.length > 0 && renderCourseList(inProgressCourses, false)}
+
+                {completedCourses.length > 0 && (
+                  <div
+                    data-testid="sidebar-completed-group"
+                    className={inProgressCourses.length > 0 ? 'pt-3 border-t border-line' : ''}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setCompletedExpanded((prev) => !prev)}
+                      aria-expanded={completedExpanded}
+                      className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs font-semibold text-success-ink hover:bg-surface-hover transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        {completedExpanded ? (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Tamamlananlar</span>
+                      </span>
+                      <span className="font-mono text-xs tabular-nums shrink-0">
+                        {completedCourses.length}
+                      </span>
+                    </button>
+                    {completedExpanded && (
+                      <div className="mt-1.5">{renderCourseList(completedCourses, true)}</div>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
-          </button>
-        </div>
-      </div>
 
-      {/* Bottom settings gear & quick theme toggle */}
-      <div className="border-t border-line p-3 shrink-0 flex items-center gap-1.5">
-        <button
-          ref={!isMobile ? settingsTriggerRef : undefined}
-          type="button"
-          onClick={(e) => {
-            clearLeaveTimer();
-            onOpenSettings(e.currentTarget);
-            if (!isMobile && autoHideDesktop) {
-              onAutoHideDesktop();
-            }
-          }}
-          aria-haspopup="dialog"
-          aria-expanded={settingsOpen}
-          data-testid={isMobile ? 'mobile-sidebar-settings-trigger' : 'sidebar-settings-trigger'}
-          className={`flex min-h-[36px] flex-1 items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-            settingsOpen
-              ? 'bg-primary-soft text-primary dark:text-accent font-semibold'
-              : 'text-ink-body hover:bg-surface-hover hover:text-ink'
-          }`}
-        >
-          <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>Ayarlar</span>
-        </button>
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
-          title={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-body hover:bg-surface-hover transition-colors"
-        >
-          {theme === 'dark' ? (
-            <Sun className="h-4 w-4 text-accent" aria-hidden="true" />
-          ) : (
-            <Moon className="h-4 w-4 text-primary" aria-hidden="true" />
-          )}
-        </button>
-      </div>
-    </div>
-  );
+            {/* Playlist Trash Can Trigger */}
+            <div className="mt-4 pt-3 border-t border-line">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTrash();
+                  closeNow();
+                }}
+                className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-ink transition-colors"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>Çöp Kutusu</span>
+                </span>
+                {trashedCount > 0 && (
+                  <span className="font-mono text-xs tabular-nums text-ink-muted">
+                    {trashedCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
 
-  return (
-    <>
-      {/* Desktop sidebar: docked when pinned, smooth slide-over overlay when auto-hide is enabled */}
-      {!autoHideDesktop && desktopOpen && (
-        <aside
-          data-testid="desktop-sidebar-docked"
-          className="hidden lg:block w-[280px] shrink-0 h-screen sticky top-0"
-        >
-          {renderSidebarContent(false)}
-        </aside>
-      )}
-
-      {autoHideDesktop && overlayRendered && (
-        <div
-          data-testid="desktop-sidebar-overlay-root"
-          className="hidden lg:flex fixed inset-0 z-40"
-        >
-          <div
-            data-testid="desktop-sidebar-backdrop"
-            aria-hidden="true"
-            onClick={() => {
-              clearLeaveTimer();
-              onAutoHideDesktop();
-            }}
-            className={`fixed inset-0 bg-black/10 transition-opacity duration-200 motion-reduce:transition-none ${
-              overlayVisible ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
-          <aside
-            data-testid="desktop-sidebar-overlay"
-            onMouseEnter={() => {
-              pointerEnteredRef.current = true;
-              clearLeaveTimer();
-            }}
-            onMouseLeave={() => {
-              if (
-                shouldScheduleAutoHideOnPointerLeave({
-                  autoHideEnabled: autoHideDesktop,
-                  pointerHasEntered: pointerEnteredRef.current,
-                  isEditingCourse: Boolean(editingCourseId),
-                  isCourseMenuOpen: Boolean(openMenuCourseId),
-                })
-              ) {
-                clearLeaveTimer();
-                leaveTimerRef.current = window.setTimeout(() => {
-                  leaveTimerRef.current = null;
-                  onAutoHideDesktop();
-                }, SIDEBAR_AUTO_HIDE_LEAVE_DELAY_MS);
-              }
-            }}
-            className={`relative z-10 w-[280px] h-full shadow-2xl will-change-transform transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none ${
-              overlayVisible ? 'translate-x-0' : '-translate-x-full'
-            }`}
-          >
-            {renderSidebarContent(false)}
-          </aside>
-        </div>
-      )}
-
-      {/* Mobile drawer overlay */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-ink/50 dark:bg-page/50 backdrop-blur-[1px]"
-            onClick={onCloseMobile}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-[296px] max-w-[85vw] h-full">
-            {renderSidebarContent(true)}
+          {/* Bottom settings gear & quick theme toggle */}
+          <div className="border-t border-line p-3 shrink-0 flex items-center gap-1.5">
+            <button
+              ref={settingsTriggerRef}
+              type="button"
+              onClick={(e) => {
+                clearAutoCloseTimer();
+                onOpenSettings(e.currentTarget);
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={settingsOpen}
+              data-testid="sidebar-settings-trigger"
+              className={`flex min-h-[36px] flex-1 items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                settingsOpen
+                  ? 'bg-primary-soft text-primary dark:text-accent font-semibold'
+                  : 'text-ink-body hover:bg-surface-hover hover:text-ink'
+              }`}
+            >
+              <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Ayarlar</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+              title={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-body hover:bg-surface-hover transition-colors"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4 text-accent" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4 text-primary" aria-hidden="true" />
+              )}
+            </button>
           </div>
         </div>
-      )}
-    </>
+      </aside>
+    </div>
   );
 });

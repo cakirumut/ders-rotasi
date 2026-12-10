@@ -7,8 +7,6 @@ import {
   Menu,
   MonitorPlay,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   Plus,
   RefreshCw,
   Sun,
@@ -92,8 +90,11 @@ import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
 import type { SettingsSectionId } from './utils/settingsDrawer';
 import {
-  readSidebarAutoHidePreference,
-  writeSidebarAutoHidePreference,
+  getEffectiveSidebarAutoCloseDelayMs,
+  readSidebarAutoHideSettings,
+  writeSidebarAutoHideSettings,
+  type SidebarAutoHideDelaySeconds,
+  type SidebarAutoHideSettings,
 } from './utils/sidebarAutoHide';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
@@ -289,15 +290,13 @@ export default function App() {
     useState<SettingsSectionId>('account');
   const [settingsOpenNonce, setSettingsOpenNonce] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [sidebarAutoHide, setSidebarAutoHide] = useState<boolean>(() =>
-    readSidebarAutoHidePreference()
-  );
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(
-    () => !readSidebarAutoHidePreference()
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarAutoHideSettings, setSidebarAutoHideSettings] = useState<SidebarAutoHideSettings>(
+    () => readSidebarAutoHideSettings()
   );
   const [toolsSubView, setToolsSubView] = useState<ToolsSubView>('menu');
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
+  const sidebarToggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const sidebarSettingsBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastSettingsOpenerRef = useRef<HTMLElement | null>(null);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
@@ -514,6 +513,7 @@ export default function App() {
         setAddModalOpen(false);
         setTrashModalOpen(false);
         setSettingsOpen(false);
+        setSidebarOpen(false);
         setToolsSubView('menu');
         setPomodoroOpen(false);
         setIsRestoringBackup(false);
@@ -784,7 +784,10 @@ export default function App() {
   );
 
   const schedule = useMemo(() => {
-    if (!activeCourse || (activeView !== 'schedule' && activeView !== 'videos')) {
+    if (
+      !activeCourse ||
+      (activeView !== 'schedule' && activeView !== 'videos' && activeView !== 'studio')
+    ) {
       return [];
     }
     return generateStudySchedule(activeCourse, todayIso, activeCourseScheduleOptions);
@@ -853,6 +856,7 @@ export default function App() {
     setAddModalOpen(false);
     setTrashModalOpen(false);
     setSettingsOpen(false);
+    setSidebarOpen(false);
     setPomodoroOpen(false);
     setPendingConfirm(null);
     setActiveView('home');
@@ -1006,6 +1010,7 @@ export default function App() {
     setAddModalOpen(false);
     setTrashModalOpen(false);
     setSettingsOpen(false);
+    setSidebarOpen(false);
     setToolsSubView('menu');
     setPomodoroOpen(false);
     const skippedNote =
@@ -1604,6 +1609,7 @@ export default function App() {
     (courseId: string) => {
       const target = activeCourses.find((c) => c.id === courseId);
       if (!target) return;
+      setSidebarOpen(false);
       setPendingConfirm({ kind: 'trash-course', course: target });
     },
     [activeCourses]
@@ -1899,7 +1905,7 @@ export default function App() {
       setAddModalOpen(false);
       setTrashModalOpen(false);
       setPomodoroOpen(false);
-      setMobileMenuOpen(false);
+      setSidebarOpen(false);
       setPendingConfirm(null);
       setSettingsInitialSection(section);
       setSettingsOpenNonce((n) => n + 1);
@@ -1929,22 +1935,31 @@ export default function App() {
     const fallback = lastSettingsOpenerRef.current;
     if (fallback && fallback.isConnected && fallback.offsetParent !== null) {
       fallback.focus();
+      return;
+    }
+    const toggleBtn = sidebarToggleBtnRef.current;
+    if (toggleBtn && toggleBtn.isConnected && toggleBtn.offsetParent !== null) {
+      toggleBtn.focus();
     }
   }, []);
 
-  const handleOpenMobileMenu = useCallback(() => {
+  const handleOpenSidebar = useCallback(() => {
     setSettingsOpen(false);
     setAddModalOpen(false);
     setTrashModalOpen(false);
     setPomodoroOpen(false);
-    setMobileMenuOpen(true);
+    setSidebarOpen(true);
+  }, []);
+
+  const handleCloseSidebar = useCallback(() => {
+    setSidebarOpen(false);
   }, []);
 
   const handleOpenPomodoro = useCallback(() => {
     setSettingsOpen(false);
     setAddModalOpen(false);
     setTrashModalOpen(false);
-    setMobileMenuOpen(false);
+    setSidebarOpen(false);
     setPomodoroOpen(true);
   }, []);
 
@@ -2063,40 +2078,42 @@ export default function App() {
     setState((prev) => (prev.theme === theme ? prev : { ...prev, theme }));
   }, []);
 
-  const handleToggleDesktopSidebar = useCallback(() => {
-    setDesktopSidebarOpen((open) => !open);
-  }, []);
-
-  const handleAutoHideDesktopSidebar = useCallback(() => {
-    setDesktopSidebarOpen(false);
-  }, []);
-
   const handleToggleSidebarAutoHide = useCallback(() => {
-    setSidebarAutoHide((prev) => {
-      const next = !prev;
-      writeSidebarAutoHidePreference(next);
-      if (next) {
-        if (settingsOpen) {
-          setDesktopSidebarOpen(false);
-        }
-        setFeedback('Yan panel otomatik gizleme açıldı.');
-      } else {
-        setDesktopSidebarOpen(true);
-        setFeedback('Yan panel sabitlendi.');
-      }
+    setSidebarAutoHideSettings((prev) => {
+      const next: SidebarAutoHideSettings = { ...prev, enabled: !prev.enabled };
+      writeSidebarAutoHideSettings(next);
       return next;
     });
-  }, [settingsOpen]);
+  }, []);
+
+  const handleSelectSidebarAutoHideDelay = useCallback(
+    (delaySeconds: SidebarAutoHideDelaySeconds) => {
+      setSidebarAutoHideSettings((prev) => {
+        if (prev.delaySeconds === delaySeconds) return prev;
+        const next: SidebarAutoHideSettings = { ...prev, delaySeconds };
+        writeSidebarAutoHideSettings(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const effectiveSidebarAutoCloseDelayMs = getEffectiveSidebarAutoCloseDelayMs(
+    activeView,
+    sidebarAutoHideSettings.delaySeconds
+  );
+  const hasBlockingOverlay = Boolean(
+    settingsOpen || addModalOpen || trashModalOpen || pomodoroOpen || pendingConfirm
+  );
 
   const handleEnterGoogleAuth = useCallback(() => {
     void handleGoogleSignIn();
   }, [handleGoogleSignIn]);
-  const handleCloseMobile = useCallback(() => setMobileMenuOpen(false), []);
   const handleOpenTrash = useCallback(() => {
     setSettingsOpen(false);
     setAddModalOpen(false);
     setPomodoroOpen(false);
-    setMobileMenuOpen(false);
+    setSidebarOpen(false);
     setTrashModalOpen(true);
   }, []);
   const handleCloseTrash = useCallback(() => {
@@ -2112,7 +2129,7 @@ export default function App() {
     setSettingsOpen(false);
     setTrashModalOpen(false);
     setPomodoroOpen(false);
-    setMobileMenuOpen(false);
+    setSidebarOpen(false);
     setAddModalOpen(true);
   }, []);
   const handleCloseAddModal = useCallback(() => setAddModalOpen(false), []);
@@ -2303,12 +2320,11 @@ export default function App() {
         activeCourseId={activeCourse?.id ?? null}
         activeView={activeView}
         theme={state.theme}
-        mobileOpen={mobileMenuOpen}
-        desktopOpen={desktopSidebarOpen}
-        autoHideDesktop={sidebarAutoHide}
-        onCloseMobile={handleCloseMobile}
-        onAutoHideDesktop={handleAutoHideDesktopSidebar}
-        onToggleAutoHideDesktop={handleToggleSidebarAutoHide}
+        open={sidebarOpen}
+        autoHideEnabled={sidebarAutoHideSettings.enabled}
+        autoHideDelayMs={effectiveSidebarAutoCloseDelayMs}
+        hasBlockingOverlay={hasBlockingOverlay}
+        onClose={handleCloseSidebar}
         onSelectView={handleSelectView}
         onSelectCourse={handleSelectCourse}
         onRenameCourse={handleRenameCourse}
@@ -2327,27 +2343,16 @@ export default function App() {
         <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 bg-surface/95 backdrop-blur-xs border-b border-line shrink-0">
           <div className="flex flex-1 items-center gap-3 min-w-0">
             <button
+              ref={sidebarToggleBtnRef}
               type="button"
-              onClick={handleOpenMobileMenu}
-              aria-label="Menüyü aç"
-              className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-body hover:bg-surface-hover transition-colors shrink-0"
+              onClick={() => (sidebarOpen ? handleCloseSidebar() : handleOpenSidebar())}
+              aria-expanded={sidebarOpen}
+              aria-label={sidebarOpen ? 'Yan paneli kapat' : 'Yan paneli aç'}
+              title={sidebarOpen ? 'Yan paneli kapat' : 'Yan paneli aç'}
+              data-testid="sidebar-toggle-btn"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line-strong bg-surface dark:bg-surface-hover text-ink-body hover:bg-surface-hover dark:hover:bg-line hover:text-ink transition-colors shrink-0"
             >
-              <Menu className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setDesktopSidebarOpen((open) => !open)}
-              aria-expanded={desktopSidebarOpen}
-              aria-label={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
-              title={desktopSidebarOpen ? 'Kenar çubuğunu gizle' : 'Kenar çubuğunu göster'}
-              data-testid="desktop-sidebar-toggle"
-              className="hidden lg:inline-flex h-9 w-9 items-center justify-center rounded-lg border border-line-strong bg-surface dark:bg-surface-hover text-ink-body hover:bg-surface-hover dark:hover:bg-line hover:text-ink transition-colors shrink-0"
-            >
-              {desktopSidebarOpen ? (
-                <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
-              )}
+              <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
             <nav aria-label="Konum" className="flex items-center gap-2 text-sm min-w-0">
               {activeView === 'tools' && toolsSubView === 'ags-counter' ? (
@@ -2443,11 +2448,7 @@ export default function App() {
         </header>
 
         {/* Main Workspace Viewport */}
-        <main
-          className={`flex-1 w-full mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16 transition-[max-width] ${
-            desktopSidebarOpen && !sidebarAutoHide ? 'max-w-6xl' : 'max-w-7xl'
-          }`}
-        >
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-7 pb-16">
 
           {/* Visible Turkish Alerts: Offline (signed-in only) or Cloud Errors */}
           {googleUser && !isOnline && (
@@ -2585,6 +2586,8 @@ export default function App() {
               {activeView === 'studio' && (
                 <StudioView
                   course={activeCourse}
+                  schedule={schedule}
+                  todayIso={todayIso}
                   activeVideoId={activeVideoId}
                   seekRequest={studioSeekRequest}
                   onSelectVideo={handleSelectVideoInStudio}
@@ -2672,8 +2675,8 @@ export default function App() {
             isRestoringBackup={isRestoringBackup}
             rebuildingSummary={rebuildingSummary}
             theme={state.theme}
-            desktopSidebarOpen={desktopSidebarOpen}
-            sidebarAutoHide={sidebarAutoHide}
+            sidebarAutoHideEnabled={sidebarAutoHideSettings.enabled}
+            sidebarAutoHideDelaySeconds={sidebarAutoHideSettings.delaySeconds}
             pomodoroSettings={pomodoroTimer.settings}
             activeCoursesCount={activeCourses.length}
             totalVideosCount={totalVideosCount}
@@ -2688,8 +2691,8 @@ export default function App() {
             onExportBackup={handleExportBackup}
             onSelectBackupFile={handleSelectBackupFile}
             onSetTheme={handleSetTheme}
-            onToggleDesktopSidebar={handleToggleDesktopSidebar}
             onToggleSidebarAutoHide={handleToggleSidebarAutoHide}
+            onSelectSidebarAutoHideDelay={handleSelectSidebarAutoHideDelay}
             onUpdatePomodoroSettings={pomodoroTimer.updateSettings}
             onOpenPomodoro={handleOpenPomodoro}
             onRebuildSummary={handleRebuildStudySummaryFromFirebase}

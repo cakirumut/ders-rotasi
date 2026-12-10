@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
+  CalendarDays,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -15,13 +16,17 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { CoursePlaylist, VideoItem } from '../types/study';
+import type { CoursePlaylist, ScheduledDay, VideoItem } from '../types/study';
 import {
   formatDurationClock,
   formatDurationTurkish,
   isValidYouTubeVideoId,
 } from '../utils/playlistParser';
-import { getEffectiveVideoSeconds } from '../utils/scheduler';
+import { getEffectiveVideoSeconds, getTodayIso } from '../utils/scheduler';
+import {
+  buildStudioVideoScheduleMap,
+  type StudioVideoScheduleInfo,
+} from '../utils/studioSchedule';
 import { computeManualCompletionMinutes } from '../utils/studyStats';
 import {
   MAX_BOOKMARK_NOTE_LENGTH,
@@ -58,6 +63,8 @@ export interface StudioSeekRequest {
 
 interface StudioViewProps {
   course: CoursePlaylist;
+  schedule?: ScheduledDay[];
+  todayIso?: string;
   activeVideoId: string | null;
   seekRequest?: StudioSeekRequest | null;
   onSelectVideo: (videoId: string) => void;
@@ -104,6 +111,8 @@ const SYNC_STATUS_LABELS: Record<PlayerSyncStatus, string> = {
 
 export const StudioView = React.memo(function StudioView({
   course,
+  schedule = [],
+  todayIso,
   activeVideoId,
   seekRequest,
   onSelectVideo,
@@ -211,11 +220,6 @@ export const StudioView = React.memo(function StudioView({
   } | null>(null);
   const [editingBookmark, setEditingBookmark] = useState<{ id: string; note: string } | null>(null);
   const bookmarkNoteInputRef = useRef<HTMLInputElement | null>(null);
-  const shortcutHandlersRef = useRef<{
-    step: (deltaSeconds: number) => void;
-    openBookmark: () => void;
-    hasYouTube: boolean;
-  } | null>(null);
 
   const prevCompletedRef = useRef<boolean>(Boolean(video?.completed));
   const prevWatchedPropRef = useRef<number>(video?.watchedSeconds ?? 0);
@@ -315,38 +319,6 @@ export const StudioView = React.memo(function StudioView({
       }
     };
   }, [course.id, video?.id, flushPartialPendingSeconds]);
-
-  // Keyboard shortcuts when not typing in an input/textarea
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      const handlers = shortcutHandlersRef.current;
-      if (!handlers) return;
-      const key = e.key.toLowerCase();
-      if (key === 'j' || e.key === 'ArrowLeft') {
-        e.preventDefault();
-        handlers.step(handlers.hasYouTube ? -15 : -60);
-      } else if (key === 'l' || e.key === 'ArrowRight') {
-        e.preventDefault();
-        handlers.step(handlers.hasYouTube ? 15 : 60);
-      } else if (key === 'b') {
-        e.preventDefault();
-        handlers.openBookmark();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
 
   // Sync local liveSeconds when user switches active course or video
   useEffect(() => {
@@ -598,6 +570,15 @@ export const StudioView = React.memo(function StudioView({
     [course.videos]
   );
 
+  const effectiveTodayIso = todayIso ?? getTodayIso();
+  const videoScheduleMap = useMemo(() => {
+    if (course.plan.goalMode === 'free' || schedule.length === 0) {
+      return new Map<string, StudioVideoScheduleInfo>();
+    }
+    const completedIds = new Set(course.videos.filter((v) => v.completed).map((v) => v.id));
+    return buildStudioVideoScheduleMap(schedule, effectiveTodayIso, completedIds);
+  }, [course.plan.goalMode, course.videos, schedule, effectiveTodayIso]);
+
   const filteredQueueVideos = useMemo(() => {
     const query = queueSearch.trim().toLocaleLowerCase('tr-TR');
     return course.videos
@@ -721,12 +702,6 @@ export const StudioView = React.memo(function StudioView({
       timeSeconds: capturedSec,
       note: existingAtSec?.note ?? '',
     });
-  };
-
-  shortcutHandlersRef.current = {
-    step: handleStepWatched,
-    openBookmark: handleOpenBookmarkComposer,
-    hasYouTube: hasYouTubePlayer,
   };
 
   const isAtBookmarkLimit =
@@ -1375,12 +1350,6 @@ export const StudioView = React.memo(function StudioView({
                 )}
               </div>
             )}
-
-            <p className="hidden lg:block text-[11px] text-ink-muted">
-              Kısayollar: <kbd className="font-mono text-ink-body">J</kbd> /{' '}
-              <kbd className="font-mono text-ink-body">L</kbd> {hasYouTubePlayer ? '±15 sn' : '±1 dk'} ·{' '}
-              <kbd className="font-mono text-ink-body">B</kbd> an işaretle
-            </p>
           </div>
         </section>
 
@@ -1476,6 +1445,7 @@ export const StudioView = React.memo(function StudioView({
                     : 0;
                 const primaryBookmarkSec = getPrimaryBookmarkSeconds(item);
                 const bookmarkCount = item.bookmarks?.length ?? 0;
+                const scheduledInfo = videoScheduleMap.get(item.id) ?? null;
 
                 return (
                   <li key={item.id}>
@@ -1483,13 +1453,13 @@ export const StudioView = React.memo(function StudioView({
                       type="button"
                       onClick={() => handleSelectQueueVideo(item)}
                       aria-current={isCurrent ? 'true' : undefined}
-                      className={`flex min-h-[38px] w-full items-center justify-between gap-3 px-5 py-2 text-left text-xs transition-colors ${
+                      className={`flex min-h-[42px] w-full items-center justify-between gap-3 px-5 py-2 text-left text-xs transition-colors ${
                         isCurrent
                           ? 'bg-accent/30 dark:bg-surface-hover text-ink dark:text-accent font-semibold'
                           : 'text-ink-body hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
                         {item.completed ? (
                           <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-success-soft text-success-ink">
                             <Check className="h-3 w-3" aria-hidden="true" />
@@ -1499,15 +1469,33 @@ export const StudioView = React.memo(function StudioView({
                             {String(idx + 1).padStart(2, '0')}
                           </span>
                         )}
-                        <span
-                          className={`truncate ${
-                            item.completed && !isCurrent
-                              ? 'line-through text-ink-muted dark:text-ink-muted/70'
-                              : ''
-                          }`}
-                        >
-                          {item.title}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <span
+                            className={`block truncate ${
+                              item.completed && !isCurrent
+                                ? 'line-through text-ink-muted dark:text-ink-muted/70'
+                                : ''
+                            }`}
+                          >
+                            {item.title}
+                          </span>
+                          {scheduledInfo && (
+                            <span
+                              data-testid={`studio-queue-date-${item.id}`}
+                              title={scheduledInfo.tooltip}
+                              className={`mt-0.5 inline-flex max-w-full items-center gap-1 text-[11px] font-normal tabular-nums ${
+                                scheduledInfo.tone === 'today'
+                                  ? 'text-primary dark:text-accent font-medium'
+                                  : scheduledInfo.tone === 'overdue'
+                                    ? 'text-warning-ink font-medium'
+                                    : 'text-ink-muted'
+                              }`}
+                            >
+                              <CalendarDays className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{scheduledInfo.label}</span>
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">

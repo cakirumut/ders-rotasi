@@ -10,7 +10,6 @@ import {
   Minus,
   Moon,
   PanelLeft,
-  PinOff,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -32,6 +31,10 @@ import {
   type CloudSyncStatus,
   type SettingsSectionId,
 } from '../utils/settingsDrawer';
+import {
+  SIDEBAR_AUTO_HIDE_DELAY_OPTIONS,
+  type SidebarAutoHideDelaySeconds,
+} from '../utils/sidebarAutoHide';
 
 export interface SettingsDrawerProps {
   open: boolean;
@@ -47,8 +50,8 @@ export interface SettingsDrawerProps {
   isRestoringBackup: boolean;
   rebuildingSummary: boolean;
   theme: 'light' | 'dark';
-  desktopSidebarOpen: boolean;
-  sidebarAutoHide: boolean;
+  sidebarAutoHideEnabled: boolean;
+  sidebarAutoHideDelaySeconds: SidebarAutoHideDelaySeconds;
   pomodoroSettings: PomodoroSettings;
   activeCoursesCount: number;
   totalVideosCount: number;
@@ -63,8 +66,8 @@ export interface SettingsDrawerProps {
   onExportBackup: () => void;
   onSelectBackupFile: (file: File) => void | Promise<void>;
   onSetTheme: (theme: 'light' | 'dark') => void;
-  onToggleDesktopSidebar: () => void;
   onToggleSidebarAutoHide: () => void;
+  onSelectSidebarAutoHideDelay: (seconds: SidebarAutoHideDelaySeconds) => void;
   onUpdatePomodoroSettings: (partial: Partial<PomodoroSettings>) => void;
   onOpenPomodoro: () => void;
   onRebuildSummary: () => void;
@@ -158,8 +161,8 @@ export const SettingsDrawer = memo(function SettingsDrawer({
   isRestoringBackup,
   rebuildingSummary,
   theme,
-  desktopSidebarOpen,
-  sidebarAutoHide,
+  sidebarAutoHideEnabled,
+  sidebarAutoHideDelaySeconds,
   pomodoroSettings,
   activeCoursesCount,
   totalVideosCount,
@@ -174,8 +177,8 @@ export const SettingsDrawer = memo(function SettingsDrawer({
   onExportBackup,
   onSelectBackupFile,
   onSetTheme,
-  onToggleDesktopSidebar,
   onToggleSidebarAutoHide,
+  onSelectSidebarAutoHideDelay,
   onUpdatePomodoroSettings,
   onOpenPomodoro,
   onRebuildSummary,
@@ -911,63 +914,84 @@ export const SettingsDrawer = memo(function SettingsDrawer({
               </div>
             </div>
 
-            <div className="hidden lg:flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-center gap-2 min-w-0">
-                <PanelLeft className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-ink">Kenar çubuğu</p>
-                  <p className="text-[11px] text-ink-muted">
-                    Masaüstünde sol menüyü göster
-                  </p>
+            <div className="border-t border-line pt-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-start gap-2 min-w-0">
+                  <PanelLeft
+                    className="h-4 w-4 text-primary dark:text-accent shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0">
+                    <span
+                      id="settings-sidebar-autohide-label"
+                      className="block text-xs font-medium text-ink-body"
+                    >
+                      Kenar çubuğunu otomatik gizle
+                    </span>
+                    <span className="block text-[11px] text-ink-muted leading-snug mt-0.5">
+                      {sidebarAutoHideEnabled
+                        ? "Çalışma Ortamı'nda 2,5 sn olarak uygulanır"
+                        : 'Manuel kapatana kadar açık kalır'}
+                    </span>
+                  </div>
                 </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={desktopSidebarOpen}
-                onClick={onToggleDesktopSidebar}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  desktopSidebarOpen ? 'bg-primary' : 'bg-line-strong'
-                }`}
-              >
-                <span className="sr-only">Kenar çubuğunu aç veya kapat</span>
-                <span
-                  aria-hidden="true"
-                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                    desktopSidebarOpen ? 'translate-x-6' : 'translate-x-1'
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={sidebarAutoHideEnabled}
+                  aria-labelledby="settings-sidebar-autohide-label"
+                  onClick={onToggleSidebarAutoHide}
+                  data-testid="settings-sidebar-autohide-switch"
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                    sidebarAutoHideEnabled
+                      ? 'bg-primary'
+                      : 'bg-line-strong dark:bg-surface-hover'
                   }`}
-                />
-              </button>
-            </div>
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform duration-150 motion-reduce:transition-none ${
+                      sidebarAutoHideEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
 
-            <div className="hidden lg:flex items-center justify-between gap-3 pt-2 border-t border-line">
-              <div className="flex items-center gap-2 min-w-0">
-                <PinOff className="h-4 w-4 text-ink-muted shrink-0" aria-hidden="true" />
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-ink">Yan paneli otomatik gizle</p>
-                  <p className="text-[11px] text-ink-muted">
-                    Açıldıktan sonra seçim yapınca veya dışarı çıkınca gizle
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={sidebarAutoHide}
-                data-testid="settings-sidebar-autohide-switch"
-                onClick={onToggleSidebarAutoHide}
-                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                  sidebarAutoHide ? 'bg-primary' : 'bg-line-strong'
+              <div
+                className={`space-y-1.5 transition-opacity ${
+                  sidebarAutoHideEnabled ? 'opacity-100' : 'opacity-50'
                 }`}
               >
-                <span className="sr-only">Yan paneli otomatik gizlemeyi aç veya kapat</span>
-                <span
-                  aria-hidden="true"
-                  className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                    sidebarAutoHide ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+                <span className="block text-xs font-medium text-ink-body">
+                  Gizlenme süresi
+                </span>
+                <div
+                  role="group"
+                  aria-label="Kenar çubuğu gizlenme süresi"
+                  className="grid grid-cols-3 gap-1.5 rounded-lg bg-surface-hover/70 p-1"
+                >
+                  {SIDEBAR_AUTO_HIDE_DELAY_OPTIONS.map((sec) => {
+                    const isActive = sidebarAutoHideDelaySeconds === sec;
+                    return (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={!sidebarAutoHideEnabled}
+                        aria-pressed={isActive}
+                        onClick={() => onSelectSidebarAutoHideDelay(sec)}
+                        data-testid={`settings-sidebar-delay-${sec}`}
+                        className={`inline-flex min-h-[34px] items-center justify-center rounded-md px-2.5 py-1.5 font-mono text-xs tabular-nums transition-colors whitespace-nowrap disabled:cursor-not-allowed ${
+                          isActive
+                            ? 'bg-surface text-ink dark:text-accent font-semibold shadow-xs'
+                            : 'text-ink-muted hover:text-ink font-medium'
+                        }`}
+                      >
+                        {sec} sn
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </section>
 
