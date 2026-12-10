@@ -214,6 +214,19 @@ export const ScheduleView = React.memo(function ScheduleView({
 
   const hasOverrides = Object.keys(course.manualDayOverrides || {}).length > 0;
   const hasOverdue = useMemo(() => hasOverdueScheduleVideos(schedule), [schedule]);
+  const firstUncompletedPartByVideo = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const day of schedule) {
+      for (const seg of day.segments) {
+        if (isScheduledSegmentCompleted(seg)) continue;
+        const prev = map.get(seg.video.id);
+        if (prev === undefined || seg.partIndex < prev) {
+          map.set(seg.video.id, seg.partIndex);
+        }
+      }
+    }
+    return map;
+  }, [schedule]);
   const draftGoalMode: StudyGoalMode = draftPlan.goalMode ?? 'minutes';
   const remainingVideoCount = previewSummary.remainingVideoCount;
 
@@ -1038,6 +1051,13 @@ export const ScheduleView = React.memo(function ScheduleView({
                     const isSplit = seg.totalParts > 1;
                     const isPartialSingle =
                       !isSplit && seg.startSeconds > 0 && seg.rawSeconds < video.durationSeconds;
+                    const firstUncompletedPart = firstUncompletedPartByVideo.get(video.id);
+                    const canMoveSegment = isSplit
+                      ? !segCompleted && firstUncompletedPart === seg.partIndex
+                      : !segCompleted;
+                    const moveDisabledReason = segCompleted
+                      ? 'Tamamlanan bölüm taşınamaz'
+                      : 'Bölünmüş videoyu taşımak için sıradaki ilk bölümü kullan';
 
                     return (
                       <li
@@ -1098,7 +1118,10 @@ export const ScheduleView = React.memo(function ScheduleView({
                                     {formatDurationClock(seg.startSeconds)} – {formatDurationClock(seg.endSeconds)}
                                   </span>
                                   <span aria-hidden="true">·</span>
-                                  <span>Bölüm: {formatDurationTurkish(seg.effectiveSeconds)}</span>
+                                  <span>
+                                    {isSplit ? 'Bölüm:' : 'Kalan:'}{' '}
+                                    {formatDurationTurkish(seg.effectiveSeconds)}
+                                  </span>
                                   <span aria-hidden="true">·</span>
                                   <span>Toplam: {formatDurationClock(video.durationSeconds)}</span>
                                 </>
@@ -1121,26 +1144,43 @@ export const ScheduleView = React.memo(function ScheduleView({
                         <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
                           <button
                             type="button"
+                            disabled={!canMoveSegment}
                             onClick={() => onMoveVideoToDate(video.id, addDaysIso(day.date, -1))}
-                            aria-label={`"${video.title}" videosunu bir gün öne al`}
-                            title="Bir gün öne al"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line-strong text-ink-body hover:bg-surface-hover transition-colors"
+                            aria-label={`"${video.title}"${isSplit ? ` (${seg.partIndex}. bölüm)` : ''} videosunu bir gün öne al`}
+                            title={canMoveSegment ? 'Bir gün öne al' : moveDisabledReason}
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-md border border-line-strong transition-colors ${
+                              canMoveSegment
+                                ? 'text-ink-body hover:bg-surface-hover'
+                                : 'text-ink-muted/45 opacity-45 cursor-not-allowed'
+                            }`}
                           >
                             <ChevronLeft className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
+                            disabled={!canMoveSegment}
                             onClick={() => onMoveVideoToDate(video.id, addDaysIso(day.date, 1))}
-                            aria-label={`"${video.title}" videosunu bir gün ertele`}
-                            title="Bir gün ertele"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-line-strong text-ink-body hover:bg-surface-hover transition-colors"
+                            aria-label={`"${video.title}"${isSplit ? ` (${seg.partIndex}. bölüm)` : ''} videosunu bir gün ertele`}
+                            title={canMoveSegment ? 'Bir gün ertele' : moveDisabledReason}
+                            className={`inline-flex h-8 w-8 items-center justify-center rounded-md border border-line-strong transition-colors ${
+                              canMoveSegment
+                                ? 'text-ink-body hover:bg-surface-hover'
+                                : 'text-ink-muted/45 opacity-45 cursor-not-allowed'
+                            }`}
                           >
                             <ChevronRight className="h-4 w-4" />
                           </button>
                           <button
                             type="button"
                             onClick={() =>
-                              onOpenInStudio(video.id, seg.startSeconds > 0 ? seg.startSeconds : undefined)
+                              onOpenInStudio(
+                                video.id,
+                                isSplit
+                                  ? seg.startSeconds
+                                  : seg.startSeconds > 0
+                                    ? seg.startSeconds
+                                    : undefined
+                              )
                             }
                             aria-label={`"${video.title}"${isSplit ? ` (${seg.partIndex}. bölüm)` : ''} videosunu çalışma ortamında aç`}
                             className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line-strong px-3 text-xs font-medium text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap"
@@ -1191,6 +1231,8 @@ export const ScheduleView = React.memo(function ScheduleView({
                     const video = seg.video;
                     const segCompleted = isScheduledSegmentCompleted(seg);
                     const isSplit = seg.totalParts > 1;
+                    const isPartialSingle =
+                      !isSplit && seg.startSeconds > 0 && seg.rawSeconds < video.durationSeconds;
                     return (
                       <li
                         key={`${day.date}:${video.id}:${seg.partIndex}`}
@@ -1223,7 +1265,14 @@ export const ScheduleView = React.memo(function ScheduleView({
                         <button
                           type="button"
                           onClick={() =>
-                            onOpenInStudio(video.id, seg.startSeconds > 0 ? seg.startSeconds : undefined)
+                            onOpenInStudio(
+                              video.id,
+                              isSplit
+                                ? seg.startSeconds
+                                : seg.startSeconds > 0
+                                  ? seg.startSeconds
+                                  : undefined
+                            )
                           }
                           className={`flex-1 py-1 text-left leading-snug hover:text-primary transition-colors ${
                             segCompleted
@@ -1240,7 +1289,7 @@ export const ScheduleView = React.memo(function ScheduleView({
                           )}{' '}
                           <span className="font-mono text-xs text-ink-muted tabular-nums">
                             (
-                            {isSplit
+                            {isSplit || isPartialSingle
                               ? `${formatDurationClock(seg.startSeconds)}–${formatDurationClock(seg.endSeconds)}`
                               : formatDurationClock(video.durationSeconds)}
                             )

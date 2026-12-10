@@ -15,6 +15,7 @@ import {
   MoreVertical,
   Pencil,
   Plus,
+  Settings,
   Sun,
   Trash2,
   X,
@@ -45,6 +46,9 @@ interface SidebarProps {
   onOpenTrash: () => void;
   onOpenAddModal: () => void;
   onToggleTheme: () => void;
+  settingsOpen?: boolean;
+  settingsTriggerRef?: React.RefObject<HTMLButtonElement | null>;
+  onOpenSettings: (opener?: HTMLElement | null) => void;
 }
 
 const NAV_ITEMS: { id: ActiveView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -73,6 +77,9 @@ export const Sidebar = memo(function Sidebar({
   onOpenTrash,
   onOpenAddModal,
   onToggleTheme,
+  settingsOpen = false,
+  settingsTriggerRef,
+  onOpenSettings,
 }: SidebarProps) {
   const [editingCourseId, setEditingCourseId] = React.useState<string | null>(null);
   const [editingTitle, setEditingTitle] = React.useState('');
@@ -82,6 +89,21 @@ export const Sidebar = memo(function Sidebar({
   const [openMenuUpward, setOpenMenuUpward] = React.useState<boolean>(false);
   const activeMenuRef = React.useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const categoryTabsRef = React.useRef<HTMLDivElement | null>(null);
+  const [catScrollEdges, setCatScrollEdges] = React.useState<{ left: boolean; right: boolean }>({
+    left: false,
+    right: false,
+  });
+
+  const updateCategoryScrollEdges = React.useCallback(() => {
+    const el = categoryTabsRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setCatScrollEdges((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
 
   const categoryChips = React.useMemo(
     () => getSidebarCategoryChips(courses, categories),
@@ -96,6 +118,20 @@ export const Sidebar = memo(function Sidebar({
       setSelectedCategory('ALL');
     }
   }, [categoryChips, selectedCategory]);
+
+  React.useEffect(() => {
+    const rafId = window.requestAnimationFrame(updateCategoryScrollEdges);
+    const el = categoryTabsRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    const ro = new ResizeObserver(updateCategoryScrollEdges);
+    ro.observe(el);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [categoryChips, updateCategoryScrollEdges]);
 
   const filteredCourses = React.useMemo(() => {
     if (selectedCategory === 'ALL') return courses;
@@ -365,7 +401,7 @@ export const Sidebar = memo(function Sidebar({
     );
   };
 
-  const sidebarContent = (
+  const renderSidebarContent = (isMobile: boolean) => (
     <div className="flex h-full flex-col bg-surface border-r border-line">
       {/* Brand header */}
       <div className="flex h-16 items-center justify-between px-5 border-b border-line shrink-0">
@@ -434,49 +470,65 @@ export const Sidebar = memo(function Sidebar({
 
         {/* Single-row Horizontally Scrollable Category Tabs (click active tab again to show all) */}
         {courses.length > 0 && categoryChips.length > 0 && (
-          <div
-            role="group"
-            aria-label="Kategori filtresi"
-            onWheel={(e) => {
-              const el = e.currentTarget;
-              if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-                el.scrollLeft += e.deltaY;
-              }
-            }}
-            className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-lg bg-surface-tint p-1 mb-2.5 scroll-smooth"
-          >
-            {categoryChips.map((chip) => {
-              const isChipActive = selectedCategory === chip.category;
-              return (
-                <button
-                  key={chip.category}
-                  type="button"
-                  onClick={(e) => {
-                    setSelectedCategory((prev) =>
-                      prev === chip.category ? 'ALL' : chip.category
-                    );
-                    e.currentTarget.scrollIntoView({
-                      behavior: 'smooth',
-                      inline: 'nearest',
-                      block: 'nearest',
-                    });
-                  }}
-                  aria-pressed={isChipActive}
-                  title={
-                    isChipActive
-                      ? 'Filtreyi kaldırmak için tekrar tıkla'
-                      : `${chip.category} listelerini filtrele`
-                  }
-                  className={`min-h-[28px] shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors ${
-                    isChipActive
-                      ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
-                      : 'text-ink-body dark:text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  {chip.category} ({chip.count})
-                </button>
-              );
-            })}
+          <div className="relative rounded-lg bg-surface-tint mb-2.5 overflow-hidden">
+            <div
+              ref={categoryTabsRef}
+              role="group"
+              aria-label="Kategori filtresi"
+              onScroll={updateCategoryScrollEdges}
+              onWheel={(e) => {
+                const el = e.currentTarget;
+                if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                  el.scrollLeft += e.deltaY;
+                }
+              }}
+              className="flex items-center gap-1 overflow-x-auto no-scrollbar p-1 scroll-smooth"
+            >
+              {categoryChips.map((chip) => {
+                const isChipActive = selectedCategory === chip.category;
+                return (
+                  <button
+                    key={chip.category}
+                    type="button"
+                    onClick={(e) => {
+                      setSelectedCategory((prev) =>
+                        prev === chip.category ? 'ALL' : chip.category
+                      );
+                      e.currentTarget.scrollIntoView({
+                        behavior: 'smooth',
+                        inline: 'nearest',
+                        block: 'nearest',
+                      });
+                    }}
+                    aria-pressed={isChipActive}
+                    title={
+                      isChipActive
+                        ? 'Filtreyi kaldırmak için tekrar tıkla'
+                        : `${chip.category} listelerini filtrele`
+                    }
+                    className={`min-h-[28px] shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium tabular-nums transition-colors ${
+                      isChipActive
+                        ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                        : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {chip.category} ({chip.count})
+                  </button>
+                );
+              })}
+            </div>
+            {catScrollEdges.left && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 w-6 bg-gradient-to-r from-surface-tint to-transparent"
+              />
+            )}
+            {catScrollEdges.right && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-surface-tint to-transparent"
+              />
+            )}
           </div>
         )}
 
@@ -543,14 +595,33 @@ export const Sidebar = memo(function Sidebar({
         </div>
       </div>
 
-      {/* Bottom theme utility */}
-      <div className="border-t border-line p-3 shrink-0">
+      {/* Bottom settings gear & quick theme toggle */}
+      <div className="border-t border-line p-3 shrink-0 flex items-center gap-1.5">
+        <button
+          ref={!isMobile ? settingsTriggerRef : undefined}
+          type="button"
+          onClick={(e) => {
+            onOpenSettings(e.currentTarget);
+          }}
+          aria-haspopup="dialog"
+          aria-expanded={settingsOpen}
+          data-testid={isMobile ? 'mobile-sidebar-settings-trigger' : 'sidebar-settings-trigger'}
+          className={`flex min-h-[36px] flex-1 items-center gap-2.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+            settingsOpen
+              ? 'bg-primary-soft text-primary dark:text-accent font-semibold'
+              : 'text-ink-body hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <Settings className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Ayarlar</span>
+        </button>
         <button
           type="button"
           onClick={onToggleTheme}
-          className="flex min-h-[36px] w-full items-center justify-between rounded-lg px-3 py-1.5 text-xs font-medium text-ink-body hover:bg-surface-hover transition-colors"
+          aria-label={theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
+          title={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-ink-body hover:bg-surface-hover transition-colors"
         >
-          <span>{theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}</span>
           {theme === 'dark' ? (
             <Sun className="h-4 w-4 text-accent" aria-hidden="true" />
           ) : (
@@ -566,7 +637,7 @@ export const Sidebar = memo(function Sidebar({
       {/* Desktop collapsible sidebar */}
       {desktopOpen && (
         <aside className="hidden lg:block w-[280px] shrink-0 h-screen sticky top-0">
-          {sidebarContent}
+          {renderSidebarContent(false)}
         </aside>
       )}
 
@@ -578,7 +649,9 @@ export const Sidebar = memo(function Sidebar({
             onClick={onCloseMobile}
             aria-hidden="true"
           />
-          <div className="relative z-10 w-[296px] max-w-[85vw] h-full">{sidebarContent}</div>
+          <div className="relative z-10 w-[296px] max-w-[85vw] h-full">
+            {renderSidebarContent(true)}
+          </div>
         </div>
       )}
     </>

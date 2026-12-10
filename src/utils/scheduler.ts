@@ -16,6 +16,8 @@ export interface CheckedSegmentOverride {
   dateIso: string;
   startSeconds: number;
   endSeconds: number;
+  partIndex?: number;
+  totalParts?: number;
 }
 
 export interface GenerateScheduleOptions {
@@ -305,26 +307,108 @@ export function generateStudySchedule(
   // Track effective time already assigned to each day via overrides, completions, checked parts, or dailyLog
   const dayLoadSeconds = new Map<string, number>();
 
+  const goalMode = plan.goalMode ?? 'minutes';
+  const speed = Math.max(0.5, Math.min(3, plan.playbackSpeed || 1));
+  const bufferSec = Math.max(0, plan.bufferMinutesPerVideo || 0) * 60;
+  const dailyBudgetSeconds = Math.max(10, plan.dailyMinutes || 60) * 60;
+  const softBudget = dailyBudgetSeconds * 1.15;
+  const minSliceEff = Math.min(15 * 60, Math.max(5 * 60, Math.round(dailyBudgetSeconds * 0.35)));
+  const minTailEff = Math.min(10 * 60, Math.max(3 * 60, Math.round(dailyBudgetSeconds * 0.25)));
+
+  const emitCheckedSegmentsForVideo = (video: VideoItem): boolean => {
+    const checkedList = checkedByVideo.get(video.id);
+    if (!checkedList || checkedList.length === 0) return false;
+    const sortedChecked = [...checkedList].sort(
+      (a, b) => a.startSeconds - b.startSeconds || a.endSeconds - b.endSeconds
+    );
+    let emitted = false;
+    let lastEnd = 0;
+    for (const checkedToday of sortedChecked) {
+      const segStart = Math.max(
+        lastEnd,
+        Math.max(0, Math.min(video.durationSeconds, Math.round(checkedToday.startSeconds)))
+      );
+      const segEnd = Math.min(video.durationSeconds, Math.round(checkedToday.endSeconds));
+      const isFinalPart = segEnd >= video.durationSeconds;
+      const isValidChecked = video.completed
+        ? video.completedAt === todayIso && (isFinalPart || segEnd < video.durationSeconds)
+        : !isFinalPart && (video.watchedSeconds || 0) >= segEnd;
+
+      if (!isValidChecked) continue;
+      const segRaw = Math.max(0, segEnd - segStart);
+      if (segRaw <= 0) continue;
+
+      const segEff = Math.round(segRaw / speed) + (segStart === 0 ? bufferSec : 0);
+      pushSegmentToDay(todayIso, {
+        video,
+        startSeconds: segStart,
+        endSeconds: segEnd,
+        rawSeconds: segRaw,
+        effectiveSeconds: segEff,
+        partIndex: checkedToday.partIndex ?? 1,
+        totalParts: checkedToday.totalParts ?? 1,
+      });
+      dayLoadSeconds.set(todayIso, (dayLoadSeconds.get(todayIso) || 0) + segEff);
+      lastEnd = segEnd;
+      emitted = true;
+    }
+    return emitted;
+  };
+
+  // Deferred manual overrides that need splitting in minutes mode (processed after dailyLog seeding)
+  const splitOverridesQueue: Array<{ video: VideoItem; startDate: string }> = [];
+
   // 1. Assign videos with explicit manual overrides, completedAt dates, or checked split segments today
   const autoQueue: VideoItem[] = [];
   for (const video of videos) {
     const override = manualDayOverrides?.[video.id];
     if (override && /^\d{4}-\d{2}-\d{2}$/.test(override)) {
-      const eff = getEffectiveVideoSeconds(video.durationSeconds, plan);
-      pushSegmentToDay(override, {
-        video,
-        startSeconds: 0,
-        endSeconds: video.durationSeconds,
-        rawSeconds: video.durationSeconds,
-        effectiveSeconds: eff,
-        partIndex: 1,
-        totalParts: 1,
-      });
-      dayLoadSeconds.set(override, (dayLoadSeconds.get(override) || 0) + eff);
+      if (video.completed) {
+        const eff = getEffectiveVideoSeconds(video.durationSeconds, plan);
+        pushSegmentToDay(override, {
+          video,
+          startSeconds: 0,
+          endSeconds: video.durationSeconds,
+          rawSeconds: video.durationSeconds,
+          effectiveSeconds: eff,
+          partIndex: 1,
+          totalParts: 1,
+        });
+        dayLoadSeconds.set(override, (dayLoadSeconds.get(override) || 0) + eff);
+        continue;
+      }
+
+      emitCheckedSegmentsForVideo(video);
+
+      const startRaw = Math.min(video.durationSeconds, Math.max(0, video.watchedSeconds || 0));
+      const remRaw = Math.max(0, video.durationSeconds - startRaw);
+      if (remRaw <= 0) continue;
+      const remEff = Math.round(remRaw / speed) + (startRaw === 0 ? bufferSec : 0);
+
+      if (goalMode === 'minutes' && remEff > softBudget) {
+        splitOverridesQueue.push({ video, startDate: override });
+      } else {
+        pushSegmentToDay(override, {
+          video,
+          startSeconds: startRaw,
+          endSeconds: video.durationSeconds,
+          rawSeconds: remRaw,
+          effectiveSeconds: remEff,
+          partIndex: 1,
+          totalParts: 1,
+        });
+        dayLoadSeconds.set(override, (dayLoadSeconds.get(override) || 0) + remEff);
+      }
       continue;
     }
 
     if (video.completed && video.completedAt && /^\d{4}-\d{2}-\d{2}$/.test(video.completedAt)) {
+      // If a split video's segment(s) were explicitly completed today, display those exact parts
+      // rather than charging the entire multi-day video duration onto today's budget.
+      if (video.completedAt === todayIso && emitCheckedSegmentsForVideo(video)) {
+        continue;
+      }
+
       const eff = getEffectiveVideoSeconds(video.durationSeconds, plan);
       pushSegmentToDay(video.completedAt, {
         video,
@@ -335,38 +419,27 @@ export function generateStudySchedule(
         partIndex: 1,
         totalParts: 1,
       });
-      dayLoadSeconds.set(video.completedAt, (dayLoadSeconds.get(video.completedAt) || 0) + eff);
+
+      // Prevent a multi-day video finished on `completedAt` from inflating that day's load
+      // beyond what was actually logged on `completedAt` (e.g. watched 90m Day 1 + 64m Day 2).
+      const loggedMinsOnDate = options?.dailyLog?.[video.completedAt]?.minutes;
+      const loggedSecsOnDate =
+        typeof loggedMinsOnDate === 'number' && Number.isFinite(loggedMinsOnDate) && loggedMinsOnDate > 0
+          ? Math.round(loggedMinsOnDate * 60)
+          : null;
+      const loadContribution =
+        eff > softBudget && loggedSecsOnDate !== null && loggedSecsOnDate < eff
+          ? loggedSecsOnDate
+          : eff;
+
+      dayLoadSeconds.set(
+        video.completedAt,
+        (dayLoadSeconds.get(video.completedAt) || 0) + loadContribution
+      );
       continue;
     }
 
-    const checkedList = checkedByVideo.get(video.id);
-    if (checkedList && checkedList.length > 0 && !video.completed) {
-      const sortedChecked = [...checkedList].sort((a, b) => a.startSeconds - b.startSeconds);
-      for (const checkedToday of sortedChecked) {
-        if (
-          checkedToday.endSeconds < video.durationSeconds &&
-          (video.watchedSeconds || 0) >= checkedToday.endSeconds
-        ) {
-          const segStart = Math.max(0, Math.min(checkedToday.endSeconds, Math.round(checkedToday.startSeconds)));
-          const segEnd = Math.min(video.durationSeconds, Math.round(checkedToday.endSeconds));
-          const segRaw = Math.max(0, segEnd - segStart);
-          if (segRaw > 0) {
-            const segEff = getEffectiveVideoSeconds(segRaw, plan);
-            pushSegmentToDay(todayIso, {
-              video,
-              startSeconds: segStart,
-              endSeconds: segEnd,
-              rawSeconds: segRaw,
-              effectiveSeconds: segEff,
-              partIndex: 1,
-              totalParts: 1,
-            });
-            dayLoadSeconds.set(todayIso, (dayLoadSeconds.get(todayIso) || 0) + segEff);
-          }
-        }
-      }
-    }
-
+    emitCheckedSegmentsForVideo(video);
     autoQueue.push(video);
   }
 
@@ -384,10 +457,140 @@ export function generateStudySchedule(
     }
   }
 
+  const isPastQuotaSatisfied = (dateIso: string, load: number): boolean =>
+    dateIso < todayIso && load >= dailyBudgetSeconds * 0.85;
+
+  const isDayFull = (dateIso: string, minRequiredEff: number): boolean => {
+    const load = dayLoadSeconds.get(dateIso) || 0;
+    if (load >= dailyBudgetSeconds || isPastQuotaSatisfied(dateIso, load)) return true;
+    return load > 0 && dailyBudgetSeconds - load < minRequiredEff;
+  };
+
+  /**
+   * Splits a single long video across study days starting from `startCursorDate` in minutes mode.
+   * When `forceFirstDate` is true (manual day override), Part 1 starts on `startCursorDate` even
+   * if that date is not in `plan.studyDays` or already has some load.
+   */
+  const splitVideoAcrossMinutesDays = (
+    video: VideoItem,
+    startRaw: number,
+    initialCursorDate: string,
+    forceFirstDate: boolean
+  ): string => {
+    let cursorDate = initialCursorDate;
+    const initialBuffer = startRaw === 0 ? bufferSec : 0;
+
+    if (!forceFirstDate) {
+      let skipGuard = 0;
+      while (isDayFull(cursorDate, minSliceEff + initialBuffer) && skipGuard < 730) {
+        skipGuard++;
+        cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+      }
+    }
+
+    const parts: Array<{
+      date: string;
+      startSeconds: number;
+      endSeconds: number;
+      rawSeconds: number;
+      effectiveSeconds: number;
+    }> = [];
+
+    let cursorRaw = startRaw;
+    let partGuard = 0;
+    while (cursorRaw < video.durationSeconds && partGuard < 730) {
+      partGuard += 1;
+      const partBuffer = parts.length === 0 ? initialBuffer : 0;
+
+      if (!(forceFirstDate && parts.length === 0)) {
+        let innerSkipGuard = 0;
+        while (isDayFull(cursorDate, minSliceEff + partBuffer) && innerSkipGuard < 730) {
+          innerSkipGuard++;
+          cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+        }
+      }
+
+      const currentLoad = dayLoadSeconds.get(cursorDate) || 0;
+      const availableEff = Math.max(
+        forceFirstDate && parts.length === 0 ? dailyBudgetSeconds : 0,
+        dailyBudgetSeconds - currentLoad
+      );
+      const remainingRaw = video.durationSeconds - cursorRaw;
+      const remainingEff = Math.round(remainingRaw / speed) + partBuffer;
+
+      if (
+        partGuard >= 730 ||
+        remainingEff <= availableEff + minTailEff ||
+        (currentLoad === 0 && remainingEff <= softBudget) ||
+        remainingRaw <= 60
+      ) {
+        parts.push({
+          date: cursorDate,
+          startSeconds: cursorRaw,
+          endSeconds: video.durationSeconds,
+          rawSeconds: remainingRaw,
+          effectiveSeconds: remainingEff,
+        });
+        dayLoadSeconds.set(cursorDate, currentLoad + remainingEff);
+        if (dailyBudgetSeconds - (currentLoad + remainingEff) < minSliceEff) {
+          cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+        }
+        break;
+      }
+
+      const watchBudgetEff = Math.max(60, availableEff - partBuffer);
+      const maxTakeRaw = Math.max(60, remainingRaw - 60);
+      let rawSlice = Math.min(maxTakeRaw, Math.max(60, Math.round(watchBudgetEff * speed)));
+      const tailRaw = remainingRaw - rawSlice;
+      const tailEff = Math.round(tailRaw / speed);
+      if (tailRaw <= 60 || tailEff < Math.min(minTailEff, 180)) {
+        // Avoid leaving a tiny <3-minute trailing sliver on the next day
+        rawSlice = remainingRaw;
+      }
+      const actualEff = Math.round(rawSlice / speed) + partBuffer;
+      const endRaw = cursorRaw + rawSlice;
+
+      parts.push({
+        date: cursorDate,
+        startSeconds: cursorRaw,
+        endSeconds: endRaw,
+        rawSeconds: rawSlice,
+        effectiveSeconds: actualEff,
+      });
+      dayLoadSeconds.set(cursorDate, currentLoad + actualEff);
+      cursorRaw = endRaw;
+      if (cursorRaw < video.durationSeconds || dailyBudgetSeconds - (currentLoad + actualEff) < minSliceEff) {
+        cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
+      }
+    }
+
+    for (let idx = 0; idx < parts.length; idx++) {
+      const part = parts[idx];
+      pushSegmentToDay(part.date, {
+        video,
+        startSeconds: part.startSeconds,
+        endSeconds: part.endSeconds,
+        rawSeconds: part.rawSeconds,
+        effectiveSeconds: part.effectiveSeconds,
+        partIndex: idx + 1,
+        totalParts: parts.length,
+      });
+    }
+
+    return cursorDate;
+  };
+
+  // Place deferred split manual overrides before autoQueue
+  for (const item of splitOverridesQueue) {
+    const startRaw = Math.min(item.video.durationSeconds, Math.max(0, item.video.watchedSeconds || 0));
+    if (startRaw < item.video.durationSeconds) {
+      splitVideoAcrossMinutesDays(item.video, startRaw, item.startDate, true);
+    }
+  }
+
   // 2. Schedule remaining autoQueue videos according to goalMode
   const baseStart =
     plan.startDate && /^\d{4}-\d{2}-\d{2}$/.test(plan.startDate) ? plan.startDate : todayIso;
-  const goalMode = plan.goalMode ?? 'minutes';
 
   if (autoQueue.length > 0 && (goalMode === 'days' || goalMode === 'date')) {
     const effectiveStart = nextValidStudyDate(
@@ -418,7 +621,7 @@ export function generateStudySchedule(
           ? v.durationSeconds
           : Math.min(v.durationSeconds, Math.max(0, v.watchedSeconds || 0));
         const remRaw = Math.max(0, v.durationSeconds - startRaw);
-        const eff = remRaw > 0 ? getEffectiveVideoSeconds(remRaw, plan) : 0;
+        const eff = remRaw > 0 ? Math.round(remRaw / speed) + (startRaw === 0 ? bufferSec : 0) : 0;
         return { video: v, startRaw, remRaw, eff };
       })
       .filter((item) => item.remRaw > 0);
@@ -441,47 +644,166 @@ export function generateStudySchedule(
         }
       }
 
-      const effDurations = autoItems.map((item) => item.eff);
-      const partitions = partitionVideosBalanced(effDurations, partitionDayCount, firstDayBaseLoad);
-      const studyDates = getStudyDatesSequence(
-        partitionStartDate,
-        plan.studyDays,
-        partitions.length
-      );
+      const targetDailySec = (firstDayBaseLoad + totalRemEff) / Math.max(1, partitionDayCount);
+      const MIN_VIDEO_EFF_TO_SPLIT = 20 * 60;
+      const shouldSplitLongVideos =
+        partitionDayCount > 1 &&
+        autoItems.some(
+          (item) => item.eff > Math.max(MIN_VIDEO_EFF_TO_SPLIT, targetDailySec * 1.15)
+        );
 
-      for (let dayIdx = 0; dayIdx < partitions.length; dayIdx++) {
-        const dateIso = studyDates[dayIdx];
-        for (const itemIdx of partitions[dayIdx]) {
-          const item = autoItems[itemIdx];
-          pushSegmentToDay(dateIso, {
-            video: item.video,
-            startSeconds: item.startRaw,
-            endSeconds: item.video.durationSeconds,
-            rawSeconds: item.remRaw,
-            effectiveSeconds: item.eff,
-            partIndex: 1,
-            totalParts: 1,
-          });
+      if (!shouldSplitLongVideos) {
+        const effDurations = autoItems.map((item) => item.eff);
+        const partitions = partitionVideosBalanced(effDurations, partitionDayCount, firstDayBaseLoad);
+        const studyDates = getStudyDatesSequence(
+          partitionStartDate,
+          plan.studyDays,
+          partitions.length
+        );
+
+        for (let dayIdx = 0; dayIdx < partitions.length; dayIdx++) {
+          const dateIso = studyDates[dayIdx];
+          for (const itemIdx of partitions[dayIdx]) {
+            const item = autoItems[itemIdx];
+            pushSegmentToDay(dateIso, {
+              video: item.video,
+              startSeconds: item.startRaw,
+              endSeconds: item.video.durationSeconds,
+              rawSeconds: item.remRaw,
+              effectiveSeconds: item.eff,
+              partIndex: 1,
+              totalParts: 1,
+            });
+          }
+        }
+      } else {
+        // Split long videos across the exact target study dates while keeping daily loads balanced
+        const studyDates = getStudyDatesSequence(
+          partitionStartDate,
+          plan.studyDays,
+          partitionDayCount
+        );
+        const goalMinSliceEff = Math.min(
+          15 * 60,
+          Math.max(5 * 60, Math.round(targetDailySec * 0.3))
+        );
+        const goalMinTailEff = Math.min(
+          10 * 60,
+          Math.max(3 * 60, Math.round(targetDailySec * 0.22))
+        );
+
+        let dayIdx = 0;
+        let currentDayLoad = firstDayBaseLoad;
+        let remainingAllEff = totalRemEff;
+
+        for (const item of autoItems) {
+          let cursorRaw = item.startRaw;
+          let isFirstPartOfVideo = true;
+          let partGuard = 0;
+
+          while (cursorRaw < item.video.durationSeconds && partGuard < 730) {
+            partGuard += 1;
+            const remainingRaw = item.video.durationSeconds - cursorRaw;
+            const partBuffer = isFirstPartOfVideo && item.startRaw === 0 ? bufferSec : 0;
+            const remainingEff = Math.round(remainingRaw / speed) + partBuffer;
+
+            const isLastDay = dayIdx >= studyDates.length - 1;
+            if (isLastDay) {
+              pushSegmentToDay(studyDates[studyDates.length - 1], {
+                video: item.video,
+                startSeconds: cursorRaw,
+                endSeconds: item.video.durationSeconds,
+                rawSeconds: remainingRaw,
+                effectiveSeconds: remainingEff,
+                partIndex: 1,
+                totalParts: 1,
+              });
+              currentDayLoad += remainingEff;
+              remainingAllEff = Math.max(0, remainingAllEff - remainingEff);
+              break;
+            }
+
+            const daysLeft = studyDates.length - dayIdx;
+            const dynamicDayTarget = Math.max(
+              10 * 60,
+              (currentDayLoad + remainingAllEff) / daysLeft
+            );
+            const dynamicSoftBudget = dynamicDayTarget * 1.15;
+            const availableEff = Math.max(0, dynamicDayTarget - currentDayLoad);
+
+            // If this day is already near full, move to next study day before placing or slicing
+            if (currentDayLoad > 0 && availableEff - partBuffer < goalMinSliceEff) {
+              dayIdx += 1;
+              currentDayLoad = 0;
+              continue;
+            }
+
+            const isShortVideo =
+              isFirstPartOfVideo && remainingEff <= Math.max(MIN_VIDEO_EFF_TO_SPLIT, dynamicSoftBudget);
+
+            if (
+              remainingEff <= availableEff + goalMinTailEff ||
+              (currentDayLoad === 0 && isShortVideo) ||
+              remainingRaw <= 60
+            ) {
+              pushSegmentToDay(studyDates[dayIdx], {
+                video: item.video,
+                startSeconds: cursorRaw,
+                endSeconds: item.video.durationSeconds,
+                rawSeconds: remainingRaw,
+                effectiveSeconds: remainingEff,
+                partIndex: 1,
+                totalParts: 1,
+              });
+              currentDayLoad += remainingEff;
+              remainingAllEff = Math.max(0, remainingAllEff - remainingEff);
+              if (currentDayLoad >= dynamicDayTarget - goalMinSliceEff && dayIdx < studyDates.length - 1) {
+                dayIdx += 1;
+                currentDayLoad = 0;
+              }
+              break;
+            }
+
+            // If a short video doesn't fit in the remaining sliver of today, move it whole to tomorrow
+            if (isShortVideo && currentDayLoad > 0) {
+              dayIdx += 1;
+              currentDayLoad = 0;
+              continue;
+            }
+
+            const watchBudgetEff = Math.max(60, availableEff - partBuffer);
+            const maxTakeRaw = Math.max(60, remainingRaw - 60);
+            let rawSlice = Math.min(maxTakeRaw, Math.max(60, Math.round(watchBudgetEff * speed)));
+            const tailRaw = remainingRaw - rawSlice;
+            const tailEff = Math.round(tailRaw / speed);
+            if (tailRaw <= 60 || tailEff < Math.min(goalMinTailEff, 180)) {
+              rawSlice = remainingRaw;
+            }
+            const actualEff = Math.round(rawSlice / speed) + partBuffer;
+            const endRaw = cursorRaw + rawSlice;
+
+            pushSegmentToDay(studyDates[dayIdx], {
+              video: item.video,
+              startSeconds: cursorRaw,
+              endSeconds: endRaw,
+              rawSeconds: rawSlice,
+              effectiveSeconds: actualEff,
+              partIndex: 1,
+              totalParts: 1,
+            });
+            currentDayLoad += actualEff;
+            remainingAllEff = Math.max(0, remainingAllEff - actualEff);
+            cursorRaw = endRaw;
+            isFirstPartOfVideo = false;
+            if (dayIdx < studyDates.length - 1) {
+              dayIdx += 1;
+              currentDayLoad = 0;
+            }
+          }
         }
       }
     }
   } else {
-    const speed = Math.max(0.5, Math.min(3, plan.playbackSpeed || 1));
-    const bufferSec = Math.max(0, plan.bufferMinutesPerVideo || 0) * 60;
-    const dailyBudgetSeconds = Math.max(10, plan.dailyMinutes || 60) * 60;
-    const softBudget = dailyBudgetSeconds * 1.15;
-    const minSliceEff = Math.min(15 * 60, Math.max(5 * 60, Math.round(dailyBudgetSeconds * 0.35)));
-    const minTailEff = Math.min(10 * 60, Math.max(3 * 60, Math.round(dailyBudgetSeconds * 0.25)));
-
-    const isPastQuotaSatisfied = (dateIso: string, load: number): boolean =>
-      dateIso < todayIso && load >= dailyBudgetSeconds * 0.85;
-
-    const isDayFull = (dateIso: string, minRequiredEff: number): boolean => {
-      const load = dayLoadSeconds.get(dateIso) || 0;
-      if (load >= dailyBudgetSeconds || isPastQuotaSatisfied(dateIso, load)) return true;
-      return load > 0 && dailyBudgetSeconds - load < minRequiredEff;
-    };
-
     let cursorDate = nextValidStudyDate(baseStart, plan.studyDays);
 
     for (const video of autoQueue) {
@@ -490,7 +812,7 @@ export function generateStudySchedule(
         : Math.min(video.durationSeconds, Math.max(0, video.watchedSeconds || 0));
       const remRaw = Math.max(0, video.durationSeconds - startRaw);
       if (remRaw <= 0) continue;
-      const effSec = Math.round(remRaw / speed) + bufferSec;
+      const effSec = Math.round(remRaw / speed) + (startRaw === 0 ? bufferSec : 0);
 
       if (effSec <= softBudget) {
         let safety = 0;
@@ -525,85 +847,7 @@ export function generateStudySchedule(
       }
 
       // Long video exceeds daily budget: split remaining watch range cleanly across study days
-      let skipGuard = 0;
-      while (isDayFull(cursorDate, minSliceEff) && skipGuard < 730) {
-        skipGuard++;
-        cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
-      }
-
-      const parts: Array<{
-        date: string;
-        startSeconds: number;
-        endSeconds: number;
-        rawSeconds: number;
-        effectiveSeconds: number;
-      }> = [];
-
-      let cursorRaw = startRaw;
-      let partGuard = 0;
-      while (cursorRaw < video.durationSeconds && partGuard < 180) {
-        partGuard += 1;
-        let innerSkipGuard = 0;
-        while (isDayFull(cursorDate, minSliceEff) && innerSkipGuard < 730) {
-          innerSkipGuard++;
-          cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
-        }
-
-        const currentLoad = dayLoadSeconds.get(cursorDate) || 0;
-        const availableEff = Math.max(0, dailyBudgetSeconds - currentLoad);
-        const remainingRaw = video.durationSeconds - cursorRaw;
-        const partBuffer = parts.length === 0 ? bufferSec : 0;
-        const remainingEff = Math.round(remainingRaw / speed) + partBuffer;
-
-        if (
-          remainingEff <= availableEff + minTailEff ||
-          (currentLoad === 0 && remainingEff <= softBudget) ||
-          remainingRaw <= 60
-        ) {
-          parts.push({
-            date: cursorDate,
-            startSeconds: cursorRaw,
-            endSeconds: video.durationSeconds,
-            rawSeconds: remainingRaw,
-            effectiveSeconds: remainingEff,
-          });
-          dayLoadSeconds.set(cursorDate, currentLoad + remainingEff);
-          if (dailyBudgetSeconds - (currentLoad + remainingEff) < minSliceEff) {
-            cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
-          }
-          break;
-        }
-
-        const watchBudgetEff = Math.max(60, availableEff - partBuffer);
-        const maxTakeRaw = Math.max(60, remainingRaw - 60);
-        const rawSlice = Math.min(maxTakeRaw, Math.max(60, Math.round(watchBudgetEff * speed)));
-        const actualEff = Math.round(rawSlice / speed) + partBuffer;
-        const endRaw = cursorRaw + rawSlice;
-
-        parts.push({
-          date: cursorDate,
-          startSeconds: cursorRaw,
-          endSeconds: endRaw,
-          rawSeconds: rawSlice,
-          effectiveSeconds: actualEff,
-        });
-        dayLoadSeconds.set(cursorDate, currentLoad + actualEff);
-        cursorRaw = endRaw;
-        cursorDate = nextValidStudyDate(addDaysIso(cursorDate, 1), plan.studyDays);
-      }
-
-      for (let idx = 0; idx < parts.length; idx++) {
-        const part = parts[idx];
-        pushSegmentToDay(part.date, {
-          video,
-          startSeconds: part.startSeconds,
-          endSeconds: part.endSeconds,
-          rawSeconds: part.rawSeconds,
-          effectiveSeconds: part.effectiveSeconds,
-          partIndex: idx + 1,
-          totalParts: parts.length,
-        });
-      }
+      cursorDate = splitVideoAcrossMinutesDays(video, startRaw, cursorDate, false);
     }
   }
 
@@ -718,10 +962,14 @@ export function computeSchedulePaceSummary(
   const minVideosPerDay = Math.min(...dayCounts);
   const maxVideosPerDay = Math.max(...dayCounts);
 
+  const hasSplitSegments = remainingDays.some((day) =>
+    day.segments.some((seg) => !isScheduledSegmentCompleted(seg) && seg.totalParts > 1)
+  );
+  const unitWord = hasSplitSegments ? 'bölüm' : 'video';
   const videoRangeText =
     minVideosPerDay === maxVideosPerDay
-      ? `${minVideosPerDay} video`
-      : `${minVideosPerDay}–${maxVideosPerDay} video`;
+      ? `${minVideosPerDay} ${unitWord}`
+      : `${minVideosPerDay}–${maxVideosPerDay} ${unitWord}`;
 
   return {
     goalMode,
@@ -738,6 +986,7 @@ export function computeSchedulePaceSummary(
 
 /**
  * Recommends a practical active study days count (~55 min/day) for a playlist.
+ * Allows recommending more days than video count when long videos can be split across days.
  */
 export function computeSuggestedTargetDays(
   videos: Array<Pick<VideoItem, 'durationSeconds' | 'completed'> & { watchedSeconds?: number }>,
@@ -754,8 +1003,9 @@ export function computeSuggestedTargetDays(
       );
       return sum + (remRaw > 0 ? getEffectiveVideoSeconds(remRaw, plan) : 0);
     }, 0) / 60;
+  const maxSuggestedByContent = Math.max(remaining.length, Math.ceil(totalMinutes / 20));
   const roughDays = Math.round(totalMinutes / 55);
-  return Math.max(1, Math.min(remaining.length, Math.min(30, Math.max(3, roughDays))));
+  return Math.max(1, Math.min(maxSuggestedByContent, Math.min(30, Math.max(3, roughDays))));
 }
 
 /**
@@ -970,21 +1220,23 @@ export function scopeScheduleOptionsForCourse(
   for (const other of courses) {
     if (other.deletedAt || other.id === targetCourseId) continue;
     const sessionMins = Math.max(0, options.courseTodayMinutes?.[other.id] ?? 0);
-    let completedTodaySecs = 0;
-    for (const v of other.videos) {
-      if (v.completed && v.completedAt === todayIso) {
-        completedTodaySecs += getEffectiveVideoSeconds(v.durationSeconds, other.plan);
-      }
-    }
     let checkedTodaySecs = 0;
+    const checkedVideoIds = new Set<string>();
     if (options.checkedSegmentsToday) {
       for (const e of options.checkedSegmentsToday) {
         if (e.dateIso === todayIso && e.courseId === other.id) {
+          checkedVideoIds.add(e.videoId);
           checkedTodaySecs += getEffectiveVideoSeconds(
             Math.max(0, e.endSeconds - e.startSeconds),
             other.plan
           );
         }
+      }
+    }
+    let completedTodaySecs = 0;
+    for (const v of other.videos) {
+      if (v.completed && v.completedAt === todayIso && !checkedVideoIds.has(v.id)) {
+        completedTodaySecs += getEffectiveVideoSeconds(v.durationSeconds, other.plan);
       }
     }
     const derivedMins = Math.round((completedTodaySecs + checkedTodaySecs) / 60);

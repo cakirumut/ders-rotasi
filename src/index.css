@@ -13,6 +13,7 @@
   --ink-muted: #4F6A70;
   --primary: #0E6B78;
   --primary-hover: #0A5964;
+  --primary-soft: #E0F1F4;
   --on-primary: #FFFFFF;
   --accent: #5BB6DB;
   --success: #2F7D32;
@@ -44,6 +45,7 @@
   --ink-muted: #8EB0B4;
   --primary: #4CC3D1;
   --primary-hover: #6FD3DE;
+  --primary-soft: rgba(76, 195, 209, 0.16);
   --on-primary: #061A1F;
   --accent: #7CC8EA;
   --success: #5CB85C;
@@ -83,6 +85,7 @@
   --color-ink-muted: var(--ink-muted);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
+  --color-primary-soft: var(--primary-soft);
   --color-on-primary: var(--on-primary);
   --color-accent: var(--accent);
   --color-success: var(--success);

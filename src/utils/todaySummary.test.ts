@@ -161,9 +161,10 @@ test('buildTodayDashboardData aggregates non-trashed planned courses, separates 
   assert.equal(summary.overdueItems[0].video.id, 'p-1');
   assert.equal(summary.overdueItems[0].scheduledDate, yesterday);
 
-  // Resume target picks activeCourseId ('phys')'s lastWatchedVideoId ('p-2')
-  assert.equal(summary.resumeTarget?.course.id, 'phys');
-  assert.equal(summary.resumeTarget?.video.id, 'p-2');
+  // Resume target prioritizes the FIRST unfinished video from today's plan ('math:m-1')
+  // over activeCourseId ('phys')'s lastWatchedVideoId ('p-2')
+  assert.equal(summary.resumeTarget?.course.id, 'math');
+  assert.equal(summary.resumeTarget?.video.id, 'm-1');
 });
 
 test('buildTodayDashboardData reports completion celebration when all today videos are done', () => {
@@ -337,4 +338,144 @@ test('buildTodayDashboardData scopes dailyLog[todayIso] per course so completing
   const ids = summary.todayItems.map((i) => `${i.course.id}:${i.video.id}`);
   assert.deepEqual(ids, ['course-math:m-1', 'course-math:m-2', 'course-react:r-1']);
 });
+
+test('buildTodayDashboardData prioritizes first unfinished item in todayItems for resumeTarget and falls back when today is done', () => {
+  const today = '2026-12-10';
+  const courseToday = makeCourse({
+    id: 'c-today',
+    title: 'Bugün Dersi',
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: today,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      { id: 't-1', title: 'İlk Video', durationSeconds: 1200, watchedSeconds: 1200, completed: true, completedAt: today, notes: '' },
+      { id: 't-2', title: 'İkinci Video', durationSeconds: 1200, watchedSeconds: 0, completed: false, notes: '' },
+    ],
+  });
+  const freeWithProgress = makeCourse({
+    id: 'c-free',
+    title: 'Serbest Ders',
+    lastWatchedVideoId: 'f-1',
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'free',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: today,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      { id: 'f-1', title: 'Serbest Video', durationSeconds: 1200, watchedSeconds: 400, completed: false, notes: '' },
+    ],
+  });
+
+  // Even when activeCourseId is the free course with an in-progress video, today's first unfinished video wins
+  const withTodayPending = buildTodayDashboardData([courseToday, freeWithProgress], 'c-free', today);
+  assert.equal(withTodayPending.resumeTarget?.course.id, 'c-today');
+  assert.equal(withTodayPending.resumeTarget?.video.id, 't-2');
+
+  // Once today's plan is completely finished, resumeTarget falls back to the active free course's in-progress video
+  const allTodayDoneCourse: CoursePlaylist = {
+    ...courseToday,
+    videos: courseToday.videos.map((v) => ({ ...v, completed: true, watchedSeconds: v.durationSeconds, completedAt: today })),
+  };
+  const afterTodayDone = buildTodayDashboardData([allTodayDoneCourse, freeWithProgress], 'c-free', today);
+  assert.equal(afterTodayDone.resumeTarget?.course.id, 'c-free');
+  assert.equal(afterTodayDone.resumeTarget?.video.id, 'f-1');
+});
+
+test('buildTodayDashboardData builds a 7-day Monday-Sunday week strip with accurate statuses and streakDays', () => {
+  // 2026-12-10 is Thursday -> week is Mon 2026-12-07 .. Sun 2026-12-13
+  const today = '2026-12-10';
+  const mon = '2026-12-07';
+  const tue = '2026-12-08';
+  const wed = '2026-12-09';
+  const fri = '2026-12-11';
+  const sat = '2026-12-12';
+  const sun = '2026-12-13';
+
+  const course = makeCourse({
+    id: 'week-course',
+    title: 'Haftalık Ders',
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [1, 2, 3, 4, 5],
+      playbackSpeed: 1,
+      startDate: mon,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      { id: 'v-mon', title: 'Pazartesi Videosu', durationSeconds: 1800, watchedSeconds: 1800, completed: true, completedAt: mon, notes: '' },
+      { id: 'v-tue', title: 'Salı Geciken Video', durationSeconds: 1800, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'v-thu', title: 'Perşembe Kısmi Video', durationSeconds: 1800, watchedSeconds: 600, completed: false, notes: '' },
+      { id: 'v-fri', title: 'Cuma Planlı Video', durationSeconds: 1800, watchedSeconds: 0, completed: false, notes: '' },
+    ],
+    manualDayOverrides: {
+      'v-mon': mon,
+      'v-tue': tue,
+      'v-thu': today,
+      'v-fri': fri,
+    },
+  });
+
+  const summary = buildTodayDashboardData([course], course.id, today, {
+    dailyLog: {
+      [mon]: { minutes: 30, completedVideos: 1 },
+      [wed]: { minutes: 15, completedVideos: 0 },
+      [today]: { minutes: 10, completedVideos: 0 },
+    },
+  });
+
+  assert.equal(summary.weekDays.length, 7);
+  assert.deepEqual(
+    summary.weekDays.map((d) => d.dateIso),
+    [mon, tue, wed, today, fri, sat, sun]
+  );
+  assert.deepEqual(
+    summary.weekDays.map((d) => d.dayShort),
+    ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
+  );
+
+  const byDate = new Map(summary.weekDays.map((d) => [d.dateIso, d]));
+  assert.equal(byDate.get(mon)?.status, 'completed');
+  assert.equal(byDate.get(tue)?.status, 'overdue');
+  assert.equal(byDate.get(wed)?.status, 'partial');
+  assert.equal(byDate.get(today)?.status, 'partial');
+  assert.equal(byDate.get(fri)?.status, 'planned');
+  assert.equal(byDate.get(sat)?.status, 'empty');
+  assert.equal(byDate.get(sun)?.status, 'empty');
+
+  // Clicking Friday returns Friday's scheduled video
+  assert.equal(byDate.get(fri)?.items.length, 1);
+  assert.equal(byDate.get(fri)?.items[0].video.id, 'v-fri');
+
+  // Streak covers Wed + Thu = 2 consecutive days
+  assert.equal(summary.streakDays, 2);
+
+  // Fresh today (unstarted) gets 'today' status
+  const freshCourse = makeCourse({
+    id: 'fresh-course',
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: today,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      { id: 'fresh-1', title: 'Yeni Ders', durationSeconds: 1800, watchedSeconds: 0, completed: false, notes: '' },
+    ],
+  });
+  const freshSummary = buildTodayDashboardData([freshCourse], freshCourse.id, today);
+  const freshToday = freshSummary.weekDays.find((d) => d.isToday);
+  assert.equal(freshToday?.status, 'today');
+});
+
 

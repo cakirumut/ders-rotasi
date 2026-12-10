@@ -90,6 +90,7 @@ import type { PlayerSyncStatus } from './components/YouTubeSyncPlayer';
 import { Sidebar } from './components/Sidebar';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { UserProfileMenu, type CloudSyncStatus } from './components/UserProfileMenu';
+import type { SettingsSectionId } from './utils/settingsDrawer';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
@@ -119,6 +120,9 @@ const TrashModal = lazy(() =>
 );
 const PomodoroTool = lazy(() =>
   import('./components/PomodoroTool').then((m) => ({ default: m.PomodoroTool }))
+);
+const SettingsDrawer = lazy(() =>
+  import('./components/SettingsDrawer').then((m) => ({ default: m.SettingsDrawer }))
 );
 
 const VIEW_LABELS: Record<ActiveView, string> = {
@@ -216,7 +220,15 @@ function readCheckedSegmentsSession(todayIso: string): CheckedSegmentOverride[] 
         entry.startSeconds >= 0 &&
         typeof entry.endSeconds === 'number' &&
         Number.isFinite(entry.endSeconds) &&
-        entry.endSeconds > entry.startSeconds
+        entry.endSeconds > entry.startSeconds &&
+        (entry.partIndex === undefined ||
+          (typeof entry.partIndex === 'number' &&
+            Number.isInteger(entry.partIndex) &&
+            entry.partIndex >= 1)) &&
+        (entry.totalParts === undefined ||
+          (typeof entry.totalParts === 'number' &&
+            Number.isInteger(entry.totalParts) &&
+            entry.totalParts >= 1))
     );
   } catch {
     return [];
@@ -267,11 +279,18 @@ export default function App() {
   const [studioSeekRequest, setStudioSeekRequest] = useState<StudioSeekRequest | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [trashModalOpen, setTrashModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsMountedOnce, setSettingsMountedOnce] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] =
+    useState<SettingsSectionId>('account');
+  const [settingsOpenNonce, setSettingsOpenNonce] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [toolsSubView, setToolsSubView] = useState<ToolsSubView>('menu');
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
+  const sidebarSettingsBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lastSettingsOpenerRef = useRef<HTMLElement | null>(null);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
   const [rebuildingSummary, setRebuildingSummary] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -485,6 +504,7 @@ export default function App() {
         setYouTubeAccessToken(null);
         setAddModalOpen(false);
         setTrashModalOpen(false);
+        setSettingsOpen(false);
         setToolsSubView('menu');
         setPomodoroOpen(false);
         setIsRestoringBackup(false);
@@ -709,7 +729,10 @@ export default function App() {
       const course = courseMap.get(entry.courseId);
       if (!course) return false;
       const video = course.videos.find((v) => v.id === entry.videoId);
-      if (!video || video.completed) return false;
+      if (!video) return false;
+      if (video.completed) {
+        return video.completedAt === todayIso && entry.endSeconds <= video.durationSeconds;
+      }
       if (entry.endSeconds >= video.durationSeconds) return false;
       return (video.watchedSeconds || 0) >= entry.endSeconds;
     });
@@ -820,6 +843,7 @@ export default function App() {
     setIsGuestMode(false);
     setAddModalOpen(false);
     setTrashModalOpen(false);
+    setSettingsOpen(false);
     setPomodoroOpen(false);
     setPendingConfirm(null);
     setActiveView('home');
@@ -972,6 +996,7 @@ export default function App() {
     setActiveView('home');
     setAddModalOpen(false);
     setTrashModalOpen(false);
+    setSettingsOpen(false);
     setToolsSubView('menu');
     setPomodoroOpen(false);
     const skippedNote =
@@ -1076,13 +1101,19 @@ export default function App() {
       const nextVideo = nextCourse?.videos.find((v) => v.id === videoId);
       if (!nextVideo) return;
 
+      const prevWatched = prevVideo ? prevVideo.watchedSeconds || 0 : 0;
+      const segStart = segment ? Math.max(0, Math.round(segment.startSeconds)) : 0;
+      const segEnd = segment ? Math.round(segment.endSeconds) : 0;
+
       if (
         segment &&
         !nextVideo.completed &&
-        segment.endSeconds < nextVideo.durationSeconds &&
-        nextVideo.watchedSeconds >= segment.endSeconds &&
-        (!prevVideo || (!prevVideo.completed && (prevVideo.watchedSeconds || 0) < segment.endSeconds))
+        segEnd < nextVideo.durationSeconds &&
+        nextVideo.watchedSeconds >= segEnd &&
+        (!prevVideo || (!prevVideo.completed && prevWatched < segEnd))
       ) {
+        // If user ticked a later split part (e.g. Part 2/3) before Part 1/3, cover from prevWatched so no hole appears
+        const entryStart = prevWatched < segStart ? Math.max(0, Math.round(prevWatched)) : segStart;
         setCheckedSegmentsToday((prevEntries) => {
           const filtered = prevEntries.filter(
             (e) =>
@@ -1090,7 +1121,8 @@ export default function App() {
               !(
                 e.courseId === courseId &&
                 e.videoId === videoId &&
-                Math.round(e.endSeconds) === Math.round(segment.endSeconds)
+                (Math.round(e.endSeconds) === segEnd ||
+                  (e.startSeconds >= entryStart && e.endSeconds <= segEnd))
               )
           );
           return [
@@ -1099,17 +1131,58 @@ export default function App() {
               courseId,
               videoId,
               dateIso: today,
-              startSeconds: Math.max(0, Math.round(segment.startSeconds)),
-              endSeconds: Math.round(segment.endSeconds),
+              startSeconds: entryStart,
+              endSeconds: segEnd,
+              ...(typeof segment.partIndex === 'number' ? { partIndex: segment.partIndex } : {}),
+              ...(typeof segment.totalParts === 'number' ? { totalParts: segment.totalParts } : {}),
             },
           ];
         });
+      } else if (
+        segment &&
+        segment.totalParts &&
+        segment.totalParts > 1 &&
+        nextVideo.completed &&
+        nextVideo.completedAt === today &&
+        segEnd >= nextVideo.durationSeconds
+      ) {
+        if (prevWatched >= segStart && segStart > 0) {
+          // Final split part finished today after earlier part(s) were already watched/checked
+          setCheckedSegmentsToday((prevEntries) => {
+            const kept = prevEntries.filter((e) => {
+              if (e.dateIso !== today) return false;
+              if (e.courseId !== courseId || e.videoId !== videoId) return true;
+              return e.endSeconds <= segStart;
+            });
+            return [
+              ...kept,
+              {
+                courseId,
+                videoId,
+                dateIso: today,
+                startSeconds: segStart,
+                endSeconds: nextVideo.durationSeconds,
+                ...(typeof segment.partIndex === 'number' ? { partIndex: segment.partIndex } : {}),
+                ...(typeof segment.totalParts === 'number' ? { totalParts: segment.totalParts } : {}),
+              },
+            ];
+          });
+        } else {
+          // User ticked final part directly from 0 (whole video done today)
+          setCheckedSegmentsToday((prevEntries) =>
+            prevEntries.filter(
+              (e) => e.dateIso === today && !(e.courseId === courseId && e.videoId === videoId)
+            )
+          );
+        }
       } else {
         setCheckedSegmentsToday((prevEntries) =>
           prevEntries.filter((e) => {
             if (e.dateIso !== today) return false;
             if (e.courseId !== courseId || e.videoId !== videoId) return true;
-            if (nextVideo.completed) return false;
+            if (nextVideo.completed) {
+              return nextVideo.completedAt === today && e.endSeconds <= nextVideo.durationSeconds;
+            }
             return (
               nextVideo.watchedSeconds >= e.endSeconds && e.endSeconds < nextVideo.durationSeconds
             );
@@ -1287,6 +1360,31 @@ export default function App() {
         };
       });
       setFeedback('Video listeye eklendi ve çizelge güncellendi.');
+    },
+    [updateActiveCourse]
+  );
+
+  const handleEditVideo = useCallback(
+    (videoId: string, title: string, durationSeconds: number) => {
+      const cleanedTitle = title.trim().slice(0, 160);
+      const clampedDuration = Math.max(30, Math.round(durationSeconds));
+      if (!cleanedTitle) return;
+      updateActiveCourse((course) => ({
+        ...course,
+        videos: course.videos.map((v) => {
+          if (v.id !== videoId) return v;
+          const nextWatched = v.completed
+            ? clampedDuration
+            : Math.min(clampedDuration, Math.max(0, v.watchedSeconds));
+          return {
+            ...v,
+            title: cleanedTitle,
+            durationSeconds: clampedDuration,
+            watchedSeconds: nextWatched,
+          };
+        }),
+      }));
+      setFeedback('Video bilgileri güncellendi.');
     },
     [updateActiveCourse]
   );
@@ -1782,7 +1880,62 @@ export default function App() {
     [flushStudioProgressSynchronously]
   );
 
+  const handleOpenSettings = useCallback(
+    (section: SettingsSectionId = 'account', opener?: HTMLElement | null) => {
+      if (opener) {
+        lastSettingsOpenerRef.current = opener;
+      } else if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+        lastSettingsOpenerRef.current = document.activeElement;
+      }
+      setAddModalOpen(false);
+      setTrashModalOpen(false);
+      setPomodoroOpen(false);
+      setMobileMenuOpen(false);
+      setPendingConfirm(null);
+      setSettingsInitialSection(section);
+      setSettingsOpenNonce((n) => n + 1);
+      setSettingsMountedOnce(true);
+      setSettingsOpen(true);
+    },
+    []
+  );
+
+  const handleOpenSettingsFromSidebar = useCallback(
+    (opener?: HTMLElement | null) => {
+      handleOpenSettings('account', opener);
+    },
+    [handleOpenSettings]
+  );
+
+  const handleCloseSettings = useCallback(() => {
+    setSettingsOpen(false);
+  }, []);
+
+  const handleRestoreSettingsFocus = useCallback(() => {
+    const gearBtn = sidebarSettingsBtnRef.current;
+    if (gearBtn && gearBtn.isConnected && gearBtn.offsetParent !== null) {
+      gearBtn.focus();
+      return;
+    }
+    const fallback = lastSettingsOpenerRef.current;
+    if (fallback && fallback.isConnected && fallback.offsetParent !== null) {
+      fallback.focus();
+    }
+  }, []);
+
+  const handleOpenMobileMenu = useCallback(() => {
+    setSettingsOpen(false);
+    setAddModalOpen(false);
+    setTrashModalOpen(false);
+    setPomodoroOpen(false);
+    setMobileMenuOpen(true);
+  }, []);
+
   const handleOpenPomodoro = useCallback(() => {
+    setSettingsOpen(false);
+    setAddModalOpen(false);
+    setTrashModalOpen(false);
+    setMobileMenuOpen(false);
     setPomodoroOpen(true);
   }, []);
 
@@ -1873,13 +2026,65 @@ export default function App() {
     ]
   );
 
+  const toolsPomodoroSummary = useMemo(
+    () => ({
+      phase: pomodoroTimer.phase,
+      running: pomodoroTimer.running,
+      focusMinutes: pomodoroTimer.settings.focusMinutes,
+      shortBreakMinutes: pomodoroTimer.settings.shortBreakMinutes,
+    }),
+    [
+      pomodoroTimer.phase,
+      pomodoroTimer.running,
+      pomodoroTimer.settings.focusMinutes,
+      pomodoroTimer.settings.shortBreakMinutes,
+    ]
+  );
+
+  const totalVideosCount = useMemo(
+    () => activeCourses.reduce((sum, c) => sum + c.videos.length, 0),
+    [activeCourses]
+  );
+
   const handleToggleTheme = useCallback(() => {
     setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }));
   }, []);
 
+  const handleSetTheme = useCallback((theme: 'light' | 'dark') => {
+    setState((prev) => (prev.theme === theme ? prev : { ...prev, theme }));
+  }, []);
+
+  const handleToggleDesktopSidebar = useCallback(() => {
+    setDesktopSidebarOpen((open) => !open);
+  }, []);
+
+  const handleEnterGoogleAuth = useCallback(() => {
+    void handleGoogleSignIn();
+  }, [handleGoogleSignIn]);
   const handleCloseMobile = useCallback(() => setMobileMenuOpen(false), []);
-  const handleOpenTrash = useCallback(() => setTrashModalOpen(true), []);
-  const handleOpenAddModal = useCallback(() => setAddModalOpen(true), []);
+  const handleOpenTrash = useCallback(() => {
+    setSettingsOpen(false);
+    setAddModalOpen(false);
+    setPomodoroOpen(false);
+    setMobileMenuOpen(false);
+    setTrashModalOpen(true);
+  }, []);
+  const handleCloseTrash = useCallback(() => {
+    if (!pendingConfirm) setTrashModalOpen(false);
+  }, [pendingConfirm]);
+  const handleRequestPermanentDelete = useCallback((course: CoursePlaylist) => {
+    setPendingConfirm({ kind: 'permanent-delete-course', course });
+  }, []);
+  const handleRequestEmptyTrash = useCallback(() => {
+    setPendingConfirm({ kind: 'empty-trash', count: trashedCourses.length });
+  }, [trashedCourses.length]);
+  const handleOpenAddModal = useCallback(() => {
+    setSettingsOpen(false);
+    setTrashModalOpen(false);
+    setPomodoroOpen(false);
+    setMobileMenuOpen(false);
+    setAddModalOpen(true);
+  }, []);
   const handleCloseAddModal = useCallback(() => setAddModalOpen(false), []);
   const handleOpenVideosView = useCallback(() => setActiveView('videos'), []);
   const handleCancelConfirm = useCallback(() => setPendingConfirm(null), []);
@@ -2079,6 +2284,9 @@ export default function App() {
         onOpenTrash={handleOpenTrash}
         onOpenAddModal={handleOpenAddModal}
         onToggleTheme={handleToggleTheme}
+        settingsOpen={settingsOpen}
+        settingsTriggerRef={sidebarSettingsBtnRef}
+        onOpenSettings={handleOpenSettingsFromSidebar}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -2087,7 +2295,7 @@ export default function App() {
           <div className="flex flex-1 items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(true)}
+              onClick={handleOpenMobileMenu}
               aria-label="Menüyü aç"
               className="lg:hidden inline-flex h-10 w-10 items-center justify-center rounded-lg text-ink-body hover:bg-surface-hover transition-colors shrink-0"
             >
@@ -2194,15 +2402,8 @@ export default function App() {
               cloudError={cloudError}
               isOnline={isOnline}
               isRestoringBackup={isRestoringBackup}
-              onGoogleSignOut={!googleUser && isGuestMode ? handleExitGuestMode : handleGoogleSignOut}
-              onEnterGoogleAuth={() => {
-                void handleGoogleSignIn();
-              }}
-              onResetGuestData={handleResetGuestData}
-              onSyncNow={handleManualSyncNow}
-              onReloadFromCloud={handleReloadFromCloud}
-              onExportBackup={handleExportBackup}
-              onSelectBackupFile={handleSelectBackupFile}
+              settingsOpen={settingsOpen}
+              onOpenSettings={handleOpenSettings}
             />
           </div>
         </header>
@@ -2278,6 +2479,7 @@ export default function App() {
               <ToolsView
                 subView={toolsSubView}
                 courses={activeCourses}
+                pomodoroSummary={toolsPomodoroSummary}
                 onChangeSubView={setToolsSubView}
                 onOpenPomodoro={handleOpenPomodoro}
                 onSelectCourseView={handleSelectCourseView}
@@ -2341,6 +2543,7 @@ export default function App() {
                   onToggleBookmark={handleToggleBookmark}
                   onDeleteVideo={handleRequestDeleteVideo}
                   onAddVideo={handleAddVideo}
+                  onEditVideo={handleEditVideo}
                   onOpenInStudio={handleOpenInStudio}
                 />
               )}
@@ -2395,16 +2598,10 @@ export default function App() {
           <TrashModal
             open={trashModalOpen}
             trashedCourses={trashedCourses}
-            onClose={() => {
-              if (!pendingConfirm) setTrashModalOpen(false);
-            }}
+            onClose={handleCloseTrash}
             onRestoreCourse={handleRestoreCourse}
-            onRequestPermanentDelete={(course) =>
-              setPendingConfirm({ kind: 'permanent-delete-course', course })
-            }
-            onRequestEmptyTrash={() =>
-              setPendingConfirm({ kind: 'empty-trash', count: trashedCourses.length })
-            }
+            onRequestPermanentDelete={handleRequestPermanentDelete}
+            onRequestEmptyTrash={handleRequestEmptyTrash}
           />
         </Suspense>
       )}
@@ -2425,6 +2622,46 @@ export default function App() {
         </Suspense>
       )}
 
+      {settingsMountedOnce && (
+        <Suspense fallback={null}>
+          <SettingsDrawer
+            open={settingsOpen}
+            initialSection={settingsInitialSection}
+            openNonce={settingsOpenNonce}
+            confirmOpen={Boolean(confirmDialogConfig)}
+            googleUser={googleUser}
+            isGuest={!googleUser && isGuestMode}
+            cloudStatus={cloudStatus}
+            cloudLastSyncedAt={cloudLastSyncedAt}
+            cloudError={cloudError}
+            isOnline={isOnline}
+            isRestoringBackup={isRestoringBackup}
+            rebuildingSummary={rebuildingSummary}
+            theme={state.theme}
+            desktopSidebarOpen={desktopSidebarOpen}
+            pomodoroSettings={pomodoroTimer.settings}
+            activeCoursesCount={activeCourses.length}
+            totalVideosCount={totalVideosCount}
+            trashedCount={trashedCourses.length}
+            onClose={handleCloseSettings}
+            onRestoreFocus={handleRestoreSettingsFocus}
+            onGoogleSignOut={!googleUser && isGuestMode ? handleExitGuestMode : handleGoogleSignOut}
+            onEnterGoogleAuth={handleEnterGoogleAuth}
+            onResetGuestData={handleResetGuestData}
+            onSyncNow={handleManualSyncNow}
+            onReloadFromCloud={handleReloadFromCloud}
+            onExportBackup={handleExportBackup}
+            onSelectBackupFile={handleSelectBackupFile}
+            onSetTheme={handleSetTheme}
+            onToggleDesktopSidebar={handleToggleDesktopSidebar}
+            onUpdatePomodoroSettings={pomodoroTimer.updateSettings}
+            onOpenPomodoro={handleOpenPomodoro}
+            onRebuildSummary={handleRebuildStudySummaryFromFirebase}
+            onOpenTrash={handleOpenTrash}
+          />
+        </Suspense>
+      )}
+
       <ConfirmActionModal
         open={Boolean(confirmDialogConfig)}
         title={confirmDialogConfig?.title ?? ''}
@@ -2435,14 +2672,23 @@ export default function App() {
         onCancel={handleCancelConfirm}
       />
 
-      {/* Live status toast */}
+      {/* Live status toast (layered above SettingsDrawer z-50 & ConfirmActionModal z-60) */}
       {feedback && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-primary dark:border-primary/40 bg-primary dark:bg-ink px-4 py-2.5 text-xs font-medium text-on-primary shadow-lg max-w-[min(92vw,32rem)] text-center leading-snug"
+          data-testid="app-feedback-toast"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] inline-flex items-center gap-2.5 rounded-lg border border-primary dark:border-primary/40 bg-primary dark:bg-ink pl-4 pr-2 py-2 text-xs font-medium text-on-primary shadow-lg max-w-[min(92vw,32rem)] leading-snug"
         >
-          {feedback}
+          <span>{feedback}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Bildirimi kapat"
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-on-primary/80 hover:text-on-primary hover:bg-on-primary/15 transition-colors"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
         </div>
       )}
     </div>

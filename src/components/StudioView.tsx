@@ -211,14 +211,29 @@ export const StudioView = React.memo(function StudioView({
   } | null>(null);
   const [editingBookmark, setEditingBookmark] = useState<{ id: string; note: string } | null>(null);
   const bookmarkNoteInputRef = useRef<HTMLInputElement | null>(null);
+  const shortcutHandlersRef = useRef<{
+    step: (deltaSeconds: number) => void;
+    openBookmark: () => void;
+    hasYouTube: boolean;
+  } | null>(null);
 
   const prevCompletedRef = useRef<boolean>(Boolean(video?.completed));
   const prevWatchedPropRef = useRef<number>(video?.watchedSeconds ?? 0);
   const activeSeekRef = useRef(activeSeekForVideo);
   activeSeekRef.current = activeSeekForVideo;
+  const hasUserPositionChangeRef = useRef<boolean>(false);
+  const initialSeekTargetRef = useRef<number | null>(
+    activeSeekForVideo ? activeSeekForVideo.seconds : null
+  );
 
   useEffect(() => {
     setLocalSeekRequest(null);
+    if (seekRequest && video && seekRequest.videoId === video.id) {
+      hasUserPositionChangeRef.current = false;
+      initialSeekTargetRef.current = seekRequest.seconds;
+      liveSecondsRef.current = seekRequest.seconds;
+      setLiveSeconds(seekRequest.seconds);
+    }
   }, [seekRequest?.nonce]);
 
   useEffect(() => {
@@ -255,12 +270,17 @@ export const StudioView = React.memo(function StudioView({
     const curWatched = liveSecondsRef.current;
     const curDur = liveDurationRef.current;
     const hasDurationUpdate = curDur > 10 && curDur !== snap.video.durationSeconds;
-    const hasWatchedUpdate =
+    const canPersistWatched =
+      hasUserPositionChangeRef.current || initialSeekTargetRef.current === null;
+    const hasWatchedChange =
       !snap.video.completed &&
+      canPersistWatched &&
       curWatched > 0 &&
-      (curWatched !== snap.video.watchedSeconds || hasDurationUpdate);
+      curWatched !== snap.video.watchedSeconds;
+    const hasWatchedOrDurationUpdate =
+      hasWatchedChange || (!snap.video.completed && hasDurationUpdate);
 
-    if (loggedMinutes === 0 && !hasWatchedUpdate) {
+    if (loggedMinutes === 0 && !hasWatchedOrDurationUpdate) {
       return null;
     }
 
@@ -268,8 +288,10 @@ export const StudioView = React.memo(function StudioView({
       courseId: snap.courseId,
       videoId: snap.video.id,
       minutes: loggedMinutes,
-      ...(hasWatchedUpdate ? { watchedSeconds: curWatched } : {}),
-      ...(hasWatchedUpdate && hasDurationUpdate ? { actualDurationSeconds: curDur } : {}),
+      ...(hasWatchedOrDurationUpdate
+        ? { watchedSeconds: hasWatchedChange ? curWatched : snap.video.watchedSeconds }
+        : {}),
+      ...(hasWatchedOrDurationUpdate && hasDurationUpdate ? { actualDurationSeconds: curDur } : {}),
     };
   }, []);
 
@@ -294,6 +316,38 @@ export const StudioView = React.memo(function StudioView({
     };
   }, [course.id, video?.id, flushPartialPendingSeconds]);
 
+  // Keyboard shortcuts when not typing in an input/textarea
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const handlers = shortcutHandlersRef.current;
+      if (!handlers) return;
+      const key = e.key.toLowerCase();
+      if (key === 'j' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handlers.step(handlers.hasYouTube ? -15 : -60);
+      } else if (key === 'l' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        handlers.step(handlers.hasYouTube ? 15 : 60);
+      } else if (key === 'b') {
+        e.preventDefault();
+        handlers.openBookmark();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Sync local liveSeconds when user switches active course or video
   useEffect(() => {
     if (!video) return;
@@ -301,12 +355,15 @@ export const StudioView = React.memo(function StudioView({
     prevWatchedPropRef.current = video.watchedSeconds;
     settledCompletionRef.current = Boolean(video.completed);
     const pendingTarget = activeSeekRef.current;
+    const hasPendingSeek = Boolean(pendingTarget && pendingTarget.videoId === video.id);
     const baselineWatched =
-      pendingTarget && pendingTarget.videoId === video.id
+      hasPendingSeek && pendingTarget
         ? pendingTarget.seconds
         : video.completed
           ? video.durationSeconds
           : video.watchedSeconds || 0;
+    hasUserPositionChangeRef.current = false;
+    initialSeekTargetRef.current = hasPendingSeek && pendingTarget ? pendingTarget.seconds : null;
     initialWatchedAtMountRef.current = video.completed
       ? video.durationSeconds
       : video.watchedSeconds || 0;
@@ -397,6 +454,7 @@ export const StudioView = React.memo(function StudioView({
       const now = Date.now();
 
       // Accumulate real wall-clock watch time during playback (scaled by speed, bounded by elapsed wall time)
+      let playbackAdvanced = false;
       if (status === 'playing' && !curVideo.completed && !settledCompletionRef.current) {
         const prevTick = lastPlaybackTickSecRef.current;
         if (prevTick !== null && roundedCur > prevTick) {
@@ -409,6 +467,7 @@ export const StudioView = React.memo(function StudioView({
             playbackSpeed
           );
           if (wallDelta > 0) {
+            playbackAdvanced = true;
             pendingPlaybackSecRef.current += wallDelta;
             if (pendingPlaybackSecRef.current >= 60) {
               const minsToLog = Math.floor(pendingPlaybackSecRef.current / 60);
@@ -428,8 +487,28 @@ export const StudioView = React.memo(function StudioView({
         lastPlaybackTickMsRef.current = null;
       }
 
+      if (initialSeekTargetRef.current !== null) {
+        const movedFromSeekTarget = Math.abs(roundedCur - initialSeekTargetRef.current) >= 3;
+        if (
+          status === 'ended' ||
+          playbackAdvanced ||
+          (status === 'playing' && Math.abs(roundedCur - initialSeekTargetRef.current) >= 1) ||
+          (status === 'paused' && movedFromSeekTarget)
+        ) {
+          hasUserPositionChangeRef.current = true;
+          initialSeekTargetRef.current = null;
+        }
+      } else if (status === 'playing' || status === 'ended') {
+        hasUserPositionChangeRef.current = true;
+      }
+
+      const canPersistPosition =
+        hasUserPositionChangeRef.current || initialSeekTargetRef.current === null;
+
       const willAutoComplete =
-        !curVideo.completed && shouldAutoCompleteVideo(roundedCur, resolvedDuration);
+        canPersistPosition &&
+        !curVideo.completed &&
+        shouldAutoCompleteVideo(roundedCur, resolvedDuration);
 
       const shouldPersist =
         status === 'paused' ||
@@ -439,19 +518,20 @@ export const StudioView = React.memo(function StudioView({
 
       const hasDurationUpdate = durationSec > 10 && resolvedDuration !== curVideo.durationSeconds;
       const hasProgressChange =
-        roundedCur !== curVideo.watchedSeconds ||
+        (canPersistPosition && roundedCur !== curVideo.watchedSeconds) ||
         hasDurationUpdate ||
         (status === 'ended' && !curVideo.completed);
 
       if (
         shouldPersist &&
         hasProgressChange &&
-        (roundedCur > 0 || status === 'paused' || status === 'ended')
+        (hasDurationUpdate || roundedCur > 0 || status === 'paused' || status === 'ended')
       ) {
         lastPersistMsRef.current = now;
+        const watchedToPersist = canPersistPosition ? roundedCur : curVideo.watchedSeconds;
         onUpdateWatchedSecondsRef.current(
           curVideo.id,
-          roundedCur,
+          watchedToPersist,
           durationSec > 10 ? resolvedDuration : undefined
         );
       }
@@ -480,6 +560,8 @@ export const StudioView = React.memo(function StudioView({
       const { playbackSpeed, video: curVideo } = videoSnapshotRef.current;
       if (!curVideo) return;
       if (ytVideoId && curVideo.youtubeId && ytVideoId !== curVideo.youtubeId) return;
+      hasUserPositionChangeRef.current = true;
+      initialSeekTargetRef.current = null;
       const finalDur = durationSec > 10 ? Math.round(durationSec) : curVideo.durationSeconds;
       liveSecondsRef.current = finalDur;
       liveDurationRef.current = finalDur;
@@ -548,6 +630,8 @@ export const StudioView = React.memo(function StudioView({
 
   const commitSeek = (targetSeconds: number) => {
     const clamped = Math.max(0, Math.min(displayDuration, Math.round(targetSeconds)));
+    hasUserPositionChangeRef.current = true;
+    initialSeekTargetRef.current = null;
     liveSecondsRef.current = clamped;
     setLiveSeconds(clamped);
     onUpdateWatchedSeconds(video.id, clamped);
@@ -601,10 +685,13 @@ export const StudioView = React.memo(function StudioView({
   };
 
   const triggerLocalSeek = (targetVideoId: string, seconds: number, autoPlay: boolean) => {
+    const roundedTarget = Math.max(0, Math.round(seconds));
+    hasUserPositionChangeRef.current = false;
+    initialSeekTargetRef.current = roundedTarget;
     localSeekNonceRef.current -= 1;
     setLocalSeekRequest({
       videoId: targetVideoId,
-      seconds: Math.max(0, Math.round(seconds)),
+      seconds: roundedTarget,
       autoPlay,
       nonce: localSeekNonceRef.current,
     });
@@ -634,6 +721,12 @@ export const StudioView = React.memo(function StudioView({
       timeSeconds: capturedSec,
       note: existingAtSec?.note ?? '',
     });
+  };
+
+  shortcutHandlersRef.current = {
+    step: handleStepWatched,
+    openBookmark: handleOpenBookmarkComposer,
+    hasYouTube: hasYouTubePlayer,
   };
 
   const isAtBookmarkLimit =
@@ -821,6 +914,14 @@ export const StudioView = React.memo(function StudioView({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={watchedSec <= 0}
+                  onClick={() => handleStepWatched(-5 * 60)}
+                  className="min-h-[36px] rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] disabled:opacity-40 disabled:cursor-not-allowed px-3 py-1.5 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
+                >
+                  -5 dk geri
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleStepWatched(5 * 60)}
                   className="min-h-[36px] rounded-lg bg-[#1E4650] hover:bg-[#0E6B78] px-3 py-1.5 font-mono text-xs text-[#E6F3F1] transition-colors whitespace-nowrap"
                 >
@@ -848,6 +949,37 @@ export const StudioView = React.memo(function StudioView({
 
           {/* Action Bar & Live-Synced Progress Slider */}
           <div className="p-5 space-y-4">
+            {!hasYouTubePlayer && onUpdatePlaybackSpeed && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-line">
+                <span className="text-xs font-medium text-ink-muted">
+                  İzleme hızı ({course.plan.playbackSpeed}x · {formatDurationTurkish(effSec)})
+                </span>
+                <div
+                  role="group"
+                  aria-label="Oynatma hızı"
+                  className="flex flex-wrap items-center gap-1 rounded-md bg-surface-tint p-1"
+                >
+                  {SPEED_OPTIONS.map((speed) => {
+                    const active = course.plan.playbackSpeed === speed;
+                    return (
+                      <button
+                        key={speed}
+                        type="button"
+                        onClick={() => onUpdatePlaybackSpeed(speed)}
+                        aria-pressed={active}
+                        className={`min-h-[30px] min-w-[34px] rounded-sm px-2 py-1 font-mono text-xs tabular-nums transition-colors ${
+                          active
+                            ? 'bg-surface text-ink dark:text-accent font-semibold shadow-xs'
+                            : 'text-ink-muted hover:text-ink'
+                        }`}
+                      >
+                        {speed}x
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {hasYouTubePlayer && (
               <div className="space-y-2.5 pb-4 border-b border-line">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1243,6 +1375,12 @@ export const StudioView = React.memo(function StudioView({
                 )}
               </div>
             )}
+
+            <p className="hidden lg:block text-[11px] text-ink-muted">
+              Kısayollar: <kbd className="font-mono text-ink-body">J</kbd> /{' '}
+              <kbd className="font-mono text-ink-body">L</kbd> {hasYouTubePlayer ? '±15 sn' : '±1 dk'} ·{' '}
+              <kbd className="font-mono text-ink-body">B</kbd> an işaretle
+            </p>
           </div>
         </section>
 

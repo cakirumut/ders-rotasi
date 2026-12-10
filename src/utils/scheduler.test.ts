@@ -12,6 +12,7 @@ import {
   hasOverdueScheduleVideos,
   partitionVideosBalanced,
   replanOverdueCourse,
+  scopeScheduleOptionsForCourse,
 } from './scheduler';
 
 function makeSampleCourse(overrides?: Partial<CoursePlaylist>): CoursePlaylist {
@@ -561,6 +562,255 @@ test('days mode keeps finish date anchored to plan.startDate across days and acc
   const suggested = computeSuggestedTargetDays(halfWatchedCourse.videos, halfWatchedCourse.plan);
   assert.ok(suggested >= 1 && suggested <= 3);
 });
+
+test('manualDayOverrides keeps long videos split from the override date and respects watchedSeconds', () => {
+  // 192m video at 1.25x = 154m effective, dailyMinutes = 90 -> normally splits into Part 1/2 (90m) + Part 2/2 (64m)
+  const course = makeSampleCourse({
+    videos: [
+      { id: 'v1', title: 'Tarih 1', durationSeconds: 11520, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'v2', title: 'Tarih 2', durationSeconds: 3600, watchedSeconds: 0, completed: false, notes: '' },
+    ],
+    plan: {
+      dailyMinutes: 90,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1.25,
+      startDate: '2026-12-10',
+      bufferMinutesPerVideo: 0,
+    },
+    manualDayOverrides: {
+      v1: '2026-12-11', // shifted 1 day forward
+    },
+  });
+
+  const schedule = generateStudySchedule(course, '2026-12-10');
+  const v1Segments = schedule.flatMap((d) =>
+    d.segments.filter((s) => s.video.id === 'v1').map((s) => ({ date: d.date, ...s }))
+  );
+
+  // Must remain split across Dec 11 and Dec 12 rather than collapsing into 1 giant unsplit video on Dec 11
+  assert.equal(v1Segments.length, 2);
+  assert.equal(v1Segments[0].date, '2026-12-11');
+  assert.equal(v1Segments[0].partIndex, 1);
+  assert.equal(v1Segments[0].totalParts, 2);
+  assert.equal(v1Segments[0].startSeconds, 0);
+  assert.equal(v1Segments[1].date, '2026-12-12');
+  assert.equal(v1Segments[1].partIndex, 2);
+  assert.equal(v1Segments[1].totalParts, 2);
+  assert.equal(v1Segments[1].endSeconds, 11520);
+
+  // Partial watch (already watched 1h = 3600s) must also be respected on override date
+  const partialCourse: CoursePlaylist = {
+    ...course,
+    videos: [
+      { ...course.videos[0], watchedSeconds: 3600 },
+      course.videos[1],
+    ],
+  };
+  const partialSchedule = generateStudySchedule(partialCourse, '2026-12-10');
+  const firstV1 = partialSchedule
+    .flatMap((d) => d.segments)
+    .find((s) => s.video.id === 'v1');
+  assert.ok(firstV1);
+  assert.equal(firstV1.startSeconds, 3600);
+});
+
+test('days and date modes dynamically split multi-hour videos across target days and suggest realistic targetDays', () => {
+  // 3 long videos (192m, 180m, 198m) at 1.25x -> ~456m total effective
+  const longVideos = [
+    { id: 't1', title: 'GÜN 1', durationSeconds: 11520, watchedSeconds: 0, completed: false, notes: '' },
+    { id: 't2', title: 'GÜN 2', durationSeconds: 10800, watchedSeconds: 0, completed: false, notes: '' },
+    { id: 't3', title: 'GÜN 3', durationSeconds: 11880, watchedSeconds: 0, completed: false, notes: '' },
+  ];
+
+  const daysCourse = makeSampleCourse({
+    videos: longVideos,
+    plan: {
+      dailyMinutes: 90,
+      goalMode: 'days',
+      targetDays: 6,
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1.25,
+      startDate: '2026-12-10',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  // Suggested target days should NOT cap at 3 (video count) when total duration is ~456m
+  const suggested = computeSuggestedTargetDays(longVideos, daysCourse.plan);
+  assert.ok(suggested >= 5, `Expected suggested targetDays >= 5, got ${suggested}`);
+
+  const daysSchedule = generateStudySchedule(daysCourse, '2026-12-10');
+  assert.equal(daysSchedule.length, 6);
+  assert.equal(daysSchedule[0].date, '2026-12-10');
+  assert.equal(daysSchedule[5].date, '2026-12-15');
+  assert.ok(
+    daysSchedule.some((d) => d.segments.some((s) => s.totalParts > 1)),
+    'Expected long videos to be split across the 6 target days'
+  );
+  // Every video's segments must cover 0..durationSeconds contiguously
+  for (const v of longVideos) {
+    const segs = daysSchedule.flatMap((d) => d.segments.filter((s) => s.video.id === v.id));
+    assert.ok(segs.length >= 2, `Expected ${v.id} to split into >=2 parts`);
+    assert.equal(segs[0].startSeconds, 0);
+    assert.equal(segs[segs.length - 1].endSeconds, v.durationSeconds);
+    for (let i = 1; i < segs.length; i++) {
+      assert.equal(segs[i].startSeconds, segs[i - 1].endSeconds);
+    }
+  }
+
+  // Date mode with 6 days targetEndDate behaves identically
+  const dateCourse: CoursePlaylist = {
+    ...daysCourse,
+    plan: {
+      ...daysCourse.plan,
+      goalMode: 'date',
+      targetEndDate: '2026-12-15',
+    },
+  };
+  const dateSchedule = generateStudySchedule(dateCourse, '2026-12-10');
+  assert.equal(dateSchedule.length, 6);
+  assert.equal(dateSchedule[5].date, '2026-12-15');
+
+  // Pace label uses 'bölüm' when split segments exist
+  const pace = computeSchedulePaceSummary(daysCourse, daysSchedule);
+  assert.match(pace.paceLabel, /bölüm/);
+});
+
+test('completing final split part today does not charge full video duration onto today or kick out remaining today segments', () => {
+  // Video 1: 192m at 1.25x (154m eff). Part 1/2 (0..6750 raw = 90m eff) finished yesterday; Part 2/2 (6750..11520 raw = 64m eff) completed today.
+  // Video 2: 180m at 1.25x (144m eff). Today still has ~26m remaining budget, so Video 2 Part 1 should stay on today!
+  const course = makeSampleCourse({
+    id: 'ags-tarih',
+    videos: [
+      {
+        id: 't1',
+        title: 'GÜN 1',
+        durationSeconds: 11520,
+        watchedSeconds: 11520,
+        completed: true,
+        completedAt: '2026-12-10',
+        notes: '',
+      },
+      {
+        id: 't2',
+        title: 'GÜN 2',
+        durationSeconds: 10800,
+        watchedSeconds: 0,
+        completed: false,
+        notes: '',
+      },
+    ],
+    plan: {
+      dailyMinutes: 90,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1.25,
+      startDate: '2026-12-09',
+      bufferMinutesPerVideo: 0,
+    },
+  });
+
+  // Case A: Same session with checkedSegmentsToday containing Part 2/2
+  const scheduleWithChecked = generateStudySchedule(course, '2026-12-10', {
+    dailyLog: {
+      '2026-12-09': { minutes: 90, completedVideos: 0 },
+      '2026-12-10': { minutes: 64, completedVideos: 1 },
+    },
+    checkedSegmentsToday: [
+      {
+        courseId: 'ags-tarih',
+        videoId: 't1',
+        dateIso: '2026-12-10',
+        startSeconds: 6750,
+        endSeconds: 11520,
+        partIndex: 2,
+        totalParts: 2,
+      },
+    ],
+  });
+
+  const todayDayA = scheduleWithChecked.find((d) => d.date === '2026-12-10');
+  assert.ok(todayDayA, 'Today should exist');
+  assert.equal(todayDayA.segments[0].video.id, 't1');
+  assert.equal(todayDayA.segments[0].startSeconds, 6750);
+  assert.equal(todayDayA.segments[0].partIndex, 2);
+  assert.equal(todayDayA.segments[0].totalParts, 2);
+  assert.ok(
+    todayDayA.segments.some((s) => s.video.id === 't2'),
+    'Remaining ~26m of today budget should still include t2 Part 1 instead of being kicked off today'
+  );
+
+  // Case B: After reload (no checkedSegmentsToday, only dailyLog=64m on today)
+  const scheduleAfterReload = generateStudySchedule(course, '2026-12-10', {
+    dailyLog: {
+      '2026-12-09': { minutes: 90, completedVideos: 0 },
+      '2026-12-10': { minutes: 64, completedVideos: 1 },
+    },
+  });
+  const todayDayB = scheduleAfterReload.find((d) => d.date === '2026-12-10');
+  assert.ok(todayDayB);
+  assert.ok(
+    todayDayB.segments.some((s) => s.video.id === 't2'),
+    'After reload, t2 Part 1 should still fit into today remaining budget'
+  );
+
+  // Case C: scopeScheduleOptionsForCourse must not double-count a completed video that also has checkedSegmentsToday
+  const otherCourse = makeSampleCourse({
+    id: 'other-course',
+    videos: [{ id: 'o1', title: 'Other', durationSeconds: 1800, watchedSeconds: 0, completed: false, notes: '' }],
+  });
+  const scopedForOther = scopeScheduleOptionsForCourse(
+    [course, otherCourse],
+    'other-course',
+    '2026-12-10',
+    {
+      dailyLog: { '2026-12-10': { minutes: 64, completedVideos: 1 } },
+      checkedSegmentsToday: [
+        {
+          courseId: 'ags-tarih',
+          videoId: 't1',
+          dateIso: '2026-12-10',
+          startSeconds: 6750,
+          endSeconds: 11520,
+          partIndex: 2,
+          totalParts: 2,
+        },
+      ],
+    }
+  );
+  assert.equal(scopedForOther?.dailyLog?.['2026-12-10']?.minutes, 0);
+});
+
+test('split scheduler respects bufferMinutesPerVideo when checking day fullness and avoids tiny trailing slivers', () => {
+  const course = makeSampleCourse({
+    videos: [
+      { id: 'b1', title: 'Kısa', durationSeconds: 2700, watchedSeconds: 0, completed: false, notes: '' }, // 45m
+      { id: 'b2', title: 'Uzun', durationSeconds: 7200, watchedSeconds: 0, completed: false, notes: '' }, // 120m
+    ],
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: '2026-12-10',
+      bufferMinutesPerVideo: 10, // b1 takes 55m, leaving only 5m on Day 1 (not enough for 10m buffer + part)
+    },
+  });
+
+  const schedule = generateStudySchedule(course, '2026-12-10');
+  // Day 1 should contain only b1; b2 should start cleanly on Day 2 instead of putting a 5m sliver on Day 1
+  assert.deepEqual(schedule[0].videos.map((v) => v.id), ['b1']);
+  assert.equal(schedule[1].segments[0].video.id, 'b2');
+  assert.equal(schedule[1].segments[0].startSeconds, 0);
+  // Every segment of b2 must have meaningful duration (no < 3m sliver)
+  const b2Segs = schedule.flatMap((d) => d.segments.filter((s) => s.video.id === 'b2'));
+  assert.equal(b2Segs[b2Segs.length - 1].endSeconds, 7200);
+  for (const s of b2Segs) {
+    assert.ok(s.rawSeconds >= 180, `Segment rawSeconds too tiny: ${s.rawSeconds}`);
+  }
+});
+
 
 
 

@@ -1,14 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   CalendarDays,
   Check,
   CheckCircle2,
   ChevronRight,
+  Clock,
+  Flame,
   FolderOpen,
+  ListVideo,
   MonitorPlay,
   Play,
   Plus,
+  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import type { CoursePlaylist } from '../types/study';
@@ -21,8 +25,71 @@ import {
 import { useTodayIso } from '../hooks/useTodayIso';
 import type { DailyLogMap } from '../utils/studyStats';
 import type { VideoToggleSegment } from '../utils/videoProgress';
-import { buildTodayDashboardData } from '../utils/todaySummary';
+import {
+  buildTodayDashboardData,
+  type WeekDayStatus,
+} from '../utils/todaySummary';
 import { StudySummaryChart } from './StudySummaryChart';
+
+const WEEK_DAY_STATUS_LABELS: Record<WeekDayStatus, string> = {
+  completed: 'Tamamlandı',
+  partial: 'Kısmi',
+  today: 'Bugün',
+  planned: 'Planlı',
+  overdue: 'Geciken',
+  empty: 'Plan yok',
+};
+
+function WeekStatusDot({ status }: { status: WeekDayStatus }) {
+  if (status === 'completed') {
+    return (
+      <span
+        className="inline-block h-2 w-2 rounded-full bg-success shrink-0"
+        aria-hidden="true"
+      />
+    );
+  }
+  if (status === 'partial') {
+    return (
+      <span
+        className="inline-flex h-2 w-2 rounded-full border border-primary bg-surface overflow-hidden shrink-0"
+        aria-hidden="true"
+      >
+        <span className="h-full w-1/2 bg-primary" />
+      </span>
+    );
+  }
+  if (status === 'today') {
+    return (
+      <span
+        className="inline-block h-2 w-2 rounded-full bg-primary ring-2 ring-primary/25 shrink-0"
+        aria-hidden="true"
+      />
+    );
+  }
+  if (status === 'planned') {
+    return (
+      <span
+        className="inline-block h-2 w-2 rounded-full border-[1.5px] border-primary/65 bg-surface shrink-0"
+        aria-hidden="true"
+      />
+    );
+  }
+  if (status === 'overdue') {
+    return (
+      <span
+        className="inline-block h-2 w-2 rounded-full bg-warning shrink-0"
+        aria-hidden="true"
+      />
+    );
+  }
+  return (
+    <span
+      className="inline-block h-2 w-2 rounded-full opacity-0 shrink-0"
+      aria-hidden="true"
+    />
+  );
+}
 
 interface HomeDashboardViewProps {
   courses: CoursePlaylist[];
@@ -63,6 +130,12 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   const [overdueOpen, setOverdueOpen] = useState(false);
 
   const todayIso = useTodayIso();
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(todayIso);
+
+  useEffect(() => {
+    setSelectedDateIso(todayIso);
+  }, [todayIso]);
+
   const data = useMemo(
     () =>
       buildTodayDashboardData(courses, activeCourseId, todayIso, {
@@ -78,36 +151,205 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
     [courses]
   );
 
+  const selectedWeekDay = useMemo(
+    () =>
+      data.weekDays.find((d) => d.dateIso === selectedDateIso) ??
+      data.weekDays.find((d) => d.isToday) ??
+      null,
+    [data.weekDays, selectedDateIso]
+  );
+
+  const isViewingToday = !selectedWeekDay || selectedWeekDay.isToday;
+  const displayedItems = isViewingToday ? data.todayItems : selectedWeekDay.items;
+  const displayedStats = isViewingToday ? data.todayStats : selectedWeekDay.stats;
+
   const resume = data.resumeTarget;
   const { todayStats } = data;
   const allTodayDone = todayStats.totalVideos > 0 && todayStats.remainingVideos === 0;
+  const allDisplayedDone = displayedStats.totalVideos > 0 && displayedStats.remainingVideos === 0;
+
+  const resumeIsSplit = Boolean(resume?.totalParts && resume.totalParts > 1);
+  const resumeStartSeconds = resume
+    ? resumeIsSplit
+      ? Math.max(resume.startSeconds ?? 0, Math.min(resume.endSeconds ?? resume.video.durationSeconds, resume.video.watchedSeconds || 0))
+      : undefined
+    : undefined;
 
   return (
-    <div className="space-y-7">
-      {/* Section 1: Date Header + Prominent "Kaldığın yerden devam et" Card */}
-      <section className="space-y-5">
-        <div className="pb-4 border-b border-line">
-          <p className="text-xs font-medium text-ink-muted">
-            {data.formattedDate}
-          </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink mt-1">
-            Bugün
-          </h1>
+    <div className="space-y-6">
+      {/* Section 1: Single-Line Header + 3 Summary Pills + 7-Day Week Strip + Resume Card */}
+      <section className="space-y-4">
+        <div className="space-y-3.5 pb-4 border-b border-line">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+            <div className="flex items-baseline gap-2.5 min-w-0">
+              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink shrink-0">
+                Bugün
+              </h1>
+              <span aria-hidden="true" className="text-ink-muted/60 text-base shrink-0">
+                ·
+              </span>
+              <p className="text-xs sm:text-sm font-medium text-ink-muted truncate">
+                {data.formattedDate}
+              </p>
+            </div>
+
+            <div
+              aria-label="Bugünün özeti"
+              className="flex flex-wrap items-center gap-2 shrink-0"
+            >
+              <span
+                data-testid="today-pill-videos"
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium tabular-nums whitespace-nowrap ${
+                  allTodayDone
+                    ? 'border-success-line bg-success-soft text-success-ink'
+                    : 'border-line bg-surface text-ink'
+                }`}
+              >
+                {allTodayDone ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ListVideo
+                    className="h-3.5 w-3.5 shrink-0 text-primary dark:text-accent"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>
+                  {todayStats.totalVideos > 0
+                    ? `${todayStats.completedVideos}/${todayStats.totalVideos} video`
+                    : '0 video'}
+                </span>
+              </span>
+
+              <span
+                data-testid="today-pill-remaining"
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium text-ink tabular-nums whitespace-nowrap"
+              >
+                <Clock
+                  className="h-3.5 w-3.5 shrink-0 text-primary dark:text-accent"
+                  aria-hidden="true"
+                />
+                <span>
+                  {todayStats.remainingVideos === 0
+                    ? '0 dk kalan'
+                    : `${formatDurationTurkish(todayStats.remainingEffectiveSeconds)} kalan`}
+                </span>
+              </span>
+
+              <span
+                data-testid="today-pill-streak"
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium tabular-nums whitespace-nowrap ${
+                  data.streakDays > 0
+                    ? 'border-warning-line bg-warning-soft/80 text-warning-ink'
+                    : 'border-line bg-surface text-ink-muted'
+                }`}
+              >
+                <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{data.streakDays} gün seri</span>
+              </span>
+            </div>
+          </div>
+
+          {/* 7-Day Interactive Week Strip */}
+          <div className="space-y-2">
+            <div
+              role="group"
+              aria-label="Haftalık çalışma şeridi"
+              data-testid="home-week-strip"
+              className="grid grid-cols-7 gap-1 sm:gap-2"
+            >
+              {data.weekDays.map((day) => {
+                const isSelected = day.dateIso === (selectedWeekDay?.dateIso ?? todayIso);
+                return (
+                  <button
+                    key={day.dateIso}
+                    type="button"
+                    onClick={() => setSelectedDateIso(day.dateIso)}
+                    aria-pressed={isSelected}
+                    aria-label={`${day.headingLabel} · ${WEEK_DAY_STATUS_LABELS[day.status]}${
+                      day.stats.totalVideos > 0
+                        ? ` (${day.stats.completedVideos}/${day.stats.totalVideos} video)`
+                        : ''
+                    }`}
+                    data-testid={`week-day-${day.dateIso}`}
+                    data-status={day.status}
+                    className={`min-h-[46px] sm:min-h-[50px] w-full flex flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 transition-colors ${
+                      isSelected
+                        ? 'border-primary ring-1 ring-primary bg-primary-soft text-ink shadow-xs'
+                        : day.isToday
+                          ? 'border-dashed border-primary/55 bg-surface text-ink hover:bg-surface-hover/65'
+                          : 'border-line bg-surface text-ink-body hover:border-line-strong hover:bg-surface-hover/55'
+                    }`}
+                  >
+                    <span
+                      className={`text-[11px] leading-none ${
+                        isSelected || day.isToday
+                          ? 'font-semibold text-primary dark:text-accent'
+                          : 'font-medium text-ink-muted'
+                      }`}
+                    >
+                      {day.dayShort}
+                    </span>
+                    <span
+                      className={`font-mono text-xs sm:text-sm font-bold tabular-nums leading-none ${
+                        isSelected
+                          ? 'text-ink'
+                          : day.isToday
+                            ? 'text-primary dark:text-accent'
+                            : 'text-ink'
+                      }`}
+                    >
+                      {day.dayNumber}
+                    </span>
+                    <WeekStatusDot status={day.status} />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              aria-hidden="true"
+              className="flex flex-wrap items-center justify-end gap-x-3.5 gap-y-1 text-[11px] text-ink-muted px-0.5"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <WeekStatusDot status="completed" />
+                <span>Tamamlandı</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <WeekStatusDot status="partial" />
+                <span>Kısmi</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <WeekStatusDot status="today" />
+                <span>Bugün</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <WeekStatusDot status="planned" />
+                <span>Planlı</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <WeekStatusDot status="overdue" />
+                <span>Geciken</span>
+              </span>
+            </div>
+          </div>
         </div>
 
         {/* Big "Kaldığın yerden devam et" Focal Card */}
         {resume ? (
-          <div className="rounded-xl border border-primary/35 dark:border-primary/45 bg-surface p-6 sm:p-7 space-y-5">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted">
-                  <span className="font-semibold text-primary dark:text-accent">
+          <div
+            data-testid="home-resume-card"
+            className="rounded-xl border border-primary/35 dark:border-primary/45 bg-surface p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted min-w-0">
+                  <span className="font-semibold text-primary dark:text-accent shrink-0 whitespace-nowrap">
                     Kaldığın yerden devam et
                   </span>
-                  <span aria-hidden="true" className="hidden sm:inline">
+                  <span aria-hidden="true" className="hidden sm:inline shrink-0">
                     ·
                   </span>
-                  <p className="truncate">
+                  <p className="truncate min-w-0">
                     <span className="font-medium text-ink-body">
                       {resume.course.title}
                     </span>
@@ -120,20 +362,40 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                   </p>
                 </div>
 
-                <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink leading-snug">
+                <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink leading-snug [text-wrap:balance]">
                   {resume.video.title}
+                  {resumeIsSplit && (
+                    <span className="ml-2 font-mono text-sm font-semibold text-primary dark:text-accent">
+                      · Bölüm {resume.partIndex}/{resume.totalParts}
+                    </span>
+                  )}
                 </h2>
 
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-ink-muted">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-ink-muted">
                   <span>
                     Kalan: {formatDurationTurkish(resume.effectiveRemainingSeconds)}
                   </span>
+                  {resumeIsSplit &&
+                    typeof resume.startSeconds === 'number' &&
+                    typeof resume.endSeconds === 'number' && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {formatDurationClock(resume.startSeconds)}–
+                          {formatDurationClock(resume.endSeconds)}
+                        </span>
+                      </>
+                    )}
                   {(resume.video.watchedSeconds || 0) > 0 && (
                     <>
                       <span aria-hidden="true">·</span>
                       <span>
                         {formatDurationClock(resume.video.watchedSeconds)} /{' '}
                         {formatDurationClock(resume.video.durationSeconds)}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-semibold text-primary dark:text-accent">
+                        %{resume.watchedPercent}
                       </span>
                     </>
                   )}
@@ -143,9 +405,14 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
               <button
                 type="button"
                 onClick={() =>
-                  onSelectCourseView(resume.course.id, 'studio', resume.video.id)
+                  onSelectCourseView(
+                    resume.course.id,
+                    'studio',
+                    resume.video.id,
+                    resumeStartSeconds
+                  )
                 }
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-sm font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
               >
                 <MonitorPlay className="h-4 w-4" aria-hidden="true" />
                 <span>Çalışma Ortamında Devam Et</span>
@@ -153,13 +420,11 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
             </div>
 
             {/* Slim Progress Track */}
-            <div className="space-y-1.5">
-              <div className="h-2 w-full rounded-full bg-line overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-primary to-brand-sky dark:from-primary dark:to-accent transition-[width] duration-300"
-                  style={{ width: `${resume.watchedPercent}%` }}
-                />
-              </div>
+            <div className="h-1.5 w-full rounded-full bg-line overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-primary to-brand-sky dark:from-primary dark:to-accent transition-[width] duration-300"
+                style={{ width: `${resume.watchedPercent}%` }}
+              />
             </div>
           </div>
         ) : data.activeCoursesCount > 0 ? (
@@ -192,39 +457,40 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
         ) : null}
       </section>
 
-      {/* Section 2: Today's Unified Video Plan + Completion / Remaining Summary */}
+      {/* Section 2: Selected Day's Unified Video Plan */}
       <section className="space-y-3" aria-labelledby="today-plan-heading">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h2
-            id="today-plan-heading"
-            className="font-display text-base font-bold text-ink"
-          >
-            Bugünün Planı
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <h2
+              id="today-plan-heading"
+              className="font-display text-base font-bold text-ink"
+            >
+              {isViewingToday
+                ? 'Bugünün Planı'
+                : `${selectedWeekDay.headingLabel} Planı`}
+            </h2>
+            {!isViewingToday && selectedWeekDay.status === 'overdue' && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-warning-line bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-warning-ink">
+                Geciken plan
+              </span>
+            )}
+          </div>
 
-          {todayStats.totalVideos > 0 && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-ink-muted">
-              <span>
-                Tamamlanan:{' '}
-                <strong className="font-semibold text-ink">
-                  {todayStats.completedVideos}/{todayStats.totalVideos}
-                </strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Toplam kalan süre:{' '}
-                <strong className="font-semibold text-ink">
-                  {todayStats.remainingVideos === 0
-                    ? '0 dk'
-                    : formatDurationTurkish(todayStats.remainingEffectiveSeconds)}
-                </strong>
-              </span>
-            </div>
+          {!isViewingToday && (
+            <button
+              type="button"
+              onClick={() => setSelectedDateIso(todayIso)}
+              data-testid="week-return-today-btn"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap shrink-0"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Bugüne Dön</span>
+            </button>
           )}
         </div>
 
-        {/* Celebration State when all today's planned videos are completed */}
-        {allTodayDone && (
+        {/* Celebration State when all planned videos for the displayed day are completed */}
+        {allDisplayedDone && (
           <div
             role="status"
             className="rounded-xl border border-success-line bg-success-soft p-5 flex items-start gap-3.5"
@@ -235,19 +501,54 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
             />
             <div className="space-y-1">
               <p className="font-display text-base font-bold text-ink">
-                Tebrikler! Bugünkü tüm derslerini tamamladın.
+                {isViewingToday
+                  ? 'Tebrikler! Bugünkü tüm derslerini tamamladın.'
+                  : `${selectedWeekDay.headingLabel} planındaki tüm dersler tamamlandı.`}
               </p>
               <p className="text-xs sm:text-sm text-ink-body">
-                Bugün için planlanan {todayStats.completedVideos} videoyu (
-                {formatDurationTurkish(todayStats.totalEffectiveSeconds)}) bitirdin.
+                {isViewingToday ? 'Bugün için planlanan' : 'Bu gün için planlanan'}{' '}
+                {displayedStats.completedVideos}{' '}
+                {displayedItems.some((item) => Boolean(item.totalParts && item.totalParts > 1))
+                  ? 'bölümü'
+                  : 'videoyu'}{' '}
+                ({formatDurationTurkish(displayedStats.totalEffectiveSeconds)}) bitirdin.
               </p>
             </div>
           </div>
         )}
 
-        {/* Empty / Guiding States when Today has no scheduled videos */}
-        {data.todayItems.length === 0 ? (
-          data.activeCoursesCount === 0 ? (
+        {/* Empty / Guiding States when Selected Day has no scheduled videos */}
+        {displayedItems.length === 0 ? (
+          !isViewingToday && selectedWeekDay ? (
+            <div className="rounded-xl border border-line bg-surface p-7 text-center space-y-3">
+              <CalendarDays
+                className="h-8 w-8 text-ink-muted mx-auto"
+                aria-hidden="true"
+              />
+              <div className="space-y-1">
+                <h3 className="font-display text-base font-bold text-ink">
+                  {selectedWeekDay.headingLabel} için planlanmış video yok
+                </h3>
+                <p className="text-xs sm:text-sm text-ink-muted">
+                  {selectedWeekDay.loggedMinutes > 0 || selectedWeekDay.loggedCompletedVideos > 0
+                    ? `Bu gün ${formatDurationTurkish(selectedWeekDay.loggedMinutes * 60)} çalışıldı${
+                        selectedWeekDay.loggedCompletedVideos > 0
+                          ? ` (${selectedWeekDay.loggedCompletedVideos} video tamamlandı)`
+                          : ''
+                      }.`
+                    : 'Bu gün çalışma çizelgende dinlenme veya boş gün olarak görünüyor.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDateIso(todayIso)}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-xs font-semibold text-ink hover:border-primary hover:text-primary transition-colors"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Bugünün Planına Dön</span>
+              </button>
+            </div>
+          ) : data.activeCoursesCount === 0 ? (
             <div className="rounded-xl border border-line bg-surface p-10 text-center space-y-4">
               <FolderOpen
                 className="h-9 w-9 text-ink-muted mx-auto"
@@ -355,16 +656,16 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
           )
         ) : (
           <div className="rounded-xl border border-line bg-surface overflow-hidden">
-            {/* Slim Today Progress Bar */}
+            {/* Slim Day Progress Bar */}
             <div className="h-1.5 w-full bg-line">
               <div
                 className="h-full bg-gradient-to-r from-primary to-brand-sky dark:from-primary dark:to-accent transition-[width] duration-300"
-                style={{ width: `${todayStats.completionPercent}%` }}
+                style={{ width: `${displayedStats.completionPercent}%` }}
               />
             </div>
 
             <ul className="divide-y divide-line">
-              {data.todayItems.map(
+              {displayedItems.map(
                 ({
                   course,
                   video,
@@ -390,7 +691,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                       : undefined;
                   return (
                     <li
-                      key={`${course.id}:${video.id}:${partIndex ?? 1}`}
+                      key={`${selectedDateIso}:${course.id}:${video.id}:${partIndex ?? 1}`}
                       className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
                     >
                       <button
@@ -422,10 +723,14 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                             course.id,
                             'studio',
                             video.id,
-                            startSeconds && startSeconds > 0 ? startSeconds : undefined
+                            isSplit
+                              ? (startSeconds ?? 0)
+                              : startSeconds && startSeconds > 0
+                                ? startSeconds
+                                : undefined
                           )
                         }
-                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
+                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-0.5 text-left"
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div
@@ -459,14 +764,22 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                             {isPartial && (
                               <span className="font-mono tabular-nums text-primary dark:text-accent">
                                 {' · '}
-                                Kalan {formatDurationTurkish(remainingEffectiveSeconds)}
+                                %{Math.min(
+                                  99,
+                                  Math.round(
+                                    ((video.watchedSeconds || 0) / Math.max(1, video.durationSeconds)) * 100
+                                  )
+                                )}{' '}
+                                izlendi
                               </span>
                             )}
                           </p>
                         </div>
 
                         <div className="shrink-0 text-right font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
-                          {formatDurationTurkish(effectiveSeconds)}
+                          {formatDurationTurkish(
+                            isPartial ? remainingEffectiveSeconds : effectiveSeconds
+                          )}
                         </div>
                       </button>
                     </li>
@@ -575,10 +888,14 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                             course.id,
                             'studio',
                             video.id,
-                            startSeconds && startSeconds > 0 ? startSeconds : undefined
+                            isSplit
+                              ? (startSeconds ?? 0)
+                              : startSeconds && startSeconds > 0
+                                ? startSeconds
+                                : undefined
                           )
                         }
-                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-1 text-left"
+                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-0.5 text-left"
                       >
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="text-sm font-medium text-ink line-clamp-2 sm:truncate">
