@@ -5,6 +5,7 @@ import {
   STALE_EXPIRATION_THRESHOLD_MS,
   clampSettings,
   computeEarlyFinishFreeMinutes,
+  computePomodoroClockSnapshot,
   countRemainingPomodoros,
   createDefaultPomodoroState,
   formatClock,
@@ -305,3 +306,51 @@ test('shouldSyncPauseWithVideo only returns true in video focus phase for matchi
   );
 });
 
+test('computePomodoroClockSnapshot derives displayMs and clamped progressRatio cleanly', () => {
+  const totalPhaseMs = 25 * 60_000;
+  const idle = computePomodoroClockSnapshot({
+    phase: 'idle',
+    running: false,
+    endsAt: null,
+    remainingMs: null,
+    focusMinutes: 25,
+    totalPhaseMs,
+    nowMs: 1_700_000_000_000,
+  });
+  assert.deepEqual(idle, { displayMs: totalPhaseMs, progressRatio: 0 });
+
+  const runningHalf = computePomodoroClockSnapshot({
+    phase: 'focus',
+    running: true,
+    endsAt: 1_700_000_000_000 + totalPhaseMs / 2,
+    remainingMs: null,
+    focusMinutes: 25,
+    totalPhaseMs,
+    nowMs: 1_700_000_000_000,
+  });
+  assert.equal(runningHalf.displayMs, totalPhaseMs / 2);
+  assert.equal(runningHalf.progressRatio, 0.5);
+
+  const paused = computePomodoroClockSnapshot({
+    phase: 'focus',
+    running: false,
+    endsAt: null,
+    remainingMs: 5 * 60_000,
+    focusMinutes: 25,
+    totalPhaseMs,
+    nowMs: 1_700_000_000_000,
+  });
+  assert.equal(paused.displayMs, 5 * 60_000);
+  assert.equal(paused.progressRatio, 0.8);
+
+  const expired = computePomodoroClockSnapshot({
+    phase: 'focus',
+    running: true,
+    endsAt: 1_700_000_000_000 - 5_000,
+    remainingMs: null,
+    focusMinutes: 25,
+    totalPhaseMs,
+    nowMs: 1_700_000_000_000,
+  });
+  assert.deepEqual(expired, { displayMs: 0, progressRatio: 1 });
+});

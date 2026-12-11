@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarClock,
   CalendarDays,
@@ -27,6 +27,7 @@ import {
 import { useTodayIso } from '../hooks/useTodayIso';
 import type { DailyLogMap } from '../utils/studyStats';
 import type { VideoToggleSegment } from '../utils/videoProgress';
+import type { RecentWatchedEntry } from '../utils/recentWatched';
 import {
   buildTodayDashboardData,
   getScheduledItemStartSeconds,
@@ -101,6 +102,7 @@ interface HomeDashboardViewProps {
   dailyLog: DailyLogMap;
   checkedSegmentsToday?: CheckedSegmentOverride[];
   courseTodayMinutes?: Record<string, number>;
+  recentWatched?: RecentWatchedEntry[];
   onSelectCourseView: (
     courseId: string,
     view: 'schedule' | 'videos' | 'studio',
@@ -124,6 +126,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   dailyLog,
   checkedSegmentsToday,
   courseTodayMinutes,
+  recentWatched,
   onSelectCourseView,
   onToggleCompleteInCourse,
   onOpenAddPlaylist,
@@ -160,6 +163,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
         courseTodayMinutes,
         stripStartIso,
         selectedDateIso,
+        recentWatched,
       }),
     [
       courses,
@@ -170,6 +174,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
       courseTodayMinutes,
       stripStartIso,
       selectedDateIso,
+      recentWatched,
     ]
   );
 
@@ -183,21 +188,124 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
   const displayedItems = selectedDay.items;
   const displayedStats = selectedDay.stats;
 
-  const resume = data.resumeTarget;
+  const resumeTargets = data.resumeTargets;
+  const [activeResumeIndex, setActiveResumeIndex] = useState<number>(0);
+  const [dragOffsetPx, setDragOffsetPx] = useState<number>(0);
+  const [isDraggingResume, setIsDraggingResume] = useState<boolean>(false);
+  const resumeSwipeRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startedAt: number;
+    locked: 'horizontal' | 'vertical' | null;
+  } | null>(null);
+
+  const topResumeKey = resumeTargets[0]
+    ? `${resumeTargets[0].course.id}:${resumeTargets[0].video.id}`
+    : '';
+
+  useEffect(() => {
+    setActiveResumeIndex(0);
+  }, [topResumeKey]);
+
+  const safeResumeIndex = Math.min(
+    activeResumeIndex,
+    Math.max(0, resumeTargets.length - 1)
+  );
+  const canSwipeResume = resumeTargets.length > 1;
+
+  const handleResumePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!canSwipeResume) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement | null)?.closest('button, a')) return;
+
+    resumeSwipeRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      startedAt: Date.now(),
+      locked: null,
+    };
+  };
+
+  const handleResumePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const gesture = resumeSwipeRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - gesture.startX;
+    const dy = e.clientY - gesture.startY;
+
+    if (gesture.locked === null) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        gesture.locked = 'vertical';
+        return;
+      }
+      gesture.locked = 'horizontal';
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on synthetic events
+      }
+      setIsDraggingResume(true);
+    }
+
+    if (gesture.locked === 'horizontal') {
+      const atStart = safeResumeIndex === 0 && dx > 0;
+      const atEnd = safeResumeIndex === resumeTargets.length - 1 && dx < 0;
+      const adjusted = atStart || atEnd ? dx * 0.25 : dx;
+      setDragOffsetPx(adjusted);
+    }
+  };
+
+  const finishResumeSwipe = (
+    e: React.PointerEvent<HTMLDivElement>,
+    cancelled: boolean
+  ) => {
+    const gesture = resumeSwipeRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    resumeSwipeRef.current = null;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore release errors
+    }
+
+    setIsDraggingResume(false);
+    setDragOffsetPx(0);
+
+    if (gesture.locked !== 'horizontal' || cancelled) return;
+
+    const dx = e.clientX - gesture.startX;
+    const elapsedMs = Math.max(1, Date.now() - gesture.startedAt);
+    const velocity = Math.abs(dx) / elapsedMs;
+    const passedThreshold = Math.abs(dx) >= 34 || (Math.abs(dx) >= 18 && velocity >= 0.22);
+    if (!passedThreshold) return;
+
+    if (dx < 0 && safeResumeIndex < resumeTargets.length - 1) {
+      setActiveResumeIndex(safeResumeIndex + 1);
+    } else if (dx > 0 && safeResumeIndex > 0) {
+      setActiveResumeIndex(safeResumeIndex - 1);
+    }
+  };
+
+  const handleResumeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!canSwipeResume) return;
+    if (e.key === 'ArrowRight' && safeResumeIndex < resumeTargets.length - 1) {
+      e.preventDefault();
+      setActiveResumeIndex(safeResumeIndex + 1);
+    } else if (e.key === 'ArrowLeft' && safeResumeIndex > 0) {
+      e.preventDefault();
+      setActiveResumeIndex(safeResumeIndex - 1);
+    }
+  };
+
   const { todayStats } = data;
   const allTodayDone = todayStats.totalVideos > 0 && todayStats.remainingVideos === 0;
   const allDisplayedDone = displayedStats.totalVideos > 0 && displayedStats.remainingVideos === 0;
-
-  const resumeIsSplit = Boolean(resume?.totalParts && resume.totalParts > 1);
-  const resumeStartSeconds = resume
-    ? getScheduledItemStartSeconds({
-        video: resume.video,
-        completed: false,
-        startSeconds: resume.startSeconds,
-        endSeconds: resume.endSeconds,
-        totalParts: resume.totalParts,
-      })
-    : undefined;
 
   return (
     <div className="space-y-6">
@@ -404,98 +512,180 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
           </div>
         </div>
 
-        {/* Big "Kaldığın yerden devam et" Focal Card */}
-        {resume ? (
+        {/* Big "Kaldığın yerden devam et" Swipeable Focal Card (up to 3 recent partial videos) */}
+        {resumeTargets.length > 0 ? (
           <div
             data-testid="home-resume-card"
-            className="rounded-xl border border-primary/35 dark:border-primary/45 bg-surface p-5 sm:p-6 space-y-4"
+            data-active-index={safeResumeIndex}
+            data-slide-count={resumeTargets.length}
+            role={canSwipeResume ? 'region' : undefined}
+            aria-roledescription={canSwipeResume ? 'carousel' : undefined}
+            aria-label={canSwipeResume ? 'Kaldığın yerden devam et' : undefined}
+            onPointerDown={canSwipeResume ? handleResumePointerDown : undefined}
+            onPointerMove={canSwipeResume ? handleResumePointerMove : undefined}
+            onPointerUp={canSwipeResume ? (e) => finishResumeSwipe(e, false) : undefined}
+            onPointerCancel={canSwipeResume ? (e) => finishResumeSwipe(e, true) : undefined}
+            onKeyDown={canSwipeResume ? handleResumeKeyDown : undefined}
+            className={`rounded-xl border border-primary/35 dark:border-primary/45 bg-surface overflow-hidden ${
+              canSwipeResume
+                ? isDraggingResume
+                  ? 'touch-pan-y select-none cursor-grabbing'
+                  : 'touch-pan-y select-none cursor-grab'
+                : ''
+            }`}
           >
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="flex flex-col sm:flex-row sm:items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted min-w-0">
-                  <span className="font-semibold text-primary dark:text-accent shrink-0 whitespace-nowrap">
-                    Kaldığın yerden devam et
-                  </span>
-                  <span aria-hidden="true" className="hidden sm:inline shrink-0">
-                    ·
-                  </span>
-                  <p className="truncate min-w-0">
-                    <span className="font-medium text-ink-body">
-                      {resume.course.title}
-                    </span>
-                    {resume.course.plan.playbackSpeed !== 1 && (
-                      <span className="font-mono tabular-nums">
-                        {' · '}
-                        {resume.course.plan.playbackSpeed}x hız
-                      </span>
-                    )}
-                  </p>
-                </div>
+            <div
+              className={`flex will-change-transform ${
+                isDraggingResume
+                  ? ''
+                  : 'transition-transform duration-200 ease-out motion-reduce:transition-none'
+              }`}
+              style={{
+                transform: `translate3d(calc(-${safeResumeIndex * 100}% + ${dragOffsetPx}px), 0, 0)`,
+              }}
+            >
+              {resumeTargets.map((item, idx) => {
+                const isActiveSlide = idx === safeResumeIndex;
+                const itemIsSplit = Boolean(item.totalParts && item.totalParts > 1);
+                const itemStartSeconds = getScheduledItemStartSeconds({
+                  video: item.video,
+                  completed: false,
+                  startSeconds: item.startSeconds,
+                  endSeconds: item.endSeconds,
+                  totalParts: item.totalParts,
+                });
 
-                <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink leading-snug [text-wrap:balance]">
-                  {resume.video.title}
-                  {resumeIsSplit && (
-                    <span className="ml-2 font-mono text-sm font-semibold text-primary dark:text-accent">
-                      · Bölüm {resume.partIndex}/{resume.totalParts}
-                    </span>
-                  )}
-                </h2>
+                return (
+                  <div
+                    key={`${item.course.id}:${item.video.id}`}
+                    data-testid={`home-resume-slide-${idx}`}
+                    aria-hidden={!isActiveSlide}
+                    className={`w-full shrink-0 flex flex-col justify-between p-5 sm:p-6 ${canSwipeResume ? 'pb-3 sm:pb-3.5' : ''} gap-4`}
+                  >
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-x-2 gap-y-0.5 text-xs text-ink-muted min-w-0">
+                          <span className="font-semibold text-primary dark:text-accent shrink-0 whitespace-nowrap">
+                            Kaldığın yerden devam et
+                          </span>
+                          <span aria-hidden="true" className="hidden sm:inline shrink-0">
+                            ·
+                          </span>
+                          <p className="truncate min-w-0">
+                            <span className="font-medium text-ink-body">
+                              {item.course.title}
+                            </span>
+                            {item.course.plan.playbackSpeed !== 1 && (
+                              <span className="font-mono tabular-nums">
+                                {' · '}
+                                {item.course.plan.playbackSpeed}x hız
+                              </span>
+                            )}
+                          </p>
+                        </div>
 
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-ink-muted">
-                  <span>
-                    Kalan: {formatDurationTurkish(resume.effectiveRemainingSeconds)}
-                  </span>
-                  {resumeIsSplit &&
-                    typeof resume.startSeconds === 'number' &&
-                    typeof resume.endSeconds === 'number' && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {formatDurationClock(resume.startSeconds)}–
-                          {formatDurationClock(resume.endSeconds)}
-                        </span>
-                      </>
-                    )}
-                  {(resume.video.watchedSeconds || 0) > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>
-                        {formatDurationClock(resume.video.watchedSeconds)} /{' '}
-                        {formatDurationClock(resume.video.durationSeconds)}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-semibold text-primary dark:text-accent">
-                        %{resume.watchedPercent}
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
+                        <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink leading-snug [text-wrap:balance]">
+                          {item.video.title}
+                          {itemIsSplit && (
+                            <span className="ml-2 font-mono text-sm font-semibold text-primary dark:text-accent">
+                              · Bölüm {item.partIndex}/{item.totalParts}
+                            </span>
+                          )}
+                        </h2>
 
-              <button
-                type="button"
-                onClick={() =>
-                  onSelectCourseView(
-                    resume.course.id,
-                    'studio',
-                    resume.video.id,
-                    resumeStartSeconds
-                  )
-                }
-                className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-sm font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
-              >
-                <MonitorPlay className="h-4 w-4" aria-hidden="true" />
-                <span>Çalışma Ortamında Devam Et</span>
-              </button>
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono tabular-nums text-ink-muted">
+                          <span>
+                            Kalan: {formatDurationTurkish(item.effectiveRemainingSeconds)}
+                          </span>
+                          {itemIsSplit &&
+                            typeof item.startSeconds === 'number' &&
+                            typeof item.endSeconds === 'number' && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>
+                                  {formatDurationClock(item.startSeconds)}–
+                                  {formatDurationClock(item.endSeconds)}
+                                </span>
+                              </>
+                            )}
+                          {(item.video.watchedSeconds || 0) > 0 && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span>
+                                {formatDurationClock(item.video.watchedSeconds)} /{' '}
+                                {formatDurationClock(item.video.durationSeconds)}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-semibold text-primary dark:text-accent">
+                                %{item.watchedPercent}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        tabIndex={isActiveSlide ? 0 : -1}
+                        onClick={() =>
+                          onSelectCourseView(
+                            item.course.id,
+                            'studio',
+                            item.video.id,
+                            itemStartSeconds
+                          )
+                        }
+                        className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-sm font-semibold shadow-xs transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <MonitorPlay className="h-4 w-4" aria-hidden="true" />
+                        <span>Çalışma Ortamında Devam Et</span>
+                      </button>
+                    </div>
+
+                    {/* Slim Progress Track */}
+                    <div className="h-1.5 w-full rounded-full bg-line overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-primary to-brand-sky dark:from-primary dark:to-accent transition-[width] duration-300"
+                        style={{ width: `${item.watchedPercent}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
 
-            {/* Slim Progress Track */}
-            <div className="h-1.5 w-full rounded-full bg-line overflow-hidden">
+            {canSwipeResume && (
               <div
-                className="h-full rounded-full bg-gradient-to-r from-primary to-brand-sky dark:from-primary dark:to-accent transition-[width] duration-300"
-                style={{ width: `${resume.watchedPercent}%` }}
-              />
-            </div>
+                role="tablist"
+                aria-label="Yarım kalan videolar"
+                data-testid="home-resume-dots"
+                className="flex items-center justify-center gap-1 pb-2.5"
+              >
+                {resumeTargets.map((item, idx) => {
+                  const active = idx === safeResumeIndex;
+                  return (
+                    <button
+                      key={`${item.course.id}:${item.video.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-label={`${idx + 1}. video: ${item.video.title}`}
+                      data-testid={`home-resume-dot-${idx}`}
+                      onClick={() => setActiveResumeIndex(idx)}
+                      className="inline-flex items-center justify-center px-1 py-1.5"
+                    >
+                      <span
+                        className={`block h-1.5 rounded-full transition-all duration-200 motion-reduce:transition-none ${
+                          active
+                            ? 'w-5 bg-primary dark:bg-accent'
+                            : 'w-1.5 bg-line-strong hover:bg-primary/50'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         ) : data.activeCoursesCount > 0 ? (
           <div className="rounded-xl border border-success-line bg-success-soft p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -418,3 +418,28 @@ export function shouldSyncPauseWithVideo(
   return true;
 }
 
+export function computePomodoroClockSnapshot(input: {
+  phase: PomodoroPhase;
+  running: boolean;
+  endsAt: number | null;
+  remainingMs: number | null;
+  focusMinutes: number;
+  totalPhaseMs: number;
+  nowMs: number;
+}): { displayMs: number; progressRatio: number } {
+  let displayMs: number;
+  if (input.phase === 'idle') {
+    displayMs = Math.max(0, input.focusMinutes * 60_000);
+  } else if (input.running && input.endsAt !== null) {
+    displayMs = Math.max(0, input.endsAt - input.nowMs);
+  } else {
+    displayMs = Math.max(0, input.remainingMs ?? 0);
+  }
+
+  const progressRatio =
+    input.phase === 'idle' || input.totalPhaseMs <= 0
+      ? 0
+      : Math.max(0, Math.min(1, 1 - displayMs / input.totalPhaseMs));
+
+  return { displayMs, progressRatio };
+}

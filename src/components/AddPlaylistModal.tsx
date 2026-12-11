@@ -94,6 +94,7 @@ export function AddPlaylistModal({
   const [fetchError, setFetchError] = useState('');
   const [fetched, setFetched] = useState<FetchedPlaylistResponse | null>(null);
   const fetchReqIdRef = useRef(0);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   // Course & schedule settings
   const [courseTitle, setCourseTitle] = useState('');
@@ -128,6 +129,8 @@ export function AddPlaylistModal({
   const resetAndClose = useCallback(() => {
     const today = getTodayIso();
     fetchReqIdRef.current += 1;
+    fetchAbortRef.current?.abort();
+    fetchAbortRef.current = null;
     setFetching(false);
     setPlaylistUrl('');
     setFetchError('');
@@ -149,6 +152,13 @@ export function AddPlaylistModal({
     setCleanTopicTitles(true);
     onClose();
   }, [onClose]);
+
+  useEffect(() => {
+    return () => {
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -285,6 +295,9 @@ export function AddPlaylistModal({
 
   const fetchByListId = async (listId: string, rawInputUrl: string, explicitToken?: string | null) => {
     const reqId = ++fetchReqIdRef.current;
+    fetchAbortRef.current?.abort();
+    const abortController = new AbortController();
+    fetchAbortRef.current = abortController;
     setFetchError('');
     setFetched(null);
     setFetching(true);
@@ -337,6 +350,7 @@ export function AddPlaylistModal({
       let idToken = await currentUser.getIdToken();
       let res = await fetch('/api/playlist', {
         method: 'POST',
+        signal: abortController.signal,
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${idToken}`,
@@ -348,6 +362,7 @@ export function AddPlaylistModal({
         idToken = await currentUser.getIdToken(true);
         res = await fetch('/api/playlist', {
           method: 'POST',
+          signal: abortController.signal,
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
@@ -356,9 +371,11 @@ export function AddPlaylistModal({
         });
       }
 
-      const data = await res.json();
+      const data = (await res.json().catch(() => null)) as
+        | (FetchedPlaylistResponse & { error?: string })
+        | null;
       if (reqId !== fetchReqIdRef.current) return;
-      if (!res.ok) {
+      if (!res.ok || !data) {
         const baseErr = data?.error || 'Oynatma listesi alınamadı.';
         if (res.status === 401 || res.status === 403 || res.status === 429 || tokenToUse) {
           setFetchError(baseErr);
@@ -373,14 +390,17 @@ export function AddPlaylistModal({
         }
         return;
       }
-      const typed = data as FetchedPlaylistResponse;
-      setFetched(typed);
-      applyPlaylistMetadata(typed);
-    } catch {
+      setFetched(data);
+      applyPlaylistMetadata(data);
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
       if (reqId === fetchReqIdRef.current) {
         setFetchError('Sunucuya ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.');
       }
     } finally {
+      if (fetchAbortRef.current === abortController) {
+        fetchAbortRef.current = null;
+      }
       if (reqId === fetchReqIdRef.current) {
         setFetching(false);
       }

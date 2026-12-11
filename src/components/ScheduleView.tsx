@@ -255,19 +255,9 @@ export const ScheduleView = React.memo(function ScheduleView({
     clearApplyTimer();
     setJustApplied(false);
     setDraftPlan((prev) => {
-      let nextPlan: StudyPlanSettings = { ...prev, ...patch };
+      const nextPlan: StudyPlanSettings = { ...prev, ...patch };
       if (patch.studyDays) {
         nextPlan.studyDays = [...patch.studyDays].sort((a, b) => a - b);
-      }
-      if (nextPlan.goalMode === 'days' || nextPlan.goalMode === 'date') {
-        const nextSchedule = generateStudySchedule({ ...course, plan: nextPlan }, todayIso, scheduleOptions);
-        const nextPace = computeSchedulePaceSummary({ ...course, plan: nextPlan }, nextSchedule);
-        if (nextPace.avgMinutesPerDay > 0) {
-          nextPlan = {
-            ...nextPlan,
-            dailyMinutes: Math.max(15, Math.min(600, nextPace.avgMinutesPerDay)),
-          };
-        }
       }
       return nextPlan;
     });
@@ -335,8 +325,17 @@ export const ScheduleView = React.memo(function ScheduleView({
 
   const handleApplyDraftPlan = () => {
     if (hasDirtyDraft) {
+      const syncedDailyMinutes =
+        (draftGoalMode === 'days' || draftGoalMode === 'date') &&
+        previewPaceSummary.avgMinutesPerDay > 0
+          ? Math.max(15, Math.min(600, previewPaceSummary.avgMinutesPerDay))
+          : draftPlan.dailyMinutes;
       onUpdatePlan(
-        { ...draftPlan, studyDays: [...draftPlan.studyDays] },
+        {
+          ...draftPlan,
+          dailyMinutes: syncedDailyMinutes,
+          studyDays: [...draftPlan.studyDays],
+        },
         'Programınız uygulandı.'
       );
     } else {

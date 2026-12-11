@@ -250,6 +250,7 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
   );
 }
 
+const MAX_RATE_LIMIT_ENTRIES = 5000;
 const playlistRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const playlistRateCleanupTimer = setInterval(() => {
   const now = Date.now();
@@ -261,6 +262,20 @@ const playlistRateCleanupTimer = setInterval(() => {
 }, 5 * 60 * 1000);
 playlistRateCleanupTimer.unref();
 
+function evictRateLimitOverflow(now: number): void {
+  if (playlistRateLimitMap.size < MAX_RATE_LIMIT_ENTRIES) return;
+  for (const [key, entry] of playlistRateLimitMap.entries()) {
+    if (now > entry.resetTime) {
+      playlistRateLimitMap.delete(key);
+    }
+  }
+  while (playlistRateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+    const oldestKey = playlistRateLimitMap.keys().next().value;
+    if (oldestKey === undefined) break;
+    playlistRateLimitMap.delete(oldestKey);
+  }
+}
+
 function playlistRateLimiter(req: express.Request, res: express.Response, next: express.NextFunction) {
   const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
   const now = Date.now();
@@ -269,6 +284,7 @@ function playlistRateLimiter(req: express.Request, res: express.Response, next: 
 
   let record = playlistRateLimitMap.get(ip);
   if (!record || now > record.resetTime) {
+    evictRateLimitOverflow(now);
     record = { count: 1, resetTime: now + windowMs };
     playlistRateLimitMap.set(ip, record);
     next();
@@ -343,12 +359,22 @@ async function startServer() {
       const playlist = await fetchPublicYouTubePlaylist(playlistId);
       res.json(playlist);
     } catch (err) {
-      const message =
-        err instanceof Error && err.name === 'AbortError'
-          ? 'YouTube yanıt vermedi (zaman aşımı). İnternet bağlantını kontrol et veya daha sonra tekrar dene.'
-          : err instanceof Error
-            ? err.message
-            : 'Oynatma listesi alınamadı.';
+      const safeUserErrors = [
+        'YouTube servisine erişilemedi',
+        'Oynatma listesi yanıtı çok büyük.',
+        'Beklenmeyen yönlendirme algılandı.',
+        'Oynatma listesi gizli, silinmiş veya herkese açık değil.',
+      ];
+      let message = 'Oynatma listesi alınamadı. Lütfen bağlantıyı kontrol edip tekrar dene.';
+      if (err instanceof Error && err.name === 'AbortError') {
+        message =
+          'YouTube yanıt vermedi (zaman aşımı). İnternet bağlantını kontrol et veya daha sonra tekrar dene.';
+      } else if (
+        err instanceof Error &&
+        safeUserErrors.some((prefix) => err.message.startsWith(prefix))
+      ) {
+        message = err.message;
+      }
       res.status(422).json({ error: message });
     }
   });

@@ -10,7 +10,6 @@ import {
   Plus,
   RefreshCw,
   Sun,
-  Timer,
   UserRound,
   X,
 } from 'lucide-react';
@@ -60,6 +59,12 @@ import {
   type VideoToggleSegment,
 } from './utils/videoProgress';
 import {
+  readRecentWatchedHistory,
+  recordRecentWatchedEntry,
+  writeRecentWatchedHistory,
+  type RecentWatchedEntry,
+} from './utils/recentWatched';
+import {
   clearYouTubeAccessToken,
   initGoogleAuth,
   signInForYouTube,
@@ -73,7 +78,7 @@ import {
   flushDirtyStateToCloud,
   loadUserCloudSnapshot,
 } from './utils/firestoreSync';
-import { VIDEO_PAUSE_SYNC_DELAY_MS, formatClock } from './utils/pomodoro';
+import { VIDEO_PAUSE_SYNC_DELAY_MS } from './utils/pomodoro';
 import {
   loadGuestState,
   readGuestActiveFlag,
@@ -97,6 +102,7 @@ import {
   type SidebarAutoHideSettings,
 } from './utils/sidebarAutoHide';
 import { ConfirmActionModal } from './components/ConfirmActionModal';
+import { PomodoroHeaderBadge } from './components/PomodoroHeaderBadge';
 import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -294,6 +300,18 @@ export default function App() {
   const [sidebarAutoHideSettings, setSidebarAutoHideSettings] = useState<SidebarAutoHideSettings>(
     () => readSidebarAutoHideSettings()
   );
+  const [recentWatchedHistory, setRecentWatchedHistory] = useState<RecentWatchedEntry[]>(() =>
+    readRecentWatchedHistory()
+  );
+  const markRecentlyWatched = useCallback((courseId: string, videoId: string) => {
+    setRecentWatchedHistory((prev) => {
+      const next = recordRecentWatchedEntry(prev, courseId, videoId);
+      if (next !== prev) {
+        writeRecentWatchedHistory(next);
+      }
+      return next;
+    });
+  }, []);
   const [toolsSubView, setToolsSubView] = useState<ToolsSubView>('menu');
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
   const sidebarToggleBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -508,6 +526,8 @@ export default function App() {
         toggleUndoStoreRef.current.clear();
         setCheckedSegmentsToday([]);
         setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
+        setRecentWatchedHistory([]);
+        writeRecentWatchedHistory([]);
         setGoogleUser(null);
         setYouTubeAccessToken(null);
         setAddModalOpen(false);
@@ -593,6 +613,9 @@ export default function App() {
     const today = getTodayIso();
     let nextState = stateRef.current;
     if (typeof pending.watchedSeconds === 'number') {
+      if (pending.watchedSeconds > 0) {
+        markRecentlyWatched(pending.courseId, pending.videoId);
+      }
       nextState = applyWatchedSecondsUpdate(
         nextState,
         pending.courseId,
@@ -614,7 +637,7 @@ export default function App() {
       return true;
     }
     return false;
-  }, []);
+  }, [markRecentlyWatched]);
 
   // Flush pending Studio watch progress and reconcile newer cloud snapshots across background/foreground transitions
   useEffect(() => {
@@ -852,6 +875,8 @@ export default function App() {
     toggleUndoStoreRef.current.clear();
     setCheckedSegmentsToday([]);
     setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
+    setRecentWatchedHistory([]);
+    writeRecentWatchedHistory([]);
     setIsGuestMode(false);
     setAddModalOpen(false);
     setTrashModalOpen(false);
@@ -870,6 +895,8 @@ export default function App() {
     toggleUndoStoreRef.current.clear();
     setCheckedSegmentsToday([]);
     setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
+    setRecentWatchedHistory([]);
+    writeRecentWatchedHistory([]);
     setState((prev) => resetGuestState(getTodayIso(), prev.theme));
     setActiveVideoId(null);
     setStudioSeekRequest(null);
@@ -1003,6 +1030,8 @@ export default function App() {
     toggleUndoStoreRef.current.clear();
     setCheckedSegmentsToday([]);
     setCourseTodayMinutesState({ dateIso: getTodayIso(), byCourse: {} });
+    setRecentWatchedHistory([]);
+    writeRecentWatchedHistory([]);
     stateRef.current = parsed.state;
     setState(parsed.state);
     setActiveVideoId(null);
@@ -1152,6 +1181,7 @@ export default function App() {
             },
           ];
         });
+        markRecentlyWatched(courseId, videoId);
       } else if (
         segment &&
         segment.totalParts &&
@@ -1204,7 +1234,7 @@ export default function App() {
         );
       }
     },
-    []
+    [markRecentlyWatched]
   );
 
   const handleToggleComplete = useCallback(
@@ -1287,6 +1317,9 @@ export default function App() {
       if (nextState === prevState) return;
       stateRef.current = nextState;
       setState(nextState);
+      if (watchedSeconds > 0) {
+        markRecentlyWatched(activeCourseId, videoId);
+      }
 
       const prevTodayMins = prevState.dailyLog[today]?.minutes ?? 0;
       const nextTodayMins = nextState.dailyLog[today]?.minutes ?? 0;
@@ -1305,16 +1338,20 @@ export default function App() {
         });
       }
     },
-    [activeCourseId]
+    [activeCourseId, markRecentlyWatched]
   );
 
   const handleRequestDeleteVideo = useCallback(
     (videoId: string) => {
-      const target = activeCourse?.videos.find((v) => v.id === videoId);
+      if (!activeCourseId) return;
+      const course = stateRef.current.courses.find(
+        (c) => !c.deletedAt && c.id === activeCourseId
+      );
+      const target = course?.videos.find((v) => v.id === videoId);
       if (!target) return;
       setPendingConfirm({ kind: 'delete-video', videoId, title: target.title });
     },
-    [activeCourse]
+    [activeCourseId]
   );
 
   const handleConfirmDeleteVideo = useCallback(
@@ -1495,13 +1532,16 @@ export default function App() {
     (videoId: string) => {
       setStudioSeekRequest(null);
       setActiveVideoId(videoId);
+      if (activeCourseId) {
+        markRecentlyWatched(activeCourseId, videoId);
+      }
       updateActiveCourse((course) => {
         if (course.lastWatchedVideoId === videoId) return course;
         if (!course.videos.some((v) => v.id === videoId)) return course;
         return { ...course, lastWatchedVideoId: videoId };
       });
     },
-    [updateActiveCourse]
+    [activeCourseId, markRecentlyWatched, updateActiveCourse]
   );
 
   const handleOpenInStudio = useCallback(
@@ -1519,13 +1559,16 @@ export default function App() {
       }
       setActiveVideoId(videoId);
       setActiveView('studio');
+      if (activeCourseId) {
+        markRecentlyWatched(activeCourseId, videoId);
+      }
       updateActiveCourse((course) => {
         if (course.lastWatchedVideoId === videoId) return course;
         if (!course.videos.some((v) => v.id === videoId)) return course;
         return { ...course, lastWatchedVideoId: videoId };
       });
     },
-    [updateActiveCourse]
+    [activeCourseId, markRecentlyWatched, updateActiveCourse]
   );
 
   const handleCreateCourse = useCallback((course: CoursePlaylist) => {
@@ -1599,21 +1642,18 @@ export default function App() {
 
   const handleUpdateActiveCourseCategory = useCallback(
     (newCategory: string) => {
-      if (!activeCourse) return;
-      handleUpdateCourseCategory(activeCourse.id, newCategory);
+      if (!activeCourseId) return;
+      handleUpdateCourseCategory(activeCourseId, newCategory);
     },
-    [activeCourse, handleUpdateCourseCategory]
+    [activeCourseId, handleUpdateCourseCategory]
   );
 
-  const handleRequestDeleteCourse = useCallback(
-    (courseId: string) => {
-      const target = activeCourses.find((c) => c.id === courseId);
-      if (!target) return;
-      setSidebarOpen(false);
-      setPendingConfirm({ kind: 'trash-course', course: target });
-    },
-    [activeCourses]
-  );
+  const handleRequestDeleteCourse = useCallback((courseId: string) => {
+    const target = stateRef.current.courses.find((c) => !c.deletedAt && c.id === courseId);
+    if (!target) return;
+    setSidebarOpen(false);
+    setPendingConfirm({ kind: 'trash-course', course: target });
+  }, []);
 
   const handleConfirmTrashCourse = useCallback(
     (courseId: string) => {
@@ -2006,10 +2046,13 @@ export default function App() {
               )
             : prev.courses,
       }));
+      if (view === 'studio' && videoId) {
+        markRecentlyWatched(id, videoId);
+      }
       setActiveVideoId(videoId ?? null);
       setActiveView(view);
     },
-    [flushStudioProgressSynchronously]
+    [flushStudioProgressSynchronously, markRecentlyWatched]
   );
 
   const handleOpenVideoInStudioFromPomodoro = useCallback(
@@ -2022,17 +2065,21 @@ export default function App() {
 
   const handleStartPomodoroFromStudio = useCallback(
     (video: VideoItem) => {
-      if (!activeCourse) return;
-      const remainingEff = getEffectiveRemainingForVideo(activeCourse, video);
-      const fallbackEff = getEffectiveVideoSeconds(video.durationSeconds, activeCourse.plan);
+      if (!activeCourseId) return;
+      const course = stateRef.current.courses.find(
+        (c) => !c.deletedAt && c.id === activeCourseId
+      );
+      if (!course) return;
+      const remainingEff = getEffectiveRemainingForVideo(course, video);
+      const fallbackEff = getEffectiveVideoSeconds(video.durationSeconds, course.plan);
       const totalSeconds = Math.max(60, remainingEff || fallbackEff);
       pomodoroTimer.startVideo(
-        { courseId: activeCourse.id, videoId: video.id },
+        { courseId: course.id, videoId: video.id },
         totalSeconds
       );
       setFeedback(`"${video.title}" için Odak Sayacı başlatıldı.`);
     },
-    [activeCourse, pomodoroTimer.startVideo]
+    [activeCourseId, pomodoroTimer.startVideo]
   );
 
   const studioPomodoroStatus = useMemo(
@@ -2399,38 +2446,18 @@ export default function App() {
 
           <div className="flex items-center gap-2">
             {pomodoroTimer.phase !== 'idle' && !pomodoroOpen && (
-              <button
-                type="button"
-                onClick={handleOpenPomodoro}
-                data-testid="pomodoro-header-badge"
-                aria-label="Odak sayacını aç"
-                className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  pomodoroTimer.phaseEnded
-                    ? 'border-warning-line bg-warning-soft text-warning-ink hover:bg-warning-soft/80'
-                    : pomodoroTimer.phase === 'break'
-                      ? 'border-success-line bg-success-soft text-success-ink hover:bg-success-soft/80'
-                      : 'border-line-strong bg-surface-tint text-ink hover:bg-surface-hover'
-                }`}
-              >
-                <Timer className="h-4 w-4 shrink-0 text-primary dark:text-accent" aria-hidden="true" />
-                <span className="font-mono tabular-nums">
-                  {pomodoroTimer.phaseEnded
-                    ? pomodoroTimer.endedReason === 'stale'
-                      ? 'Süre dolmuştu'
-                      : pomodoroTimer.phase === 'focus'
-                        ? 'Odak bitti'
-                        : 'Mola bitti'
-                    : `${formatClock(pomodoroTimer.displayMs)} · ${
-                        pomodoroTimer.running
-                          ? pomodoroTimer.phase === 'focus'
-                            ? 'Odak'
-                            : 'Mola'
-                          : pomodoroTimer.pauseReason === 'video'
-                            ? 'Video durdu'
-                            : 'Duraklatıldı'
-                      }`}
-                </span>
-              </button>
+              <PomodoroHeaderBadge
+                phase={pomodoroTimer.phase}
+                running={pomodoroTimer.running}
+                endsAt={pomodoroTimer.endsAt}
+                remainingMs={pomodoroTimer.remainingMs}
+                focusMinutes={pomodoroTimer.settings.focusMinutes}
+                totalPhaseMs={pomodoroTimer.totalPhaseMs}
+                phaseEnded={pomodoroTimer.phaseEnded}
+                endedReason={pomodoroTimer.endedReason}
+                pauseReason={pomodoroTimer.pauseReason}
+                onOpen={handleOpenPomodoro}
+              />
             )}
             <PWAInstallButton />
             <UserProfileMenu
@@ -2502,6 +2529,7 @@ export default function App() {
               dailyLog={state.dailyLog}
               checkedSegmentsToday={validCheckedSegmentsToday}
               courseTodayMinutes={validCourseTodayMinutes}
+              recentWatched={recentWatchedHistory}
               onSelectCourseView={handleSelectCourseView}
               onToggleCompleteInCourse={handleToggleCompleteInCourse}
               onOpenAddPlaylist={handleOpenAddModal}

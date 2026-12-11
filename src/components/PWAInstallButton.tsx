@@ -1,10 +1,22 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
 export const PWAInstallButton = memo(function PWAInstallButton() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showIOSGuide) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowIOSGuide(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showIOSGuide]);
 
   if (isInstalled) {
     return null;
@@ -38,11 +50,22 @@ export const PWAInstallButton = memo(function PWAInstallButton() {
         </button>
 
         {showIOSGuide && (
-          <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 dark:bg-page/60 p-4 backdrop-blur-xs">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ios-install-guide-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 dark:bg-page/60 p-4 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setShowIOSGuide(false);
+            }}
+          >
             <div className="w-full max-w-sm rounded-2xl bg-surface p-6 shadow-2xl border border-line-strong dark:border-line space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-ink flex items-center gap-2">
-                  <Smartphone className="h-5 w-5 text-primary" />
+                <h3
+                  id="ios-install-guide-title"
+                  className="text-base font-bold text-ink flex items-center gap-2"
+                >
+                  <Smartphone className="h-5 w-5 text-primary" aria-hidden="true" />
                   <span>iPhone / iPad&apos;e Yükle</span>
                 </h3>
                 <button

@@ -1,4 +1,4 @@
-import { memo, useEffect } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
 
 interface ConfirmActionModalProps {
@@ -22,13 +22,34 @@ export const ConfirmActionModal = memo(function ConfirmActionModal({
   onConfirm,
   onCancel,
 }: ConfirmActionModalProps) {
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
     if (!open) return;
+    prevFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const raf = window.requestAnimationFrame(() => {
+      cancelBtnRef.current?.focus();
+    });
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        onCancel();
+      }
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
+    document.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      const prev = prevFocusRef.current;
+      prevFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, [open, onCancel]);
 
   if (!open) return null;
@@ -85,6 +106,7 @@ export const ConfirmActionModal = memo(function ConfirmActionModal({
 
           <div className="flex flex-wrap items-center justify-end gap-2.5">
             <button
+              ref={cancelBtnRef}
               type="button"
               onClick={onCancel}
               className="min-h-[38px] rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-xs sm:text-sm font-medium text-ink-body hover:bg-surface-hover dark:hover:bg-line transition-colors whitespace-nowrap"

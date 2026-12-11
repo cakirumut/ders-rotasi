@@ -1,4 +1,5 @@
 import type { CourseMetrics, CoursePlaylist, ScheduledVideoSegment, VideoItem } from '../types/study';
+import type { RecentWatchedEntry } from './recentWatched';
 import {
   addDaysIso,
   computeCourseMetrics,
@@ -141,6 +142,7 @@ export interface WeekStripDay {
 export interface TodayDashboardOptions extends GenerateScheduleOptions {
   stripStartIso?: string;
   selectedDateIso?: string;
+  recentWatched?: RecentWatchedEntry[];
 }
 
 interface TodayDashboardData {
@@ -155,6 +157,7 @@ interface TodayDashboardData {
   activeCoursesCount: number;
   plannableCoursesCount: number;
   resumeTarget: TodayResumeTarget | null;
+  resumeTargets: TodayResumeTarget[];
   freeCourses: TodayFreeCourseItem[];
   todayItems: TodayScheduledVideoItem[];
   todayStats: TodayPlanStats;
@@ -490,71 +493,110 @@ export function buildTodayDashboardData(
     };
   });
 
-  // Compute resume target priority:
-  // 1. First incomplete video/segment scheduled in today's plan
+  // Compute resume targets: up to 3 most recently watched partially completed videos
+  // (most recently watched first). Falls back to 1 next unfinished video only when no
+  // partially watched videos exist anywhere.
   const activeCourse = activeCourses.find((c) => c.id === activeCourseId) ?? null;
-  let resumeTarget: TodayResumeTarget | null = null;
-
-  const firstTodayPending = todayItems.find((item) => !(item.completed ?? item.video.completed));
-  if (firstTodayPending) {
-    resumeTarget = buildResumeTarget(
-      firstTodayPending.course,
-      firstTodayPending.video,
-      firstTodayPending
-    );
-  }
-
-  // 2. Fallback: active course's explicit lastWatchedVideoId or in-progress video
-  if (!resumeTarget && activeCourse) {
-    const activeLast = activeCourse.lastWatchedVideoId
-      ? activeCourse.videos.find((v) => v.id === activeCourse.lastWatchedVideoId && !v.completed)
-      : undefined;
-    const activeInProgress = activeCourse.videos.find((v) => !v.completed && (v.watchedSeconds || 0) > 0);
-    const candidate = activeLast ?? activeInProgress;
-    if (candidate) {
-      resumeTarget = buildResumeTarget(activeCourse, candidate);
+  const courseById = new Map<string, CoursePlaylist>(activeCourses.map((c) => [c.id, c]));
+  const todayScheduledByKey = new Map<string, TodayScheduledVideoItem>();
+  for (const item of todayItems) {
+    if (item.completed ?? item.video.completed) continue;
+    const key = `${item.course.id}:${item.video.id}`;
+    if (!todayScheduledByKey.has(key)) {
+      todayScheduledByKey.set(key, item);
     }
   }
 
-  // 3. Fallback: any course's explicit incomplete lastWatchedVideoId
-  if (!resumeTarget) {
+  const MAX_RESUME_TARGETS = 3;
+  const resumeTargets: TodayResumeTarget[] = [];
+  const seenResumeKeys = new Set<string>();
+
+  const pushPartialTarget = (course: CoursePlaylist | undefined, video: VideoItem | undefined) => {
+    if (resumeTargets.length >= MAX_RESUME_TARGETS) return;
+    if (!course || !video || video.completed) return;
+    const watched = video.watchedSeconds || 0;
+    if (watched <= 0 || watched >= video.durationSeconds) return;
+    const key = `${course.id}:${video.id}`;
+    if (seenResumeKeys.has(key)) return;
+    seenResumeKeys.add(key);
+    resumeTargets.push(buildResumeTarget(course, video, todayScheduledByKey.get(key)));
+  };
+
+  // 1. Explicit recency history (most recently watched first)
+  if (options?.recentWatched && options.recentWatched.length > 0) {
+    const orderedRecent = [...options.recentWatched].sort((a, b) => b.watchedAt - a.watchedAt);
+    for (const entry of orderedRecent) {
+      if (resumeTargets.length >= MAX_RESUME_TARGETS) break;
+      const course = courseById.get(entry.courseId);
+      if (!course) continue;
+      const video = course.videos.find((v) => v.id === entry.videoId);
+      pushPartialTarget(course, video);
+    }
+  }
+
+  // 2. Active course's lastWatchedVideoId (if partially watched)
+  if (resumeTargets.length < MAX_RESUME_TARGETS && activeCourse?.lastWatchedVideoId) {
+    const v = activeCourse.videos.find((item) => item.id === activeCourse.lastWatchedVideoId);
+    pushPartialTarget(activeCourse, v);
+  }
+
+  // 3. Other active courses' lastWatchedVideoId (if partially watched)
+  if (resumeTargets.length < MAX_RESUME_TARGETS) {
     for (const course of activeCourses) {
+      if (resumeTargets.length >= MAX_RESUME_TARGETS) break;
       if (!course.lastWatchedVideoId) continue;
-      const v = course.videos.find((item) => item.id === course.lastWatchedVideoId && !item.completed);
-      if (v) {
-        resumeTarget = buildResumeTarget(course, v);
-        break;
+      const v = course.videos.find((item) => item.id === course.lastWatchedVideoId);
+      pushPartialTarget(course, v);
+    }
+  }
+
+  // 4. Remaining partially watched videos (active course first, then others)
+  if (resumeTargets.length < MAX_RESUME_TARGETS && activeCourse) {
+    for (const v of activeCourse.videos) {
+      if (resumeTargets.length >= MAX_RESUME_TARGETS) break;
+      pushPartialTarget(activeCourse, v);
+    }
+  }
+  if (resumeTargets.length < MAX_RESUME_TARGETS) {
+    for (const course of activeCourses) {
+      if (resumeTargets.length >= MAX_RESUME_TARGETS) break;
+      for (const v of course.videos) {
+        if (resumeTargets.length >= MAX_RESUME_TARGETS) break;
+        pushPartialTarget(course, v);
       }
     }
   }
 
-  // 4. Fallback: any course's in-progress video
-  if (!resumeTarget) {
-    for (const course of activeCourses) {
-      const v = course.videos.find((item) => !item.completed && (item.watchedSeconds || 0) > 0);
-      if (v) {
-        resumeTarget = buildResumeTarget(course, v);
-        break;
+  // 5. Only when ZERO partially watched videos exist: fall back to 1 next video to start
+  if (resumeTargets.length === 0) {
+    let fallback: TodayResumeTarget | null = null;
+    const firstTodayPending = todayItems.find((item) => !(item.completed ?? item.video.completed));
+    if (firstTodayPending) {
+      fallback = buildResumeTarget(
+        firstTodayPending.course,
+        firstTodayPending.video,
+        firstTodayPending
+      );
+    }
+    if (!fallback && activeCourse) {
+      const v = findPreferredCourseVideo(activeCourse);
+      if (v) fallback = buildResumeTarget(activeCourse, v);
+    }
+    if (!fallback) {
+      for (const course of activeCourses) {
+        const v = findPreferredCourseVideo(course);
+        if (v) {
+          fallback = buildResumeTarget(course, v);
+          break;
+        }
       }
+    }
+    if (fallback) {
+      resumeTargets.push(fallback);
     }
   }
 
-  // 5. Fallback: active course's or any course's first incomplete video
-  if (!resumeTarget && activeCourse) {
-    const v = findPreferredCourseVideo(activeCourse);
-    if (v) {
-      resumeTarget = buildResumeTarget(activeCourse, v);
-    }
-  }
-  if (!resumeTarget) {
-    for (const course of activeCourses) {
-      const v = findPreferredCourseVideo(course);
-      if (v) {
-        resumeTarget = buildResumeTarget(course, v);
-        break;
-      }
-    }
-  }
+  const resumeTarget: TodayResumeTarget | null = resumeTargets[0] ?? null;
 
   // Compute study streak from dailyLog (same definition as StudySummaryChart)
   const activeDateSet = new Set<string>();
@@ -637,6 +679,7 @@ export function buildTodayDashboardData(
     activeCoursesCount: activeCourses.length,
     plannableCoursesCount: plannableCourses.length,
     resumeTarget,
+    resumeTargets,
     freeCourses,
     todayItems,
     todayStats,

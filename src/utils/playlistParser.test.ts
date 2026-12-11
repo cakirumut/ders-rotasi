@@ -1,12 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildSafeYouTubeEmbedUrl,
   extractYouTubePlaylistId,
   formatDurationClock,
   formatDurationTurkish,
   isValidYouTubeVideoId,
-  parseBulkVideoText,
   parseDurationText,
 } from './playlistParser';
 
@@ -33,14 +31,11 @@ test('extractYouTubePlaylistId rejects non-YouTube hosts and malicious schemes',
   assert.equal(extractYouTubePlaylistId('https://www.youtube.com/watch?v=abc'), null);
 });
 
-test('isValidYouTubeVideoId and buildSafeYouTubeEmbedUrl validate 11-char IDs', () => {
+test('isValidYouTubeVideoId validates 11-char IDs', () => {
   assert.equal(isValidYouTubeVideoId('dQw4w9WgXcQ'), true);
   assert.equal(isValidYouTubeVideoId('bad<script>'), false);
-  assert.equal(
-    buildSafeYouTubeEmbedUrl('dQw4w9WgXcQ'),
-    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0'
-  );
-  assert.equal(buildSafeYouTubeEmbedUrl('invalid'), null);
+  assert.equal(isValidYouTubeVideoId('short'), false);
+  assert.equal(isValidYouTubeVideoId(null), false);
 });
 
 test('parseDurationText parses clock and Turkish human durations', () => {
@@ -57,22 +52,4 @@ test('formatDurationClock and formatDurationTurkish format seconds accurately', 
   assert.equal(formatDurationClock(3920), '1:05:20');
   assert.equal(formatDurationTurkish(5400), '1 sa 30 dk');
   assert.equal(formatDurationTurkish(1800), '30 dk');
-});
-
-test('parseBulkVideoText extracts titles and durations from multiple formats', () => {
-  const sample = [
-    '01. Temel Kavramlar - 24:15',
-    '2) Üslü Sayılar | 1:05:00',
-    'Köklü İfadeler (30 dk)',
-    'Logaritma 18:40',
-    'Sadece Başlık',
-  ].join('\n');
-
-  const parsed = parseBulkVideoText(sample, 15);
-  assert.equal(parsed.length, 5);
-  assert.deepEqual(parsed[0], { title: 'Temel Kavramlar', durationSeconds: 1455 });
-  assert.deepEqual(parsed[1], { title: 'Üslü Sayılar', durationSeconds: 3900 });
-  assert.deepEqual(parsed[2], { title: 'Köklü İfadeler', durationSeconds: 1800 });
-  assert.deepEqual(parsed[3], { title: 'Logaritma', durationSeconds: 1120 });
-  assert.deepEqual(parsed[4], { title: 'Sadece Başlık', durationSeconds: 900 });
 });

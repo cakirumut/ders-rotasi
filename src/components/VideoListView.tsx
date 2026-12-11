@@ -200,6 +200,11 @@ export const VideoListView = React.memo(function VideoListView({
     };
   }, [course.videos, course.plan, course.lastWatchedVideoId]);
 
+  const normalizedCategories = useMemo(
+    () => (categories ? categories.map((c) => normalizeCourseCategory(c)) : undefined),
+    [categories]
+  );
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -219,13 +224,13 @@ export const VideoListView = React.memo(function VideoListView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {categories && onUpdateCategory && (
+          {normalizedCategories && onUpdateCategory && (
             <CategorySelect
               ariaLabel="Liste kategorisi"
               showTagIcon
               align="right"
               value={normalizeCourseCategory(course.category)}
-              options={categories.map((c) => normalizeCourseCategory(c))}
+              options={normalizedCategories}
               onChange={onUpdateCategory}
             />
           )}

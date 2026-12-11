@@ -217,9 +217,9 @@ export const Sidebar = memo(function Sidebar({
     };
   }, [open]);
 
-  // Escape closes the side panel when not editing or interacting with a course menu
+  // Escape closes the side panel when not editing, interacting with a menu, or blocked by an overlay
   React.useEffect(() => {
-    if (!open || editingCourseId || openMenuCourseId) return;
+    if (!open || editingCourseId || openMenuCourseId || hasBlockingOverlay) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -228,7 +228,7 @@ export const Sidebar = memo(function Sidebar({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, editingCourseId, openMenuCourseId, closeNow]);
+  }, [open, editingCourseId, openMenuCourseId, hasBlockingOverlay, closeNow]);
 
   const updateCategoryScrollEdges = React.useCallback(() => {
     const el = categoryTabsRef.current;

@@ -167,10 +167,13 @@ test('buildTodayDashboardData aggregates non-trashed planned courses, separates 
   assert.equal(summary.overdueItems[0].video.id, 'p-1');
   assert.equal(summary.overdueItems[0].scheduledDate, yesterday);
 
-  // Resume target prioritizes the FIRST unfinished video from today's plan ('math:m-1')
-  // over activeCourseId ('phys')'s lastWatchedVideoId ('p-2')
-  assert.equal(summary.resumeTarget?.course.id, 'math');
-  assert.equal(summary.resumeTarget?.video.id, 'm-1');
+  // Resume targets prioritize the last 3 partially watched videos (activeCourse's lastWatchedVideoId first)
+  assert.deepEqual(
+    summary.resumeTargets.map((t) => `${t.course.id}:${t.video.id}`),
+    ['phys:p-2', 'free-1:f-2', 'math:m-1']
+  );
+  assert.equal(summary.resumeTarget?.course.id, 'phys');
+  assert.equal(summary.resumeTarget?.video.id, 'p-2');
 });
 
 test('buildTodayDashboardData reports completion celebration when all today videos are done', () => {
@@ -345,11 +348,11 @@ test('buildTodayDashboardData scopes dailyLog[todayIso] per course so completing
   assert.deepEqual(ids, ['course-math:m-1', 'course-math:m-2', 'course-react:r-1']);
 });
 
-test('buildTodayDashboardData prioritizes first unfinished item in todayItems for resumeTarget and falls back when today is done', () => {
+test('buildTodayDashboardData orders up to 3 partially watched videos by most recent watch time and falls back when none are partial', () => {
   const today = '2026-12-10';
-  const courseToday = makeCourse({
-    id: 'c-today',
-    title: 'Bugün Dersi',
+  const courseA = makeCourse({
+    id: 'c-a',
+    title: 'Ders A',
     plan: {
       dailyMinutes: 60,
       goalMode: 'minutes',
@@ -359,14 +362,15 @@ test('buildTodayDashboardData prioritizes first unfinished item in todayItems fo
       bufferMinutesPerVideo: 0,
     },
     videos: [
-      { id: 't-1', title: 'İlk Video', durationSeconds: 1200, watchedSeconds: 1200, completed: true, completedAt: today, notes: '' },
-      { id: 't-2', title: 'İkinci Video', durationSeconds: 1200, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'a-done', title: 'Biten Video', durationSeconds: 1200, watchedSeconds: 1200, completed: true, completedAt: today, notes: '' },
+      { id: 'a-p1', title: 'Yarım A1', durationSeconds: 1200, watchedSeconds: 200, completed: false, notes: '' },
+      { id: 'a-p2', title: 'Yarım A2', durationSeconds: 1200, watchedSeconds: 400, completed: false, notes: '' },
+      { id: 'a-new', title: 'Başlanmamış', durationSeconds: 1200, watchedSeconds: 0, completed: false, notes: '' },
     ],
   });
-  const freeWithProgress = makeCourse({
-    id: 'c-free',
-    title: 'Serbest Ders',
-    lastWatchedVideoId: 'f-1',
+  const courseB = makeCourse({
+    id: 'c-b',
+    title: 'Ders B',
     plan: {
       dailyMinutes: 60,
       goalMode: 'free',
@@ -376,23 +380,65 @@ test('buildTodayDashboardData prioritizes first unfinished item in todayItems fo
       bufferMinutesPerVideo: 0,
     },
     videos: [
-      { id: 'f-1', title: 'Serbest Video', durationSeconds: 1200, watchedSeconds: 400, completed: false, notes: '' },
+      { id: 'b-p1', title: 'Yarım B1', durationSeconds: 1200, watchedSeconds: 300, completed: false, notes: '' },
+      { id: 'b-p2', title: 'Yarım B2', durationSeconds: 1200, watchedSeconds: 500, completed: false, notes: '' },
     ],
   });
 
-  // Even when activeCourseId is the free course with an in-progress video, today's first unfinished video wins
-  const withTodayPending = buildTodayDashboardData([courseToday, freeWithProgress], 'c-free', today);
-  assert.equal(withTodayPending.resumeTarget?.course.id, 'c-today');
-  assert.equal(withTodayPending.resumeTarget?.video.id, 't-2');
+  // 4 partially watched videos exist -> only the 3 most recently watched appear, newest first,
+  // skipping completed ('a-done') and unwatched ('a-new') entries even if present in history
+  const summary = buildTodayDashboardData([courseA, courseB], 'c-a', today, {
+    recentWatched: [
+      { courseId: 'c-a', videoId: 'a-done', watchedAt: 9000 }, // completed -> skipped
+      { courseId: 'c-a', videoId: 'a-new', watchedAt: 8500 },  // 0s unwatched -> skipped
+      { courseId: 'c-b', videoId: 'b-p2', watchedAt: 8000 },   // #1 most recent partial
+      { courseId: 'c-a', videoId: 'a-p1', watchedAt: 7000 },   // #2
+      { courseId: 'c-b', videoId: 'b-p1', watchedAt: 6000 },   // #3
+      { courseId: 'c-a', videoId: 'a-p2', watchedAt: 5000 },   // 4th -> excluded (max 3)
+    ],
+  });
 
-  // Once today's plan is completely finished, resumeTarget falls back to the active free course's in-progress video
-  const allTodayDoneCourse: CoursePlaylist = {
-    ...courseToday,
-    videos: courseToday.videos.map((v) => ({ ...v, completed: true, watchedSeconds: v.durationSeconds, completedAt: today })),
-  };
-  const afterTodayDone = buildTodayDashboardData([allTodayDoneCourse, freeWithProgress], 'c-free', today);
-  assert.equal(afterTodayDone.resumeTarget?.course.id, 'c-free');
-  assert.equal(afterTodayDone.resumeTarget?.video.id, 'f-1');
+  assert.deepEqual(
+    summary.resumeTargets.map((t) => `${t.course.id}:${t.video.id}`),
+    ['c-b:b-p2', 'c-a:a-p1', 'c-b:b-p1']
+  );
+  assert.equal(summary.resumeTarget?.video.id, 'b-p2');
+
+  // When only 1 partial video exists, resumeTargets has length 1 (not padded with unwatched videos)
+  const singlePartialCourse = makeCourse({
+    id: 'c-one',
+    videos: [
+      { id: 'o-1', title: 'Tek Yarım', durationSeconds: 1200, watchedSeconds: 250, completed: false, notes: '' },
+      { id: 'o-2', title: 'Sıradaki', durationSeconds: 1200, watchedSeconds: 0, completed: false, notes: '' },
+    ],
+  });
+  const singleSummary = buildTodayDashboardData([singlePartialCourse], 'c-one', today);
+  assert.deepEqual(
+    singleSummary.resumeTargets.map((t) => t.video.id),
+    ['o-1']
+  );
+
+  // When ZERO partial videos exist anywhere, falls back to 1 next video from today's plan
+  const unstartedCourse = makeCourse({
+    id: 'c-fresh',
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: today,
+      bufferMinutesPerVideo: 0,
+    },
+    videos: [
+      { id: 'u-1', title: 'İlk Video', durationSeconds: 1200, watchedSeconds: 0, completed: false, notes: '' },
+      { id: 'u-2', title: 'İkinci Video', durationSeconds: 1200, watchedSeconds: 0, completed: false, notes: '' },
+    ],
+  });
+  const fallbackSummary = buildTodayDashboardData([unstartedCourse], 'c-fresh', today);
+  assert.deepEqual(
+    fallbackSummary.resumeTargets.map((t) => t.video.id),
+    ['u-1']
+  );
 });
 
 test('formatStripDateRange formats same-month, cross-month, and cross-year Turkish date ranges', () => {

@@ -20,7 +20,10 @@ import {
   X,
 } from 'lucide-react';
 import type { CoursePlaylist, VideoItem } from '../types/study';
-import type { UsePomodoroTimerResult } from '../hooks/usePomodoroTimer';
+import {
+  usePomodoroClock,
+  type UsePomodoroTimerResult,
+} from '../hooks/usePomodoroTimer';
 import {
   POMODORO_SETTING_LIMITS,
   countRemainingPomodoros,
@@ -555,8 +558,17 @@ export const PomodoroTool = memo(function PomodoroTool({
         ? cycleTotal
         : timer.completedBlocks % cycleTotal;
 
+  const { displayMs, progressRatio } = usePomodoroClock({
+    phase: timer.phase,
+    running: timer.running,
+    endsAt: timer.endsAt,
+    remainingMs: timer.remainingMs,
+    focusMinutes: timer.settings.focusMinutes,
+    totalPhaseMs: timer.totalPhaseMs,
+  });
+
   const dashOffset =
-    TIMER_RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, timer.progressRatio)));
+    TIMER_RING_CIRCUMFERENCE * (1 - Math.max(0, Math.min(1, progressRatio)));
 
   const ringStrokeClass =
     timer.phase === 'break'
@@ -792,7 +804,7 @@ export const PomodoroTool = memo(function PomodoroTool({
                       data-testid="pomodoro-clock-display"
                       className="font-mono text-5xl sm:text-6xl font-bold tracking-tight text-ink tabular-nums leading-none"
                     >
-                      {formatClock(timer.displayMs)}
+                      {formatClock(displayMs)}
                     </span>
                     <span className="mt-2 text-xs font-medium text-ink-muted">
                       {timer.phaseEnded

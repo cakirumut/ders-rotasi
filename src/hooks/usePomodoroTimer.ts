@@ -3,6 +3,7 @@ import {
   POMODORO_STORAGE_KEY,
   clampSettings,
   computeEarlyFinishFreeMinutes,
+  computePomodoroClockSnapshot,
   createDefaultPomodoroState,
   formatClock,
   getPhaseTotalMs,
@@ -37,9 +38,7 @@ export interface UsePomodoroTimerResult {
   target: PomodoroTarget | null;
   settings: PomodoroSettings;
   loggedCurrentBlock: boolean;
-  displayMs: number;
   totalPhaseMs: number;
-  progressRatio: number;
   phaseEnded: boolean;
   endedReason: PomodoroEndedReason;
   breakKind: 'short' | 'long';
@@ -53,6 +52,64 @@ export interface UsePomodoroTimerResult {
   skip: () => void;
   reset: () => void;
   updateSettings: (partial: Partial<PomodoroSettings>) => void;
+}
+
+export interface PomodoroClockInput {
+  phase: PomodoroPhase;
+  running: boolean;
+  endsAt: number | null;
+  remainingMs: number | null;
+  focusMinutes: number;
+  totalPhaseMs: number;
+}
+
+export function usePomodoroClock({
+  phase,
+  running,
+  endsAt,
+  remainingMs,
+  focusMinutes,
+  totalPhaseMs,
+}: PomodoroClockInput): { displayMs: number; progressRatio: number } {
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!running || endsAt === null) {
+      return;
+    }
+    const targetEndsAt = endsAt;
+    const syncNow = () => {
+      const now = Date.now();
+      setNowMs((prevNow) => {
+        const prevSec = Math.ceil(Math.max(0, targetEndsAt - prevNow) / 1000);
+        const nextSec = Math.ceil(Math.max(0, targetEndsAt - now) / 1000);
+        return prevSec === nextSec ? prevNow : now;
+      });
+    };
+    setNowMs(Date.now());
+    const intervalId = window.setInterval(syncNow, 500);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setNowMs(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [running, endsAt]);
+
+  const effectiveNowMs = running && endsAt !== null ? Math.max(nowMs, Date.now()) : nowMs;
+  return computePomodoroClockSnapshot({
+    phase,
+    running,
+    endsAt,
+    remainingMs,
+    focusMinutes,
+    totalPhaseMs,
+    nowMs: effectiveNowMs,
+  });
 }
 
 function readPersistedState(): PomodoroPersistedState {
@@ -127,7 +184,6 @@ export function usePomodoroTimer({
   }
 
   const [state, setState] = useState<PomodoroPersistedState>(() => initialRef.current!);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [endedReason, setEndedReason] = useState<PomodoroEndedReason>(() => {
     const initial = initialRef.current!;
     if (!initial.running && (initial.phase === 'focus' || initial.phase === 'break') && initial.remainingMs === 0) {
@@ -146,6 +202,7 @@ export function usePomodoroTimer({
     typeof document !== 'undefined' ? document.title : 'DersRotası'
   );
   const titleOverriddenRef = useRef<boolean>(false);
+  const lastRenderedTitleRef = useRef<string>('');
 
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
@@ -188,15 +245,43 @@ export function usePomodoroTimer({
     }
   }, []);
 
+  const restoreDocumentTitle = useCallback(() => {
+    if (typeof document !== 'undefined' && titleOverriddenRef.current) {
+      document.title = originalTitleRef.current;
+      titleOverriddenRef.current = false;
+      lastRenderedTitleRef.current = '';
+    }
+  }, []);
+
+  const syncRunningDocumentTitle = useCallback(
+    (phase: PomodoroPhase, endsAt: number, now: number) => {
+      if (typeof document === 'undefined') return;
+      if (phase !== 'focus' && phase !== 'break') return;
+      if (!titleOverriddenRef.current) {
+        originalTitleRef.current = document.title;
+        titleOverriddenRef.current = true;
+      }
+      const remaining = Math.max(0, endsAt - now);
+      const label = phase === 'focus' ? 'Odak' : 'Mola';
+      const nextTitle = `${formatClock(remaining)} · ${label}`;
+      if (lastRenderedTitleRef.current !== nextTitle) {
+        document.title = nextTitle;
+        lastRenderedTitleRef.current = nextTitle;
+      }
+    },
+    []
+  );
+
   const reconcileClock = useCallback(
-    (timestampMs: number, allowBeep: boolean) => {
+    (timestampMs: number, allowBeep: boolean): boolean => {
       const current = stateRef.current;
       const resolution = resolveExpiredTimerState(current, timestampMs);
-      if (!resolution) return;
+      if (!resolution) return false;
 
       commitState(resolution.nextState);
       setEndedReason(resolution.endedReason);
       releaseWakeLock();
+      restoreDocumentTitle();
 
       if (resolution.minutesToLog > 0) {
         logMinutesRef.current(resolution.minutesToLog);
@@ -204,36 +289,35 @@ export function usePomodoroTimer({
       if (allowBeep && resolution.endedReason === 'natural') {
         playCompletionBeep();
       }
+      return true;
     },
-    [commitState, releaseWakeLock]
+    [commitState, releaseWakeLock, restoreDocumentTitle]
   );
 
   // Check expiration immediately on mount (handles page reload while expired)
   useEffect(() => {
-    const now = Date.now();
-    setNowMs(now);
-    reconcileClock(now, false);
+    reconcileClock(Date.now(), false);
   }, [reconcileClock]);
 
-  // 500ms interval tick strictly while running, always deriving remaining time from endsAt - Date.now()
+  // 500ms interval strictly while running: checks expiration & updates document.title without re-rendering App
   useEffect(() => {
-    if (!state.running || state.endsAt === null) {
+    if (!state.running || state.endsAt === null || (state.phase !== 'focus' && state.phase !== 'break')) {
+      restoreDocumentTitle();
       return;
     }
     const targetEndsAt = state.endsAt;
+    const activePhase = state.phase;
     const tick = () => {
       const now = Date.now();
-      setNowMs((prevNow) => {
-        const prevSec = Math.ceil(Math.max(0, targetEndsAt - prevNow) / 1000);
-        const nextSec = Math.ceil(Math.max(0, targetEndsAt - now) / 1000);
-        return prevSec === nextSec ? prevNow : now;
-      });
-      reconcileClock(now, true);
+      const expired = reconcileClock(now, true);
+      if (!expired) {
+        syncRunningDocumentTitle(activePhase, targetEndsAt, now);
+      }
     };
     tick();
     const intervalId = window.setInterval(tick, 500);
     return () => window.clearInterval(intervalId);
-  }, [state.running, state.endsAt, reconcileClock]);
+  }, [state.running, state.endsAt, state.phase, reconcileClock, restoreDocumentTitle, syncRunningDocumentTitle]);
 
   // Wake Lock lifecycle + visibilitychange recovery
   useEffect(() => {
@@ -248,9 +332,10 @@ export function usePomodoroTimer({
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
       const now = Date.now();
-      setNowMs(now);
-      reconcileClock(now, true);
-      if (stateRef.current.running) {
+      const expired = reconcileClock(now, true);
+      const current = stateRef.current;
+      if (!expired && current.running && current.endsAt !== null) {
+        syncRunningDocumentTitle(current.phase, current.endsAt, now);
         void acquireWakeLock();
       }
     };
@@ -258,50 +343,20 @@ export function usePomodoroTimer({
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [reconcileClock, acquireWakeLock]);
+  }, [reconcileClock, acquireWakeLock, syncRunningDocumentTitle]);
 
   // Release Wake Lock & restore document.title on unmount
   useEffect(() => {
     return () => {
       releaseWakeLock();
-      if (typeof document !== 'undefined' && titleOverriddenRef.current) {
-        document.title = originalTitleRef.current;
-        titleOverriddenRef.current = false;
-      }
+      restoreDocumentTitle();
     };
-  }, [releaseWakeLock]);
-
-  const displayMs = (() => {
-    if (state.phase === 'idle') {
-      return state.settings.focusMinutes * 60_000;
-    }
-    if (state.running && state.endsAt !== null) {
-      return Math.max(0, state.endsAt - nowMs);
-    }
-    return Math.max(0, state.remainingMs ?? 0);
-  })();
-
-  // Sync document.title while running, restore original title when stopped/idle
-  useEffect(() => {
-    if (typeof document === 'undefined') return;
-    if (state.running && (state.phase === 'focus' || state.phase === 'break')) {
-      if (!titleOverriddenRef.current) {
-        originalTitleRef.current = document.title;
-        titleOverriddenRef.current = true;
-      }
-      const label = state.phase === 'focus' ? 'Odak' : 'Mola';
-      document.title = `${formatClock(displayMs)} · ${label}`;
-    } else if (titleOverriddenRef.current) {
-      document.title = originalTitleRef.current;
-      titleOverriddenRef.current = false;
-    }
-  }, [state.running, state.phase, displayMs]);
+  }, [releaseWakeLock, restoreDocumentTitle]);
 
   const startFree = useCallback(() => {
     const current = stateRef.current;
     const focusMins = current.settings.focusMinutes;
     const now = Date.now();
-    setNowMs(now);
     setEndedReason(null);
     commitState({
       ...current,
@@ -325,7 +380,6 @@ export function usePomodoroTimer({
       const blockMinutes = planned.length > 0 ? planned : [current.settings.focusMinutes];
       const firstBlockMins = blockMinutes[0];
       const now = Date.now();
-      setNowMs(now);
       setEndedReason(null);
       commitState({
         ...current,
@@ -349,7 +403,6 @@ export function usePomodoroTimer({
       const current = stateRef.current;
       if (!current.running || current.endsAt === null || current.phase === 'idle') return;
       const now = Date.now();
-      setNowMs(now);
       const remaining = Math.max(0, current.endsAt - now);
       if (remaining === 0) {
         reconcileClock(now, true);
@@ -386,7 +439,6 @@ export function usePomodoroTimer({
     const remaining = current.remainingMs ?? 0;
     if (remaining <= 0) return;
     const now = Date.now();
-    setNowMs(now);
     setEndedReason(null);
     commitState({
       ...current,
@@ -406,7 +458,6 @@ export function usePomodoroTimer({
       const remaining = current.remainingMs ?? 0;
       if (remaining <= 0) return;
       const now = Date.now();
-      setNowMs(now);
       setEndedReason(null);
       commitState({
         ...current,
@@ -489,16 +540,13 @@ export function usePomodoroTimer({
   const startNextPhase = useCallback(() => {
     const current = stateRef.current;
     if (current.phase === 'idle') return;
-    const now = Date.now();
-    setNowMs(now);
-    advanceToNextPhase(current, now);
+    advanceToNextPhase(current, Date.now());
   }, [advanceToNextPhase]);
 
   const skip = useCallback(() => {
     const current = stateRef.current;
     if (current.phase === 'idle') return;
     const now = Date.now();
-    setNowMs(now);
 
     // If phase has already ended naturally/stale, "skip" behaves like advancing to next phase
     if (!current.running && current.remainingMs === 0) {
@@ -524,7 +572,6 @@ export function usePomodoroTimer({
   const reset = useCallback(() => {
     const current = stateRef.current;
     setEndedReason(null);
-    setNowMs(Date.now());
     commitState({
       ...createDefaultPomodoroState(current.settings),
       mode: current.mode,
@@ -553,10 +600,6 @@ export function usePomodoroTimer({
   );
 
   const totalPhaseMs = getPhaseTotalMs(state);
-  const progressRatio =
-    state.phase === 'idle' || totalPhaseMs <= 0
-      ? 0
-      : Math.max(0, Math.min(1, 1 - displayMs / totalPhaseMs));
 
   const phaseEnded =
     !state.running &&
@@ -580,9 +623,7 @@ export function usePomodoroTimer({
     target: state.target,
     settings: state.settings,
     loggedCurrentBlock: state.loggedCurrentBlock,
-    displayMs,
     totalPhaseMs,
-    progressRatio,
     phaseEnded,
     endedReason,
     breakKind,

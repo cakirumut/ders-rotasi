@@ -1,11 +1,3 @@
-interface ParsedVideoDraft {
-  title: string;
-  durationSeconds: number;
-  youtubeId?: string;
-  channel?: string;
-  thumbnailUrl?: string;
-}
-
 const ALLOWED_YOUTUBE_HOSTS = new Set([
   'youtube.com',
   'www.youtube.com',
@@ -60,14 +52,6 @@ export function extractYouTubePlaylistId(rawUrl: string): string | null {
  */
 export function isValidYouTubeVideoId(videoId: unknown): videoId is string {
   return typeof videoId === 'string' && VIDEO_ID_REGEX.test(videoId);
-}
-
-/**
- * Builds a privacy-enhanced YouTube embed URL from a validated video ID.
- */
-export function buildSafeYouTubeEmbedUrl(videoId?: string): string | null {
-  if (!isValidYouTubeVideoId(videoId)) return null;
-  return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`;
 }
 
 /**
@@ -153,68 +137,4 @@ export function formatDurationTurkish(totalSeconds: number): string {
     return `${hours} sa`;
   }
   return `${minutes} dk`;
-}
-
-/**
- * Parses a multi-line pasted list of videos into structured drafts.
- * Supports formats like:
- *   "01. Temel Kavramlar - 24:15"
- *   "Türev Kuralları | 1:05:10"
- *   "Fonksiyonlar (32 dk)"
- *   "Ders 4: Logaritma 18:40"
- */
-export function parseBulkVideoText(input: string, defaultMinutes = 20): ParsedVideoDraft[] {
-  const lines = input
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-
-  const results: ParsedVideoDraft[] = [];
-
-  for (const line of lines) {
-    let title = line;
-    let durationSeconds = 0;
-
-    // 1. Check pipe or dash separator with trailing duration
-    const sepMatch = line.match(/^(.*?)\s*(?:\||—|–| - )\s*([^|—–-]+)$/);
-    if (sepMatch) {
-      const candidateDuration = parseDurationText(sepMatch[2]);
-      if (candidateDuration > 0) {
-        title = sepMatch[1].trim();
-        durationSeconds = candidateDuration;
-      }
-    }
-
-    // 2. Check parenthesized duration at end: "Title (18:30)" or "Title (25 dk)"
-    if (durationSeconds === 0) {
-      const parenMatch = line.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
-      if (parenMatch) {
-        const candidateDuration = parseDurationText(parenMatch[2]);
-        if (candidateDuration > 0) {
-          title = parenMatch[1].trim();
-          durationSeconds = candidateDuration;
-        }
-      }
-    }
-
-    // 3. Check trailing clock token at end: "Title 24:15" or "Title 1:04:10"
-    if (durationSeconds === 0) {
-      const trailingClock = line.match(/^(.*?)\s+(\d{1,2}:\d{2}(?::\d{2})?)$/);
-      if (trailingClock) {
-        title = trailingClock[1].trim();
-        durationSeconds = parseDurationText(trailingClock[2]);
-      }
-    }
-
-    // Clean leading numbering like "1. " or "01) "
-    const cleanedTitle = title.replace(/^\d{1,3}[.)]\s+/, '').trim();
-    if (!cleanedTitle) continue;
-
-    results.push({
-      title: cleanedTitle,
-      durationSeconds: durationSeconds > 0 ? durationSeconds : defaultMinutes * 60,
-    });
-  }
-
-  return results;
 }

@@ -6,6 +6,7 @@ import {
   computeCountdownParts,
 } from '../utils/agsCountdown';
 import { AgsCounterView } from './AgsCounterView';
+import { useTodayIso } from '../hooks/useTodayIso';
 
 export type ToolsSubView = 'menu' | 'ags-counter';
 
@@ -39,6 +40,7 @@ export const ToolsView = React.memo(function ToolsView({
   onSelectCourseView,
   onOpenAddPlaylist,
 }: ToolsViewProps) {
+  const todayIso = useTodayIso();
   const agsDaysLeft = useMemo(() => {
     const parts = computeCountdownParts(
       AGS_EXAM_SESSION.targetIso,
@@ -46,7 +48,7 @@ export const ToolsView = React.memo(function ToolsView({
       AGS_EXAM_SESSION.cycleStartIso
     );
     return parts.isPassed ? null : parts.days;
-  }, []);
+  }, [todayIso]);
 
   if (subView === 'ags-counter') {
     return (

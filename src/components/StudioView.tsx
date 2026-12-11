@@ -340,6 +340,7 @@ export const StudioView = React.memo(function StudioView({
     initialWatchedAtMountRef.current = video.completed
       ? video.durationSeconds
       : video.watchedSeconds || 0;
+    isScrubbingRef.current = false;
     liveSecondsRef.current = baselineWatched;
     liveDurationRef.current = video.durationSeconds;
     setLiveSeconds(baselineWatched);
@@ -1043,26 +1044,45 @@ export const StudioView = React.memo(function StudioView({
                   max={displayDuration}
                   step={1}
                   value={watchedSec}
-                  onMouseDown={() => {
+                  onPointerDown={(e) => {
                     isScrubbingRef.current = true;
-                  }}
-                  onTouchStart={() => {
-                    isScrubbingRef.current = true;
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // Ignore unsupported pointer capture environments
+                    }
                   }}
                   onChange={(e) => {
                     const val = Number(e.target.value);
                     setLiveSeconds(val);
                   }}
-                  onMouseUp={(e) => {
+                  onPointerUp={(e) => {
+                    if (!isScrubbingRef.current) return;
                     isScrubbingRef.current = false;
-                    commitSeek(Number((e.target as HTMLInputElement).value));
+                    try {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                    } catch {
+                      // Ignore unsupported pointer capture environments
+                    }
+                    commitSeek(Number(e.currentTarget.value));
                   }}
-                  onTouchEnd={(e) => {
+                  onPointerCancel={(e) => {
+                    if (!isScrubbingRef.current) return;
                     isScrubbingRef.current = false;
-                    commitSeek(Number((e.target as HTMLInputElement).value));
+                    commitSeek(Number(e.currentTarget.value));
+                  }}
+                  onLostPointerCapture={(e) => {
+                    if (!isScrubbingRef.current) return;
+                    isScrubbingRef.current = false;
+                    commitSeek(Number(e.currentTarget.value));
+                  }}
+                  onBlur={() => {
+                    isScrubbingRef.current = false;
                   }}
                   onKeyUp={(e) => {
-                    commitSeek(Number((e.target as HTMLInputElement).value));
+                    commitSeek(Number(e.currentTarget.value));
                   }}
                   className="w-full accent-primary cursor-pointer"
                 />
