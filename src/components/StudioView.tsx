@@ -10,6 +10,7 @@ import {
   Minimize2,
   Pencil,
   Play,
+  RotateCcw,
   Search,
   SkipForward,
   Timer,
@@ -655,13 +656,25 @@ export const StudioView = React.memo(function StudioView({
     }
   };
 
+  const handleGoToNextVideo = () => {
+    if (!nextVideo) return;
+    setLocalSeekRequest(null);
+    onSelectVideo(nextVideo.id);
+  };
+
   const handleCompleteAndNext = () => {
     if (!video.completed) {
       onToggleComplete(video.id);
     }
-    if (nextVideo) {
-      setLocalSeekRequest(null);
-      onSelectVideo(nextVideo.id);
+    handleGoToNextVideo();
+  };
+
+  const handleReplayCurrentVideo = () => {
+    setSyncStatus('ready');
+    liveSecondsRef.current = 0;
+    setLiveSeconds(0);
+    if (hasYouTubePlayer) {
+      triggerLocalSeek(video.id, 0, true);
     }
   };
 
@@ -847,16 +860,56 @@ export const StudioView = React.memo(function StudioView({
           className={`${playerColClass} rounded-xl border border-line bg-surface overflow-hidden`}
         >
           {hasYouTubePlayer && video.youtubeId ? (
-            <YouTubeSyncPlayer
-              ref={playerRef}
-              videoId={video.youtubeId}
-              title={video.title}
-              initialStartSeconds={initialResumeSeconds}
-              seekRequest={activeSeekForVideo}
-              playbackSpeed={course.plan.playbackSpeed}
-              onLiveTime={handleLiveTime}
-              onVideoEnded={handleVideoEnded}
-            />
+            <div className="relative">
+              <YouTubeSyncPlayer
+                ref={playerRef}
+                videoId={video.youtubeId}
+                title={video.title}
+                initialStartSeconds={initialResumeSeconds}
+                seekRequest={activeSeekForVideo}
+                playbackSpeed={course.plan.playbackSpeed}
+                onLiveTime={handleLiveTime}
+                onVideoEnded={handleVideoEnded}
+              />
+              {syncStatus === 'ended' && nextVideo && (
+                <div
+                  data-testid="studio-ended-overlay"
+                  className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-[#061A1F]/92 p-6 text-center text-[#E6F3F1] backdrop-blur-xs"
+                >
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-success/20 px-3 py-1 text-xs font-semibold text-[#7CE5B5]">
+                    <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Video tamamlandı</span>
+                  </div>
+                  <div className="max-w-md space-y-1">
+                    <p className="text-[11px] uppercase tracking-wider text-[#8EB0B4]">
+                      Sıradaki Video
+                    </p>
+                    <p className="font-display text-base sm:text-lg font-semibold text-[#E6F3F1] line-clamp-2">
+                      {nextVideo.title}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleGoToNextVideo}
+                      data-testid="studio-ended-next-video-btn"
+                      className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#4CC3D1] hover:bg-[#6FD3DE] px-4 py-2 text-xs sm:text-sm font-semibold text-[#061A1F] transition-colors whitespace-nowrap"
+                    >
+                      <span>Sıradaki Videoya Geç</span>
+                      <SkipForward className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleReplayCurrentVideo}
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#2A5965] bg-[#0B2B33] hover:bg-[#143B45] px-3.5 py-2 text-xs font-medium text-[#E6F3F1] transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Tekrar İzle</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <div className="p-6 sm:p-8 bg-[#0B2B33] dark:bg-[#061A1F] text-[#E6F3F1] space-y-6">
               <div className="flex items-start justify-between gap-4">
@@ -879,7 +932,7 @@ export const StudioView = React.memo(function StudioView({
                   aria-label="İzlenen video süresi"
                   min={0}
                   max={displayDuration}
-                  step={15}
+                  step={1}
                   value={watchedSec}
                   onChange={(e) => commitSeek(Number(e.target.value))}
                   className="w-full accent-[#4CC3D1] cursor-pointer"
@@ -1078,16 +1131,30 @@ export const StudioView = React.memo(function StudioView({
                   <span>{video.completed ? 'Tamamlandı' : 'Videoyu Tamamla'}</span>
                 </button>
 
-                {!video.completed && nextVideo && (
-                  <button
-                    type="button"
-                    onClick={handleCompleteAndNext}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/30 dark:border-primary/40 bg-surface-tint px-3.5 py-2 text-xs font-semibold text-ink dark:text-accent hover:bg-accent/40 dark:hover:bg-line transition-colors whitespace-nowrap"
-                  >
-                    <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Tamamla ve Sonraki</span>
-                  </button>
-                )}
+                {nextVideo &&
+                  (video.completed ? (
+                    <button
+                      type="button"
+                      onClick={handleGoToNextVideo}
+                      title={nextVideo.title}
+                      data-testid="studio-next-video-btn"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                      <span>Sıradaki Videoya Geç</span>
+                      <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleCompleteAndNext}
+                      title={nextVideo.title}
+                      data-testid="studio-complete-and-next-btn"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-primary/30 dark:border-primary/40 bg-surface-tint px-3.5 py-2 text-xs font-semibold text-ink dark:text-accent hover:bg-accent/40 dark:hover:bg-line transition-colors whitespace-nowrap"
+                    >
+                      <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Tamamla ve Sonraki</span>
+                    </button>
+                  ))}
 
                 <button
                   type="button"

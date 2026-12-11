@@ -4,6 +4,7 @@ import {
   CalendarDays,
   Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Flame,
@@ -18,6 +19,7 @@ import {
 import type { CoursePlaylist } from '../types/study';
 import { formatDurationClock, formatDurationTurkish } from '../utils/playlistParser';
 import {
+  addDaysIso,
   formatTurkishDate,
   formatTurkishShortDate,
   type CheckedSegmentOverride,
@@ -27,6 +29,8 @@ import type { DailyLogMap } from '../utils/studyStats';
 import type { VideoToggleSegment } from '../utils/videoProgress';
 import {
   buildTodayDashboardData,
+  getScheduledItemStartSeconds,
+  getScheduledItemWatchedPercent,
   type WeekDayStatus,
 } from '../utils/todaySummary';
 import { StudySummaryChart } from './StudySummaryChart';
@@ -131,10 +135,22 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
 
   const todayIso = useTodayIso();
   const [selectedDateIso, setSelectedDateIso] = useState<string>(todayIso);
+  const [stripOffsetDays, setStripOffsetDays] = useState<number>(0);
 
   useEffect(() => {
     setSelectedDateIso(todayIso);
+    setStripOffsetDays(0);
   }, [todayIso]);
+
+  const stripStartIso = useMemo(
+    () => addDaysIso(todayIso, stripOffsetDays),
+    [todayIso, stripOffsetDays]
+  );
+
+  const handleReturnToToday = () => {
+    setSelectedDateIso(todayIso);
+    setStripOffsetDays(0);
+  };
 
   const data = useMemo(
     () =>
@@ -142,8 +158,19 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
         dailyLog,
         checkedSegmentsToday,
         courseTodayMinutes,
+        stripStartIso,
+        selectedDateIso,
       }),
-    [courses, activeCourseId, todayIso, dailyLog, checkedSegmentsToday, courseTodayMinutes]
+    [
+      courses,
+      activeCourseId,
+      todayIso,
+      dailyLog,
+      checkedSegmentsToday,
+      courseTodayMinutes,
+      stripStartIso,
+      selectedDateIso,
+    ]
   );
 
   const firstPlannableCourse = useMemo(
@@ -151,17 +178,10 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
     [courses]
   );
 
-  const selectedWeekDay = useMemo(
-    () =>
-      data.weekDays.find((d) => d.dateIso === selectedDateIso) ??
-      data.weekDays.find((d) => d.isToday) ??
-      null,
-    [data.weekDays, selectedDateIso]
-  );
-
-  const isViewingToday = !selectedWeekDay || selectedWeekDay.isToday;
-  const displayedItems = isViewingToday ? data.todayItems : selectedWeekDay.items;
-  const displayedStats = isViewingToday ? data.todayStats : selectedWeekDay.stats;
+  const selectedDay = data.selectedDay;
+  const isViewingToday = selectedDay.isToday;
+  const displayedItems = selectedDay.items;
+  const displayedStats = selectedDay.stats;
 
   const resume = data.resumeTarget;
   const { todayStats } = data;
@@ -170,9 +190,13 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
 
   const resumeIsSplit = Boolean(resume?.totalParts && resume.totalParts > 1);
   const resumeStartSeconds = resume
-    ? resumeIsSplit
-      ? Math.max(resume.startSeconds ?? 0, Math.min(resume.endSeconds ?? resume.video.durationSeconds, resume.video.watchedSeconds || 0))
-      : undefined
+    ? getScheduledItemStartSeconds({
+        video: resume.video,
+        completed: false,
+        startSeconds: resume.startSeconds,
+        endSeconds: resume.endSeconds,
+        totalParts: resume.totalParts,
+      })
     : undefined;
 
   return (
@@ -249,87 +273,133 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
             </div>
           </div>
 
-          {/* 7-Day Interactive Week Strip */}
+          {/* 7-Day Interactive Week Strip (Today First + Arrow Navigation) */}
           <div className="space-y-2">
-            <div
-              role="group"
-              aria-label="Haftalık çalışma şeridi"
-              data-testid="home-week-strip"
-              className="grid grid-cols-7 gap-1 sm:gap-2"
-            >
-              {data.weekDays.map((day) => {
-                const isSelected = day.dateIso === (selectedWeekDay?.dateIso ?? todayIso);
-                return (
-                  <button
-                    key={day.dateIso}
-                    type="button"
-                    onClick={() => setSelectedDateIso(day.dateIso)}
-                    aria-pressed={isSelected}
-                    aria-label={`${day.headingLabel} · ${WEEK_DAY_STATUS_LABELS[day.status]}${
-                      day.stats.totalVideos > 0
-                        ? ` (${day.stats.completedVideos}/${day.stats.totalVideos} video)`
-                        : ''
-                    }`}
-                    data-testid={`week-day-${day.dateIso}`}
-                    data-status={day.status}
-                    className={`min-h-[46px] sm:min-h-[50px] w-full flex flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 transition-colors ${
-                      isSelected
-                        ? 'border-primary ring-1 ring-primary bg-primary-soft text-ink shadow-xs'
-                        : day.isToday
-                          ? 'border-dashed border-primary/55 bg-surface text-ink hover:bg-surface-hover/65'
-                          : 'border-line bg-surface text-ink-body hover:border-line-strong hover:bg-surface-hover/55'
-                    }`}
-                  >
-                    <span
-                      className={`text-[11px] leading-none ${
-                        isSelected || day.isToday
-                          ? 'font-semibold text-primary dark:text-accent'
-                          : 'font-medium text-ink-muted'
+            <div className="flex items-stretch gap-1 sm:gap-1.5">
+              <button
+                type="button"
+                onClick={() => setStripOffsetDays((prev) => prev - 7)}
+                aria-label="Önceki 7 gün"
+                title="Önceki 7 gün"
+                data-testid="week-prev-btn"
+                className="w-7 sm:w-9 min-h-[46px] sm:min-h-[50px] shrink-0 flex items-center justify-center rounded-xl border border-line bg-surface text-ink-muted hover:border-line-strong hover:bg-surface-hover/65 hover:text-ink transition-colors"
+              >
+                <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <div
+                role="group"
+                aria-label="Haftalık çalışma şeridi"
+                data-testid="home-week-strip"
+                className="flex-1 min-w-0 grid grid-cols-7 gap-1 sm:gap-1.5 md:gap-2"
+              >
+                {data.weekDays.map((day) => {
+                  const isSelected = day.dateIso === selectedDateIso;
+                  return (
+                    <button
+                      key={day.dateIso}
+                      type="button"
+                      onClick={() => setSelectedDateIso(day.dateIso)}
+                      aria-pressed={isSelected}
+                      aria-label={`${day.isToday ? 'Bugün, ' : ''}${day.headingLabel} · ${WEEK_DAY_STATUS_LABELS[day.status]}${
+                        day.stats.totalVideos > 0
+                          ? ` (${day.stats.completedVideos}/${day.stats.totalVideos} video)`
+                          : ''
                       }`}
-                    >
-                      {day.dayShort}
-                    </span>
-                    <span
-                      className={`font-mono text-xs sm:text-sm font-bold tabular-nums leading-none ${
+                      data-testid={`week-day-${day.dateIso}`}
+                      data-status={day.status}
+                      className={`min-h-[46px] sm:min-h-[50px] w-full flex flex-col items-center justify-center gap-1 rounded-xl border px-1 py-1.5 transition-colors ${
                         isSelected
-                          ? 'text-ink'
+                          ? 'border-primary ring-1 ring-primary bg-primary-soft text-ink shadow-xs'
                           : day.isToday
-                            ? 'text-primary dark:text-accent'
-                            : 'text-ink'
+                            ? 'border-dashed border-primary/55 bg-surface text-ink hover:bg-surface-hover/65'
+                            : 'border-line bg-surface text-ink-body hover:border-line-strong hover:bg-surface-hover/55'
                       }`}
                     >
-                      {day.dayNumber}
-                    </span>
-                    <WeekStatusDot status={day.status} />
-                  </button>
-                );
-              })}
+                      <span
+                        className={`text-[11px] leading-none ${
+                          isSelected || day.isToday
+                            ? 'font-semibold text-primary dark:text-accent'
+                            : 'font-medium text-ink-muted'
+                        }`}
+                      >
+                        {day.dayShort}
+                      </span>
+                      <span
+                        className={`font-mono text-xs sm:text-sm font-bold tabular-nums leading-none ${
+                          isSelected
+                            ? 'text-ink'
+                            : day.isToday
+                              ? 'text-primary dark:text-accent'
+                              : 'text-ink'
+                        }`}
+                      >
+                        {day.dayNumber}
+                      </span>
+                      <WeekStatusDot status={day.status} />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setStripOffsetDays((prev) => prev + 7)}
+                aria-label="Sonraki 7 gün"
+                title="Sonraki 7 gün"
+                data-testid="week-next-btn"
+                className="w-7 sm:w-9 min-h-[46px] sm:min-h-[50px] shrink-0 flex items-center justify-center rounded-xl border border-line bg-surface text-ink-muted hover:border-line-strong hover:bg-surface-hover/65 hover:text-ink transition-colors"
+              >
+                <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              </button>
             </div>
 
-            <div
-              aria-hidden="true"
-              className="flex flex-wrap items-center justify-end gap-x-3.5 gap-y-1 text-[11px] text-ink-muted px-0.5"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <WeekStatusDot status="completed" />
-                <span>Tamamlandı</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <WeekStatusDot status="partial" />
-                <span>Kısmi</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <WeekStatusDot status="today" />
-                <span>Bugün</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <WeekStatusDot status="planned" />
-                <span>Planlı</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <WeekStatusDot status="overdue" />
-                <span>Geciken</span>
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[11px] text-ink-muted px-0.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  data-testid="week-strip-range"
+                  className="font-medium text-ink-muted tabular-nums whitespace-nowrap"
+                >
+                  {data.stripRangeLabel}
+                </span>
+                {stripOffsetDays !== 0 && (
+                  <button
+                    type="button"
+                    onClick={handleReturnToToday}
+                    data-testid="week-strip-reset-today"
+                    className="inline-flex items-center gap-1 font-semibold text-primary dark:text-accent hover:underline whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <span>Bugüne dön</span>
+                  </button>
+                )}
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <WeekStatusDot status="completed" />
+                  <span>Tamamlandı</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <WeekStatusDot status="partial" />
+                  <span>Kısmi</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <WeekStatusDot status="today" />
+                  <span>Bugün</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <WeekStatusDot status="planned" />
+                  <span>Planlı</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <WeekStatusDot status="overdue" />
+                  <span>Geciken</span>
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -467,9 +537,9 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
             >
               {isViewingToday
                 ? 'Bugünün Planı'
-                : `${selectedWeekDay.headingLabel} Planı`}
+                : `${selectedDay.headingLabel} Planı`}
             </h2>
-            {!isViewingToday && selectedWeekDay.status === 'overdue' && (
+            {!isViewingToday && selectedDay.status === 'overdue' && (
               <span className="inline-flex items-center gap-1 rounded-full border border-warning-line bg-warning-soft px-2.5 py-0.5 text-[11px] font-semibold text-warning-ink">
                 Geciken plan
               </span>
@@ -479,7 +549,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
           {!isViewingToday && (
             <button
               type="button"
-              onClick={() => setSelectedDateIso(todayIso)}
+              onClick={handleReturnToToday}
               data-testid="week-return-today-btn"
               className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-primary hover:text-primary transition-colors whitespace-nowrap shrink-0"
             >
@@ -503,7 +573,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
               <p className="font-display text-base font-bold text-ink">
                 {isViewingToday
                   ? 'Tebrikler! Bugünkü tüm derslerini tamamladın.'
-                  : `${selectedWeekDay.headingLabel} planındaki tüm dersler tamamlandı.`}
+                  : `${selectedDay.headingLabel} planındaki tüm dersler tamamlandı.`}
               </p>
               <p className="text-xs sm:text-sm text-ink-body">
                 {isViewingToday ? 'Bugün için planlanan' : 'Bu gün için planlanan'}{' '}
@@ -519,7 +589,7 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
 
         {/* Empty / Guiding States when Selected Day has no scheduled videos */}
         {displayedItems.length === 0 ? (
-          !isViewingToday && selectedWeekDay ? (
+          !isViewingToday ? (
             <div className="rounded-xl border border-line bg-surface p-7 text-center space-y-3">
               <CalendarDays
                 className="h-8 w-8 text-ink-muted mx-auto"
@@ -527,21 +597,21 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
               />
               <div className="space-y-1">
                 <h3 className="font-display text-base font-bold text-ink">
-                  {selectedWeekDay.headingLabel} için planlanmış video yok
+                  {selectedDay.headingLabel} için planlanmış video yok
                 </h3>
                 <p className="text-xs sm:text-sm text-ink-muted">
-                  {selectedWeekDay.loggedMinutes > 0 || selectedWeekDay.loggedCompletedVideos > 0
-                    ? `Bu gün ${formatDurationTurkish(selectedWeekDay.loggedMinutes * 60)} çalışıldı${
-                        selectedWeekDay.loggedCompletedVideos > 0
-                          ? ` (${selectedWeekDay.loggedCompletedVideos} video tamamlandı)`
-                          : ''
-                      }.`
-                    : 'Bu gün çalışma çizelgende dinlenme veya boş gün olarak görünüyor.'}
+                  {selectedDay.loggedMinutes > 0 && selectedDay.loggedCompletedVideos > 0
+                    ? `Bu tarihte ${formatDurationTurkish(selectedDay.loggedMinutes * 60)} çalışıldı (${selectedDay.loggedCompletedVideos} video tamamlandı).`
+                    : selectedDay.loggedMinutes > 0
+                      ? `Bu tarihte ${formatDurationTurkish(selectedDay.loggedMinutes * 60)} çalışıldı.`
+                      : selectedDay.loggedCompletedVideos > 0
+                        ? `Bu tarihte ${selectedDay.loggedCompletedVideos} video tamamlandı.`
+                        : 'Bu gün çalışma çizelgende dinlenme veya boş gün olarak görünüyor.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedDateIso(todayIso)}
+                onClick={handleReturnToToday}
                 className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-4 py-2 text-xs font-semibold text-ink hover:border-primary hover:text-primary transition-colors"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -665,8 +735,8 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
             </div>
 
             <ul className="divide-y divide-line">
-              {displayedItems.map(
-                ({
+              {displayedItems.map((item) => {
+                const {
                   course,
                   video,
                   effectiveSeconds,
@@ -676,116 +746,105 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                   endSeconds,
                   partIndex,
                   totalParts,
-                }) => {
-                  const isSplit = Boolean(totalParts && totalParts > 1);
-                  const itemDone = completed ?? video.completed;
-                  const isPartial = !isSplit && !itemDone && (video.watchedSeconds || 0) > 0;
-                  const segmentPayload: VideoToggleSegment | undefined =
-                    isSplit && typeof endSeconds === 'number'
-                      ? {
-                          startSeconds: startSeconds ?? 0,
-                          endSeconds,
-                          partIndex,
-                          totalParts,
-                        }
-                      : undefined;
-                  return (
-                    <li
-                      key={`${selectedDateIso}:${course.id}:${video.id}:${partIndex ?? 1}`}
-                      className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
+                } = item;
+                const isSplit = Boolean(totalParts && totalParts > 1);
+                const itemDone = completed ?? video.completed;
+                const watchedPercent = getScheduledItemWatchedPercent(item);
+                const isPartial = !itemDone && watchedPercent > 0;
+                const segmentPayload: VideoToggleSegment | undefined =
+                  isSplit && typeof endSeconds === 'number'
+                    ? {
+                        startSeconds: startSeconds ?? 0,
+                        endSeconds,
+                        partIndex,
+                        totalParts,
+                      }
+                    : undefined;
+                return (
+                  <li
+                    key={`${selectedDateIso}:${course.id}:${video.id}:${partIndex ?? 1}`}
+                    className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleCompleteInCourse(course.id, video.id, segmentPayload)}
+                      aria-pressed={itemDone}
+                      aria-label={
+                        itemDone
+                          ? `"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} tamamlandı işaretini kaldır`
+                          : `"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} bölümünü tamamlandı olarak işaretle`
+                      }
+                      className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onToggleCompleteInCourse(course.id, video.id, segmentPayload)}
-                        aria-pressed={itemDone}
-                        aria-label={
+                      <span
+                        className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
                           itemDone
-                            ? `"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} tamamlandı işaretini kaldır`
-                            : `"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} bölümünü tamamlandı olarak işaretle`
-                        }
-                        className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
+                            ? 'border-primary bg-primary text-on-primary'
+                            : 'border-line-strong bg-surface dark:bg-page'
+                        }`}
                       >
-                        <span
-                          className={`inline-flex h-5 w-5 items-center justify-center rounded border transition-colors ${
+                        {itemDone && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectCourseView(
+                          course.id,
+                          'studio',
+                          video.id,
+                          getScheduledItemStartSeconds(item)
+                        )
+                      }
+                      className="flex-1 min-w-0 flex items-center justify-between gap-4 py-0.5 text-left"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div
+                          className={`text-sm font-medium leading-snug line-clamp-2 sm:truncate ${
                             itemDone
-                              ? 'border-primary bg-primary text-on-primary'
-                              : 'border-line-strong bg-surface dark:bg-page'
+                              ? 'line-through text-ink-muted'
+                              : 'text-ink'
                           }`}
                         >
-                          {itemDone && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSelectCourseView(
-                            course.id,
-                            'studio',
-                            video.id,
-                            isSplit
-                              ? (startSeconds ?? 0)
-                              : startSeconds && startSeconds > 0
-                                ? startSeconds
-                                : undefined
-                          )
-                        }
-                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-0.5 text-left"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div
-                            className={`text-sm font-medium leading-snug line-clamp-2 sm:truncate ${
-                              itemDone
-                                ? 'line-through text-ink-muted'
-                                : 'text-ink'
-                            }`}
-                          >
-                            {video.title}
-                            {isSplit && (
-                              <span className="ml-1.5 font-mono text-xs font-semibold text-primary dark:text-accent">
-                                · Bölüm {partIndex}/{totalParts}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-ink-muted truncate">
-                            <span>{course.title}</span>
-                            {isSplit && typeof startSeconds === 'number' && typeof endSeconds === 'number' && (
-                              <span className="font-mono tabular-nums text-ink-body">
-                                {' · '}
-                                {formatDurationClock(startSeconds)}–{formatDurationClock(endSeconds)}
-                              </span>
-                            )}
-                            {course.plan.playbackSpeed !== 1 && (
-                              <span className="font-mono tabular-nums">
-                                {' · '}
-                                {course.plan.playbackSpeed}x
-                              </span>
-                            )}
-                            {isPartial && (
-                              <span className="font-mono tabular-nums text-primary dark:text-accent">
-                                {' · '}
-                                %{Math.min(
-                                  99,
-                                  Math.round(
-                                    ((video.watchedSeconds || 0) / Math.max(1, video.durationSeconds)) * 100
-                                  )
-                                )}{' '}
-                                izlendi
-                              </span>
-                            )}
-                          </p>
-                        </div>
-
-                        <div className="shrink-0 text-right font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
-                          {formatDurationTurkish(
-                            isPartial ? remainingEffectiveSeconds : effectiveSeconds
+                          {video.title}
+                          {isSplit && (
+                            <span className="ml-1.5 font-mono text-xs font-semibold text-primary dark:text-accent">
+                              · Bölüm {partIndex}/{totalParts}
+                            </span>
                           )}
                         </div>
-                      </button>
-                    </li>
-                  );
-                }
-              )}
+                        <p className="text-xs text-ink-muted truncate">
+                          <span>{course.title}</span>
+                          {isSplit && typeof startSeconds === 'number' && typeof endSeconds === 'number' && (
+                            <span className="font-mono tabular-nums text-ink-body">
+                              {' · '}
+                              {formatDurationClock(startSeconds)}–{formatDurationClock(endSeconds)}
+                            </span>
+                          )}
+                          {course.plan.playbackSpeed !== 1 && (
+                            <span className="font-mono tabular-nums">
+                              {' · '}
+                              {course.plan.playbackSpeed}x
+                            </span>
+                          )}
+                          {isPartial && (
+                            <span className="font-mono tabular-nums text-primary dark:text-accent">
+                              {' · '}%{watchedPercent} izlendi
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="shrink-0 text-right font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
+                        {formatDurationTurkish(
+                          isPartial ? remainingEffectiveSeconds : effectiveSeconds
+                        )}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -843,98 +902,103 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
 
           {overdueOpen && (
             <ul className="border-t border-line divide-y divide-line">
-              {data.overdueItems.map(
-                ({
+              {data.overdueItems.map((item) => {
+                const {
                   course,
                   video,
                   scheduledDate,
                   effectiveSeconds,
+                  remainingEffectiveSeconds,
                   completed,
                   startSeconds,
                   endSeconds,
                   partIndex,
                   totalParts,
-                }) => {
-                  const isSplit = Boolean(totalParts && totalParts > 1);
-                  const itemDone = completed ?? video.completed;
-                  const segmentPayload: VideoToggleSegment | undefined =
-                    isSplit && typeof endSeconds === 'number'
-                      ? {
-                          startSeconds: startSeconds ?? 0,
-                          endSeconds,
-                          partIndex,
-                          totalParts,
-                        }
-                      : undefined;
-                  return (
-                    <li
-                      key={`overdue:${course.id}:${video.id}:${scheduledDate}:${partIndex ?? 1}`}
-                      className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
+                } = item;
+                const isSplit = Boolean(totalParts && totalParts > 1);
+                const itemDone = completed ?? video.completed;
+                const watchedPercent = getScheduledItemWatchedPercent(item);
+                const isPartial = !itemDone && watchedPercent > 0;
+                const segmentPayload: VideoToggleSegment | undefined =
+                  isSplit && typeof endSeconds === 'number'
+                    ? {
+                        startSeconds: startSeconds ?? 0,
+                        endSeconds,
+                        partIndex,
+                        totalParts,
+                      }
+                    : undefined;
+                return (
+                  <li
+                    key={`overdue:${course.id}:${video.id}:${scheduledDate}:${partIndex ?? 1}`}
+                    className="flex items-center gap-2 sm:gap-3 px-4 sm:px-5 py-3 hover:bg-surface-hover/55 dark:hover:bg-surface-hover/60 transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onToggleCompleteInCourse(course.id, video.id, segmentPayload)}
+                      aria-pressed={itemDone}
+                      aria-label={`"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} gecikmiş bölümünü tamamlandı olarak işaretle`}
+                      className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
                     >
-                      <button
-                        type="button"
-                        onClick={() => onToggleCompleteInCourse(course.id, video.id, segmentPayload)}
-                        aria-pressed={itemDone}
-                        aria-label={`"${video.title}"${isSplit ? ` (${partIndex}. bölüm)` : ''} gecikmiş bölümünü tamamlandı olarak işaretle`}
-                        className="inline-flex h-8 w-8 -ml-1 shrink-0 items-center justify-center rounded-lg hover:bg-surface-tint dark:hover:bg-line transition-colors"
-                      >
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-line-strong bg-surface dark:bg-page" />
-                      </button>
+                      <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-line-strong bg-surface dark:bg-page" />
+                    </button>
 
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSelectCourseView(
-                            course.id,
-                            'studio',
-                            video.id,
-                            isSplit
-                              ? (startSeconds ?? 0)
-                              : startSeconds && startSeconds > 0
-                                ? startSeconds
-                                : undefined
-                          )
-                        }
-                        className="flex-1 min-w-0 flex items-center justify-between gap-4 py-0.5 text-left"
-                      >
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="text-sm font-medium text-ink line-clamp-2 sm:truncate">
-                            {video.title}
-                            {isSplit && (
-                              <span className="ml-1.5 font-mono text-xs font-semibold text-primary dark:text-accent">
-                                · Bölüm {partIndex}/{totalParts}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-ink-muted truncate">
-                            <span>{course.title}</span>
-                            {' · '}
-                            <span className="text-warning-ink">
-                              Planlanan: {formatTurkishShortDate(scheduledDate)}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onSelectCourseView(
+                          course.id,
+                          'studio',
+                          video.id,
+                          getScheduledItemStartSeconds(item)
+                        )
+                      }
+                      className="flex-1 min-w-0 flex items-center justify-between gap-4 py-0.5 text-left"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="text-sm font-medium text-ink line-clamp-2 sm:truncate">
+                          {video.title}
+                          {isSplit && (
+                            <span className="ml-1.5 font-mono text-xs font-semibold text-primary dark:text-accent">
+                              · Bölüm {partIndex}/{totalParts}
                             </span>
-                            {isSplit && typeof startSeconds === 'number' && typeof endSeconds === 'number' && (
-                              <span className="font-mono tabular-nums">
-                                {' · '}
-                                {formatDurationClock(startSeconds)}–{formatDurationClock(endSeconds)}
-                              </span>
-                            )}
-                            {course.plan.playbackSpeed !== 1 && (
-                              <span className="font-mono tabular-nums">
-                                {' · '}
-                                {course.plan.playbackSpeed}x
-                              </span>
-                            )}
-                          </p>
+                          )}
                         </div>
+                        <p className="text-xs text-ink-muted truncate">
+                          <span>{course.title}</span>
+                          {' · '}
+                          <span className="text-warning-ink">
+                            Planlanan: {formatTurkishShortDate(scheduledDate)}
+                          </span>
+                          {isSplit && typeof startSeconds === 'number' && typeof endSeconds === 'number' && (
+                            <span className="font-mono tabular-nums">
+                              {' · '}
+                              {formatDurationClock(startSeconds)}–{formatDurationClock(endSeconds)}
+                            </span>
+                          )}
+                          {course.plan.playbackSpeed !== 1 && (
+                            <span className="font-mono tabular-nums">
+                              {' · '}
+                              {course.plan.playbackSpeed}x
+                            </span>
+                          )}
+                          {isPartial && (
+                            <span className="font-mono tabular-nums text-primary dark:text-accent">
+                              {' · '}%{watchedPercent} izlendi
+                            </span>
+                          )}
+                        </p>
+                      </div>
 
-                        <div className="shrink-0 font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
-                          {formatDurationTurkish(effectiveSeconds)}
-                        </div>
-                      </button>
-                    </li>
-                  );
-                }
-              )}
+                      <div className="shrink-0 font-mono text-xs tabular-nums text-ink-body whitespace-nowrap">
+                        {formatDurationTurkish(
+                          isPartial ? remainingEffectiveSeconds : effectiveSeconds
+                        )}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

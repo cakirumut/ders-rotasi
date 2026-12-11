@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { CoursePlaylist } from '../types/study';
 import { addDaysIso } from './scheduler';
-import { buildTodayDashboardData, formatTurkishFullDate } from './todaySummary';
+import {
+  buildTodayDashboardData,
+  formatStripDateRange,
+  formatTurkishFullDate,
+  getScheduledItemStartSeconds,
+  getScheduledItemWatchedPercent,
+} from './todaySummary';
 
 function makeCourse(overrides: Partial<CoursePlaylist> = {}): CoursePlaylist {
   return {
@@ -389,15 +395,20 @@ test('buildTodayDashboardData prioritizes first unfinished item in todayItems fo
   assert.equal(afterTodayDone.resumeTarget?.video.id, 'f-1');
 });
 
-test('buildTodayDashboardData builds a 7-day Monday-Sunday week strip with accurate statuses and streakDays', () => {
-  // 2026-12-10 is Thursday -> week is Mon 2026-12-07 .. Sun 2026-12-13
+test('formatStripDateRange formats same-month, cross-month, and cross-year Turkish date ranges', () => {
+  assert.equal(formatStripDateRange('2026-12-10', '2026-12-16'), '10 – 16 Aralık');
+  assert.equal(formatStripDateRange('2026-11-28', '2026-12-04'), '28 Kas – 4 Ara');
+  assert.equal(formatStripDateRange('2026-12-28', '2027-01-03'), '28 Ara 2026 – 3 Oca 2027');
+});
+
+test('buildTodayDashboardData starts the 7-day strip on today by default and supports navigating to older days with accurate selectedDay', () => {
+  // 2026-12-10 is Thursday -> default strip is Thu 2026-12-10 .. Wed 2026-12-16
   const today = '2026-12-10';
   const mon = '2026-12-07';
   const tue = '2026-12-08';
   const wed = '2026-12-09';
   const fri = '2026-12-11';
   const sat = '2026-12-12';
-  const sun = '2026-12-13';
 
   const course = makeCourse({
     id: 'week-course',
@@ -424,41 +435,75 @@ test('buildTodayDashboardData builds a 7-day Monday-Sunday week strip with accur
     },
   });
 
-  const summary = buildTodayDashboardData([course], course.id, today, {
-    dailyLog: {
-      [mon]: { minutes: 30, completedVideos: 1 },
-      [wed]: { minutes: 15, completedVideos: 0 },
-      [today]: { minutes: 10, completedVideos: 0 },
-    },
-  });
+  const dailyLog = {
+    [mon]: { minutes: 30, completedVideos: 1 },
+    [wed]: { minutes: 15, completedVideos: 0 },
+    [today]: { minutes: 10, completedVideos: 0 },
+  };
+
+  // 1. Default strip begins with today at index 0
+  const summary = buildTodayDashboardData([course], course.id, today, { dailyLog });
 
   assert.equal(summary.weekDays.length, 7);
+  assert.equal(summary.weekDays[0].dateIso, today);
+  assert.equal(summary.weekDays[0].isToday, true);
   assert.deepEqual(
     summary.weekDays.map((d) => d.dateIso),
-    [mon, tue, wed, today, fri, sat, sun]
+    ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16']
   );
   assert.deepEqual(
     summary.weekDays.map((d) => d.dayShort),
-    ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
+    ['Per', 'Cum', 'Cmt', 'Paz', 'Pzt', 'Sal', 'Çar']
   );
+  assert.equal(summary.stripRangeLabel, '10 – 16 Aralık');
+  assert.equal(summary.selectedDay.dateIso, today);
+  assert.equal(summary.selectedDay.isToday, true);
 
-  const byDate = new Map(summary.weekDays.map((d) => [d.dateIso, d]));
-  assert.equal(byDate.get(mon)?.status, 'completed');
-  assert.equal(byDate.get(tue)?.status, 'overdue');
-  assert.equal(byDate.get(wed)?.status, 'partial');
-  assert.equal(byDate.get(today)?.status, 'partial');
-  assert.equal(byDate.get(fri)?.status, 'planned');
-  assert.equal(byDate.get(sat)?.status, 'empty');
-  assert.equal(byDate.get(sun)?.status, 'empty');
-
-  // Clicking Friday returns Friday's scheduled video
-  assert.equal(byDate.get(fri)?.items.length, 1);
-  assert.equal(byDate.get(fri)?.items[0].video.id, 'v-fri');
+  const defaultByDate = new Map(summary.weekDays.map((d) => [d.dateIso, d]));
+  assert.equal(defaultByDate.get(today)?.status, 'partial');
+  assert.equal(defaultByDate.get(fri)?.status, 'planned');
+  assert.equal(defaultByDate.get(sat)?.status, 'empty');
+  assert.equal(defaultByDate.get(fri)?.items.length, 1);
+  assert.equal(defaultByDate.get(fri)?.items[0].video.id, 'v-fri');
 
   // Streak covers Wed + Thu = 2 consecutive days
   assert.equal(summary.streakDays, 2);
 
-  // Fresh today (unstarted) gets 'today' status
+  // 2. Navigating backward by 7 days shows older days (Dec 3 .. Dec 9) while keeping selectedDay accurate
+  const prevStripStart = addDaysIso(today, -7); // 2026-12-03
+  const prevWindowSummary = buildTodayDashboardData([course], course.id, today, {
+    dailyLog,
+    stripStartIso: prevStripStart,
+    selectedDateIso: today, // outside the visible older strip
+  });
+
+  assert.equal(prevWindowSummary.weekDays[0].dateIso, '2026-12-03');
+  assert.equal(prevWindowSummary.weekDays[6].dateIso, '2026-12-09');
+  assert.equal(prevWindowSummary.stripRangeLabel, '3 – 9 Aralık');
+  // Even though today is off-window, selectedDay still resolves to today with today's items
+  assert.equal(prevWindowSummary.selectedDay.dateIso, today);
+  assert.equal(prevWindowSummary.selectedDay.isToday, true);
+  assert.equal(prevWindowSummary.selectedDay.items[0].video.id, 'v-thu');
+
+  const prevByDate = new Map(prevWindowSummary.weekDays.map((d) => [d.dateIso, d]));
+  assert.equal(prevByDate.get(mon)?.status, 'completed');
+  assert.equal(prevByDate.get(mon)?.items[0].video.id, 'v-mon');
+  assert.equal(prevByDate.get(tue)?.status, 'overdue');
+  assert.equal(prevByDate.get(tue)?.items[0].video.id, 'v-tue');
+  assert.equal(prevByDate.get(wed)?.status, 'partial');
+
+  // 3. Selecting a past day (Tue) and navigating strip back to today still resolves selectedDay to Tue
+  const selectedPastOffWindow = buildTodayDashboardData([course], course.id, today, {
+    dailyLog,
+    stripStartIso: today,
+    selectedDateIso: tue,
+  });
+  assert.equal(selectedPastOffWindow.selectedDay.dateIso, tue);
+  assert.equal(selectedPastOffWindow.selectedDay.isToday, false);
+  assert.equal(selectedPastOffWindow.selectedDay.status, 'overdue');
+  assert.equal(selectedPastOffWindow.selectedDay.items[0].video.id, 'v-tue');
+
+  // 4. Fresh today (unstarted) gets 'today' status at index 0
   const freshCourse = makeCourse({
     id: 'fresh-course',
     plan: {
@@ -474,8 +519,86 @@ test('buildTodayDashboardData builds a 7-day Monday-Sunday week strip with accur
     ],
   });
   const freshSummary = buildTodayDashboardData([freshCourse], freshCourse.id, today);
-  const freshToday = freshSummary.weekDays.find((d) => d.isToday);
-  assert.equal(freshToday?.status, 'today');
+  assert.equal(freshSummary.weekDays[0].isToday, true);
+  assert.equal(freshSummary.weekDays[0].status, 'today');
+});
+
+test('split-segment remainingEffectiveSeconds never double-adds buffer and resume/percent helpers preserve in-segment progress', () => {
+  const today = '2026-12-10';
+  const longCourse = makeCourse({
+    id: 'long-course',
+    title: 'Uzun Ders',
+    plan: {
+      dailyMinutes: 60,
+      goalMode: 'minutes',
+      studyDays: [0, 1, 2, 3, 4, 5, 6],
+      playbackSpeed: 1,
+      startDate: today,
+      bufferMinutesPerVideo: 5, // 300s buffer applies only to Part 1 start
+    },
+    videos: [
+      {
+        id: 'long-1',
+        title: '3 Saatlik Maraton',
+        durationSeconds: 10800,
+        watchedSeconds: 1800, // 30 min watched inside Part 1
+        completed: false,
+        notes: '',
+      },
+    ],
+  });
+
+  const summary = buildTodayDashboardData([longCourse], longCourse.id, today);
+  const part1 = summary.weekDays[0].items[0];
+  const part2 = summary.weekDays[1].items[0];
+
+  assert.ok(part1 && part2);
+  // Remaining effective time must never exceed segment effective time even with bufferMinutesPerVideo > 0
+  assert.ok(part1.remainingEffectiveSeconds <= part1.effectiveSeconds);
+  assert.ok(part2.remainingEffectiveSeconds <= part2.effectiveSeconds);
+
+  // Partially watched split segment resumes at watchedSeconds instead of resetting to startSeconds
+  const partialSplitItem = {
+    video: {
+      id: 'long-1',
+      title: '3 Saatlik Maraton',
+      durationSeconds: 10800,
+      watchedSeconds: 5400, // halfway through 3600..7200
+      completed: false,
+      notes: '',
+    },
+    completed: false,
+    startSeconds: 3600,
+    endSeconds: 7200,
+    totalParts: 3,
+  };
+  assert.equal(getScheduledItemStartSeconds(partialSplitItem), 5400);
+  assert.equal(getScheduledItemWatchedPercent(partialSplitItem), 50);
+
+  // Completed split segment replays from segment startSeconds
+  assert.equal(
+    getScheduledItemStartSeconds({ ...partialSplitItem, completed: true }),
+    3600
+  );
+  assert.equal(
+    getScheduledItemWatchedPercent({ ...partialSplitItem, completed: true }),
+    100
+  );
+
+  // Non-split partially watched video resumes at watchedSeconds
+  const partialWholeItem = {
+    video: {
+      id: 'v-1',
+      title: 'Normal Video',
+      durationSeconds: 1200,
+      watchedSeconds: 300,
+      completed: false,
+      notes: '',
+    },
+    completed: false,
+  };
+  assert.equal(getScheduledItemStartSeconds(partialWholeItem), 300);
+  assert.equal(getScheduledItemWatchedPercent(partialWholeItem), 25);
 });
 
 
