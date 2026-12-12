@@ -465,6 +465,22 @@ export function useCourseActions({
     [updateActiveCourse]
   );
 
+  const handleClearVideoOverride = useCallback(
+    (videoId: string) => {
+      updateActiveCourse((course) => {
+        if (!course.manualDayOverrides || !(videoId in course.manualDayOverrides)) return course;
+        const nextOverrides = { ...course.manualDayOverrides };
+        delete nextOverrides[videoId];
+        return {
+          ...course,
+          manualDayOverrides: nextOverrides,
+        };
+      });
+      setFeedback('Video otomatik sıralamaya geri alındı.');
+    },
+    [setFeedback, updateActiveCourse]
+  );
+
   const handleClearManualOverrides = useCallback(() => {
     updateActiveCourse((course) => ({
       ...course,
@@ -927,6 +943,7 @@ export function useCourseActions({
     handleUpdatePlan,
     handleUpdatePlaybackSpeed,
     handleMoveVideoToDate,
+    handleClearVideoOverride,
     handleClearManualOverrides,
     handleReplanOverdueCourse,
     handleReplanAllOverdue,

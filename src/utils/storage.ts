@@ -43,6 +43,10 @@ function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
     typeof v.completedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.completedAt)
       ? v.completedAt
       : undefined;
+  const lastWatchedAt =
+    typeof v.lastWatchedAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.lastWatchedAt)
+      ? v.lastWatchedAt
+      : undefined;
 
   const youtubeId = isValidYouTubeVideoId(v.youtubeId) ? v.youtubeId : undefined;
 
@@ -56,6 +60,7 @@ function sanitizeVideo(raw: unknown, idx: number): VideoItem | null {
     watchedSeconds: completed ? durationSeconds : watchedSeconds,
     completed,
     completedAt,
+    ...(lastWatchedAt ? { lastWatchedAt } : {}),
     notes: typeof v.notes === 'string' ? v.notes.slice(0, 4000) : '',
     bookmarked: Boolean(v.bookmarked) || bookmarks.length > 0,
     ...(bookmarks.length > 0 ? { bookmarks } : {}),

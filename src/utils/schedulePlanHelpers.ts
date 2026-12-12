@@ -13,9 +13,13 @@ export interface ScheduleSummaryStats {
   remainingStudyDays: number;
   totalStudyDays: number;
   remainingEffectiveSeconds: number;
+  watchedEffectiveSeconds: number;
   totalEffectiveSeconds: number;
+  watchedPercent: number;
   remainingVideoCount: number;
 }
+
+export type ScheduleDayFilter = 'all' | 'remaining' | 'completed';
 
 export function cloneStudyPlan(plan: StudyPlanSettings): StudyPlanSettings {
   return {
@@ -76,14 +80,37 @@ export function computeScheduleSummary(
     }
   }
 
+  const watchedEffectiveSeconds = Math.max(0, totalEffectiveSeconds - remainingEffectiveSeconds);
+  const watchedPercent =
+    totalEffectiveSeconds <= 0
+      ? 0
+      : remainingVideoCount === 0
+        ? 100
+        : watchedEffectiveSeconds > 0
+          ? Math.min(99, Math.max(1, Math.round((watchedEffectiveSeconds / totalEffectiveSeconds) * 100)))
+          : 0;
+
   return {
     finishDate,
     remainingStudyDays: incompleteDays.length,
     totalStudyDays: targetSchedule.length,
     remainingEffectiveSeconds,
+    watchedEffectiveSeconds,
     totalEffectiveSeconds,
+    watchedPercent,
     remainingVideoCount,
   };
+}
+
+export function filterScheduleDays(
+  schedule: ScheduledDay[],
+  filter: ScheduleDayFilter
+): ScheduledDay[] {
+  if (filter === 'all') return schedule;
+  if (filter === 'completed') {
+    return schedule.filter((d) => d.isCompletedDay);
+  }
+  return schedule.filter((d) => !d.isCompletedDay);
 }
 
 export function buildFirstUncompletedPartMap(schedule: ScheduledDay[]): Map<string, number> {

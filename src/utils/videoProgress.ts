@@ -263,6 +263,7 @@ export function applyToggleVideoComplete(
             ...v,
             completed: nextCompleted,
             completedAt: nextCompletedAt,
+            lastWatchedAt: nextWatched > 0 ? todayIso : v.lastWatchedAt,
             watchedSeconds: nextWatched,
           };
 
@@ -361,6 +362,7 @@ export function applyToggleVideoComplete(
           ...v,
           completed: false,
           completedAt: undefined,
+          lastWatchedAt: restoredWatched > 0 ? v.lastWatchedAt : undefined,
           watchedSeconds: restoredWatched,
         };
         if (nextStack.length > 0) {
@@ -451,12 +453,21 @@ export function applyWatchedSecondsUpdate(
       const nextCompleted = v.completed || reachedEnd;
       const nextWatched = nextCompleted ? nextDuration : clamped;
       const nextCompletedAt = nextCompleted ? v.completedAt || todayIso : v.completedAt;
+      const nextLastWatchedAt =
+        nextCompleted
+          ? v.lastWatchedAt
+          : nextWatched > 0
+            ? nextWatched !== v.watchedSeconds
+              ? todayIso
+              : v.lastWatchedAt
+            : undefined;
 
       if (
         nextDuration === v.durationSeconds &&
         nextWatched === v.watchedSeconds &&
         nextCompleted === v.completed &&
-        nextCompletedAt === v.completedAt
+        nextCompletedAt === v.completedAt &&
+        nextLastWatchedAt === v.lastWatchedAt
       ) {
         return v;
       }
@@ -473,6 +484,7 @@ export function applyWatchedSecondsUpdate(
         watchedSeconds: nextWatched,
         completed: nextCompleted,
         completedAt: nextCompletedAt,
+        lastWatchedAt: nextLastWatchedAt,
       };
     });
 

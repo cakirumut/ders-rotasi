@@ -13,6 +13,7 @@ export interface VideoItem {
   watchedSeconds: number;
   completed: boolean;
   completedAt?: string; // YYYY-MM-DD
+  lastWatchedAt?: string; // YYYY-MM-DD
   notes: string;
   bookmarked?: boolean;
   bookmarks?: VideoBookmark[];
@@ -91,6 +92,9 @@ export interface ScheduledDay {
   segments: ScheduledVideoSegment[];
   rawTotalSeconds: number;
   effectiveTotalSeconds: number;
+  watchedEffectiveSeconds?: number;
+  remainingEffectiveSeconds?: number;
+  progressPercent?: number;
   completedCount: number;
   isCompletedDay: boolean;
 }

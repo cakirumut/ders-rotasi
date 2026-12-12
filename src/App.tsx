@@ -733,6 +733,7 @@ export default function App() {
                   checkedSegmentsToday={activeCourseScheduleOptions.checkedSegmentsToday}
                   onUpdatePlan={courseActions.handleUpdatePlan}
                   onMoveVideoToDate={courseActions.handleMoveVideoToDate}
+                  onClearVideoOverride={courseActions.handleClearVideoOverride}
                   onClearManualOverrides={courseActions.handleClearManualOverrides}
                   onReplanOverdue={courseActions.handleReplanOverdueCourse}
                   onToggleComplete={courseActions.handleToggleComplete}

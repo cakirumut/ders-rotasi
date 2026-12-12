@@ -7,6 +7,7 @@ import {
   buildFirstUncompletedPartMap,
   cloneStudyPlan,
   computeScheduleSummary,
+  filterScheduleDays,
 } from './schedulePlanHelpers';
 
 function makePlan(overrides: Partial<StudyPlanSettings> = {}): StudyPlanSettings {
@@ -95,6 +96,18 @@ test('computeScheduleSummary aggregates remaining effective time, counts, and fi
   assert.equal(summary.remainingVideoCount, 1);
   assert.equal(summary.totalEffectiveSeconds, 1200);
   assert.equal(summary.remainingEffectiveSeconds, 300);
+  assert.equal(summary.watchedEffectiveSeconds, 900);
+  assert.equal(summary.watchedPercent, 75);
+
+  assert.equal(filterScheduleDays(schedule, 'all').length, 2);
+  assert.deepEqual(
+    filterScheduleDays(schedule, 'completed').map((d) => d.date),
+    ['2026-12-07']
+  );
+  assert.deepEqual(
+    filterScheduleDays(schedule, 'remaining').map((d) => d.date),
+    ['2026-12-09']
+  );
 });
 
 test('buildFirstUncompletedPartMap tracks earliest incomplete split segment index per video', () => {

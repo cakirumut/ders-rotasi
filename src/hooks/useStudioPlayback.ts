@@ -467,6 +467,7 @@ export function useStudioPlayback({
   const commitSeek = useCallback(
     (targetSeconds: number) => {
       if (!video) return;
+      const prevCommittedWatched = video.completed ? displayDuration : video.watchedSeconds || 0;
       const clamped = Math.max(0, Math.min(displayDuration, Math.round(targetSeconds)));
       hasUserPositionChangeRef.current = true;
       initialSeekTargetRef.current = null;
@@ -475,22 +476,31 @@ export function useStudioPlayback({
       onUpdateWatchedSecondsRef.current(video.id, clamped);
       if (hasYouTubePlayer) {
         playerRef.current?.seekTo(clamped);
-      } else if (
-        !video.completed &&
-        !settledCompletionRef.current &&
-        shouldAutoCompleteVideo(clamped, displayDuration)
-      ) {
-        settledCompletionRef.current = true;
-        pendingPlaybackSecRef.current = 0;
-        const remainingMin = computeRemainingCompletionMinutes(
-          displayDuration,
-          initialWatchedAtMountRef.current,
-          course.plan.playbackSpeed,
-          loggedMinutesForVideoRef.current
-        );
-        if (remainingMin > 0) {
-          loggedMinutesForVideoRef.current += remainingMin;
-          onLogStudyMinutesRef.current(remainingMin);
+      } else if (!video.completed && !settledCompletionRef.current) {
+        if (shouldAutoCompleteVideo(clamped, displayDuration)) {
+          settledCompletionRef.current = true;
+          pendingPlaybackSecRef.current = 0;
+          const remainingMin = computeRemainingCompletionMinutes(
+            displayDuration,
+            initialWatchedAtMountRef.current,
+            course.plan.playbackSpeed,
+            loggedMinutesForVideoRef.current
+          );
+          if (remainingMin > 0) {
+            loggedMinutesForVideoRef.current += remainingMin;
+            onLogStudyMinutesRef.current(remainingMin);
+          }
+        } else if (clamped - prevCommittedWatched >= 60) {
+          const forwardDelta = clamped - prevCommittedWatched;
+          const mins = computeManualCompletionMinutes(
+            forwardDelta,
+            0,
+            course.plan.playbackSpeed
+          );
+          if (mins > 0) {
+            loggedMinutesForVideoRef.current += mins;
+            onLogStudyMinutesRef.current(mins);
+          }
         }
       }
     },
@@ -503,7 +513,7 @@ export function useStudioPlayback({
       const nextTarget = Math.max(0, Math.min(displayDuration, watchedSec + deltaSeconds));
       const actualDelta = nextTarget - watchedSec;
       commitSeek(nextTarget);
-      if (!video.completed && !settledCompletionRef.current && actualDelta >= 60) {
+      if (hasYouTubePlayer && !video.completed && !settledCompletionRef.current && actualDelta >= 60) {
         const mins = computeManualCompletionMinutes(
           actualDelta,
           0,
@@ -515,7 +525,7 @@ export function useStudioPlayback({
         }
       }
     },
-    [video, displayDuration, watchedSec, commitSeek, course.plan.playbackSpeed]
+    [video, displayDuration, watchedSec, commitSeek, hasYouTubePlayer, course.plan.playbackSpeed]
   );
 
   const handleReplayCurrentVideo = useCallback(() => {

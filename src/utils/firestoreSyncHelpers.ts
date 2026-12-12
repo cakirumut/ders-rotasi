@@ -130,6 +130,9 @@ function stripUndefinedVideoFields(video: VideoItem, idx: number): Record<string
   if (video.completedAt && /^\d{4}-\d{2}-\d{2}$/.test(video.completedAt)) {
     payload.completedAt = video.completedAt;
   }
+  if (video.lastWatchedAt && /^\d{4}-\d{2}-\d{2}$/.test(video.lastWatchedAt)) {
+    payload.lastWatchedAt = video.lastWatchedAt;
+  }
   if (video.bookmarked || bookmarks.length > 0) payload.bookmarked = true;
   if (bookmarks.length > 0) {
     payload.bookmarks = bookmarks.map((b) => ({
@@ -360,6 +363,7 @@ function stableCourseFingerprint(course: CoursePlaylist): string {
       watchedSeconds: v.completed ? v.durationSeconds : v.watchedSeconds,
       completed: Boolean(v.completed),
       completedAt: v.completedAt ?? null,
+      lastWatchedAt: v.lastWatchedAt ?? null,
       notes: v.notes ?? '',
       bookmarked: Boolean(v.bookmarked) || Boolean(v.bookmarks && v.bookmarks.length > 0),
       bookmarks: (v.bookmarks ?? []).map((b) => ({
@@ -839,20 +843,24 @@ function mergeVideoItemsThreeWay(
 
   let completed: boolean;
   let completedAt: string | undefined;
+  let lastWatchedAt: string | undefined;
   let watchedSeconds: number;
 
   if (localProgSame) {
     completed = Boolean(remoteV.completed);
     completedAt = remoteV.completedAt;
+    lastWatchedAt = remoteV.lastWatchedAt;
     watchedSeconds = remoteV.watchedSeconds;
   } else if (remoteProgSame) {
     completed = Boolean(localV.completed);
     completedAt = localV.completedAt;
+    lastWatchedAt = localV.lastWatchedAt;
     watchedSeconds = localV.watchedSeconds;
   } else if (localV.completed || remoteV.completed) {
     completed = true;
     watchedSeconds = durationSeconds;
     completedAt = localV.completedAt ?? remoteV.completedAt;
+    lastWatchedAt = localV.lastWatchedAt ?? remoteV.lastWatchedAt;
   } else {
     completed = false;
     completedAt = undefined;
@@ -860,6 +868,16 @@ function mergeVideoItemsThreeWay(
       durationSeconds,
       Math.max(localV.watchedSeconds || 0, remoteV.watchedSeconds || 0)
     );
+    if (watchedSeconds > 0) {
+      if (localV.lastWatchedAt && remoteV.lastWatchedAt) {
+        lastWatchedAt =
+          localV.lastWatchedAt >= remoteV.lastWatchedAt
+            ? localV.lastWatchedAt
+            : remoteV.lastWatchedAt;
+      } else {
+        lastWatchedAt = localV.lastWatchedAt ?? remoteV.lastWatchedAt;
+      }
+    }
   }
 
   // Merge notes
@@ -909,6 +927,7 @@ function mergeVideoItemsThreeWay(
     watchedSeconds: completed ? durationSeconds : Math.max(0, Math.min(durationSeconds, watchedSeconds)),
     completed,
     ...(completed && completedAt ? { completedAt } : {}),
+    ...(lastWatchedAt ? { lastWatchedAt } : {}),
     notes,
     ...(bookmarked ? { bookmarked: true } : {}),
     ...(mergedBookmarks.length > 0 ? { bookmarks: mergedBookmarks } : {}),
