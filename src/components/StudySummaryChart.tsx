@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { BarChart3, Flame, PieChart, RefreshCw, Scale } from 'lucide-react';
+import { BarChart3, PieChart, RefreshCw, Scale } from 'lucide-react';
 import type { CoursePlaylist } from '../types/study';
 import { formatDurationTurkish } from '../utils/playlistParser';
 import { useTodayIso } from '../hooks/useTodayIso';
@@ -127,13 +127,6 @@ export const StudySummaryChart = React.memo(function StudySummaryChart({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          {summary.streakDays > 0 && (
-            <div className="inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums text-primary dark:text-accent">
-              <Flame className="h-3.5 w-3.5 text-warning-ink dark:text-accent" aria-hidden="true" />
-              <span>{summary.streakDays} gün seri</span>
-            </div>
-          )}
-
           {onRebuildSummary && (
             <button
               type="button"

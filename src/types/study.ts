@@ -112,7 +112,6 @@ export interface CourseMetrics {
   totalStudyDays: number;
   todayVideos: VideoItem[];
   overdueVideos: VideoItem[];
-  streakDays: number;
 }
 
 export const DEFAULT_CATEGORIES = [

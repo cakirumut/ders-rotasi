@@ -94,7 +94,7 @@ export const SignInScreen = memo(function SignInScreen({
                 <div className="space-y-0.5">
                   <h2 className="text-sm font-semibold text-ink">Her Liste İçin Ayrı İstatistikler</h2>
                   <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
-                    Her oynatma listesi için tamamlanma yüzdesini, kalan süreyi, tahmini bitiş tarihini ve serini takip et.
+                    Her oynatma listesi için tamamlanma yüzdesini, kalan süreyi ve tahmini bitiş tarihini takip et.
                   </p>
                 </div>
               </li>

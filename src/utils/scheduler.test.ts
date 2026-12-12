@@ -4,7 +4,6 @@ import type { CoursePlaylist } from '../types/study';
 import {
   computeCourseMetrics,
   computeSchedulePaceSummary,
-  computeStudyStreak,
   computeSuggestedTargetDays,
   countStudyDaysBetween,
   generateStudySchedule,
@@ -117,7 +116,7 @@ test('generateStudySchedule preserves manualDayOverrides', () => {
   assert.deepEqual(dec10.videos.map((v) => v.id), ['v4']);
 });
 
-test('computeCourseMetrics and computeStudyStreak calculate accurate progress', () => {
+test('computeCourseMetrics calculates accurate progress', () => {
   const course = makeSampleCourse();
   const schedule = generateStudySchedule(course, '2026-12-01');
   const metrics = computeCourseMetrics(course, schedule, '2026-12-01');
@@ -130,12 +129,6 @@ test('computeCourseMetrics and computeStudyStreak calculate accurate progress', 
   assert.equal(metrics.remainingSeconds, 7800);
   assert.equal(metrics.completionPercent, 19);
   assert.equal(metrics.estimatedFinishDate, '2026-12-03');
-  assert.equal(metrics.streakDays, 1);
-
-  assert.equal(
-    computeStudyStreak(new Set(['2026-11-29', '2026-11-30', '2026-12-01']), '2026-12-01'),
-    3
-  );
 });
 
 test('partitionVideosBalanced preserves strict order and minimizes daily load variance', () => {

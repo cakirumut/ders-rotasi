@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Flame,
   FolderOpen,
   ListVideo,
   MonitorPlay,
@@ -365,18 +364,6 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
                     ? '0 dk kalan'
                     : `${formatDurationTurkish(todayStats.remainingEffectiveSeconds)} kalan`}
                 </span>
-              </span>
-
-              <span
-                data-testid="today-pill-streak"
-                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium tabular-nums whitespace-nowrap ${
-                  data.streakDays > 0
-                    ? 'border-warning-line bg-warning-soft/80 text-warning-ink'
-                    : 'border-line bg-surface text-ink-muted'
-                }`}
-              >
-                <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{data.streakDays} gün seri</span>
               </span>
             </div>
           </div>

@@ -3,7 +3,6 @@ import type { RecentWatchedEntry } from './recentWatched';
 import {
   addDaysIso,
   computeCourseMetrics,
-  computeStudyStreak,
   generateStudySchedule,
   getEffectiveVideoSeconds,
   getTodayIso,
@@ -148,7 +147,6 @@ export interface TodayDashboardOptions extends GenerateScheduleOptions {
 interface TodayDashboardData {
   todayIso: string;
   formattedDate: string;
-  streakDays: number;
   stripStartIso: string;
   stripEndIso: string;
   stripRangeLabel: string;
@@ -598,15 +596,7 @@ export function buildTodayDashboardData(
 
   const resumeTarget: TodayResumeTarget | null = resumeTargets[0] ?? null;
 
-  // Compute study streak from dailyLog (same definition as StudySummaryChart)
-  const activeDateSet = new Set<string>();
   const dailyLog = options?.dailyLog ?? {};
-  for (const [date, entry] of Object.entries(dailyLog)) {
-    if ((entry?.minutes || 0) > 0 || (entry?.completedVideos || 0) > 0) {
-      activeDateSet.add(date);
-    }
-  }
-  const streakDays = computeStudyStreak(activeDateSet, todayIso);
 
   const buildWeekStripDay = (dateIso: string): WeekStripDay => {
     const dt = parseIsoDate(dateIso);
@@ -670,7 +660,6 @@ export function buildTodayDashboardData(
   return {
     todayIso,
     formattedDate: formatTurkishFullDate(todayIso),
-    streakDays,
     stripStartIso,
     stripEndIso,
     stripRangeLabel: formatStripDateRange(stripStartIso, stripEndIso),

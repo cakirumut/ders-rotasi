@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { ExternalLink } from 'lucide-react';
 import { isValidYouTubeVideoId } from '../utils/playlistParser';
 import { resolveBufferingPlaybackStatus } from '../utils/videoProgress';
+import { YOUTUBE_TARGET_QUALITY, applyYouTube1080pQuality } from '../utils/youtubeQuality';
 
 declare global {
   interface Window {
@@ -34,6 +35,7 @@ interface YTPlayerInstance {
   setPlaybackRate(rate: number): void;
   getAvailablePlaybackRates?(): number[];
   setPlaybackQuality?(suggestedQuality: string): void;
+  setPlaybackQualityRange?(minQuality: string, maxQuality?: string): void;
   getAvailableQualityLevels?(): string[];
   getPlaybackQuality?(): string;
 }
@@ -164,6 +166,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
       const targetSec = Math.max(0, Math.round(seekRequest.seconds));
       pendingInitialSeekRef.current = 0;
       try {
+        applyYouTube1080pQuality(p);
         p.seekTo(targetSec, true);
         if (seekRequest.autoPlay) {
           p.playVideo();
@@ -223,22 +226,36 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
       pendingInitialSeekRef.current =
         initialStartRef.current >= 1 ? Math.floor(initialStartRef.current) : 0;
       let qualityForceCount = 0;
+      let startupQualityTimers: number[] = [];
+      let scheduledStartupQuality = false;
+      const mountedAtMs = Date.now();
 
-      const enforce1080pQuality = (target: YTPlayerInstance) => {
-        if (typeof target.setPlaybackQuality !== 'function') return;
+      const clearStartupQualityTimers = () => {
+        for (const id of startupQualityTimers) {
+          window.clearTimeout(id);
+        }
+        startupQualityTimers = [];
+      };
+
+      const enforce1080pQuality = (target: YTPlayerInstance): string => {
         try {
-          const available = target.getAvailableQualityLevels?.() ?? [];
-          const currentQ = target.getPlaybackQuality?.();
-          const preferredOrder = ['hd1080', 'hd720', 'large', 'medium', 'small'];
-          const desiredQuality =
-            available.length > 0
-              ? preferredOrder.find((q) => available.includes(q)) ?? 'hd1080'
-              : 'hd1080';
-          if (currentQ !== desiredQuality) {
-            target.setPlaybackQuality(desiredQuality);
-          }
+          return applyYouTube1080pQuality(target);
         } catch {
-          // ignore if player quality API is unavailable
+          return YOUTUBE_TARGET_QUALITY;
+        }
+      };
+
+      const scheduleStartupQualityEnforcement = (target: YTPlayerInstance) => {
+        if (scheduledStartupQuality) return;
+        scheduledStartupQuality = true;
+        // YouTube's adaptive bitrate engine frequently downgrades right after first PLAYING;
+        // re-pin 1080p across the initial startup window so playback opens and stays sharp.
+        for (const delayMs of [350, 1100, 2400]) {
+          const id = window.setTimeout(() => {
+            if (cancelled || playerRef.current !== target) return;
+            enforce1080pQuality(target);
+          }, delayMs);
+          startupQualityTimers.push(id);
         }
       };
 
@@ -328,8 +345,9 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                 }
               },
               onPlaybackQualityChange: (event: { data: string; target: YTPlayerInstance }) => {
-                if (cancelled || qualityForceCount >= 3) return;
-                if (event.data !== 'hd1080') {
+                if (cancelled) return;
+                const withinStartupWindow = Date.now() - mountedAtMs < 12000;
+                if (withinStartupWindow && qualityForceCount < 6 && event.data !== YOUTUBE_TARGET_QUALITY) {
                   qualityForceCount += 1;
                   enforce1080pQuality(event.target);
                 }
@@ -340,6 +358,9 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
                 const PS = window.YT.PlayerState;
                 if (state === PS.CUED || state === PS.BUFFERING || state === PS.PLAYING) {
                   enforce1080pQuality(event.target);
+                  if (state === PS.PLAYING) {
+                    scheduleStartupQualityEnforcement(event.target);
+                  }
                 }
                 let cur = 0;
                 let dur = 0;
@@ -446,6 +467,7 @@ export const YouTubeSyncPlayer = forwardRef<YouTubeSyncPlayerHandle, YouTubeSync
 
       return () => {
         cancelled = true;
+        clearStartupQualityTimers();
         stopPolling();
         if (playerRef.current) {
           try {

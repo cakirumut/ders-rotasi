@@ -15,15 +15,18 @@ import {
 import type { VideoToggleSegment } from '../utils/videoProgress';
 import { useTodayIso } from '../hooks/useTodayIso';
 import { useSchedulePlanDraft } from '../hooks/useSchedulePlanDraft';
+import { HeaderCourseSwitcher } from './HeaderCourseSwitcher';
 import { ScheduleFreeModePanel } from './schedule/ScheduleFreeModePanel';
 import { SchedulePlannerControls } from './schedule/SchedulePlannerControls';
 import { ScheduleDaysList } from './schedule/ScheduleDaysList';
 
 interface ScheduleViewProps {
   course: CoursePlaylist;
+  courses: CoursePlaylist[];
   schedule: ScheduledDay[];
   dailyLog?: ScheduleDailyLog;
   checkedSegmentsToday?: CheckedSegmentOverride[];
+  onSelectCourse: (courseId: string) => void;
   onUpdatePlan: (patch: Partial<StudyPlanSettings>, notifyMessage?: string) => void;
   onMoveVideoToDate: (videoId: string, newDateIso: string) => void;
   onClearVideoOverride?: (videoId: string) => void;
@@ -36,9 +39,11 @@ interface ScheduleViewProps {
 
 export const ScheduleView = React.memo(function ScheduleView({
   course,
+  courses,
   schedule,
   dailyLog,
   checkedSegmentsToday,
+  onSelectCourse,
   onUpdatePlan,
   onMoveVideoToDate,
   onClearVideoOverride,
@@ -130,7 +135,9 @@ export const ScheduleView = React.memo(function ScheduleView({
     return (
       <ScheduleFreeModePanel
         course={course}
+        courses={courses}
         remainingEffectiveSeconds={committedSummary.remainingEffectiveSeconds}
+        onSelectCourse={onSelectCourse}
         onOpenVideos={onOpenVideos}
         onSelectPlannedMode={handleDirectGoalModeFromFree}
       />
@@ -140,10 +147,17 @@ export const ScheduleView = React.memo(function ScheduleView({
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-            Çalışma Çizelgesi
-          </h1>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+              Çalışma Çizelgesi
+            </h1>
+            <HeaderCourseSwitcher
+              courses={courses}
+              activeCourse={course}
+              onSelectCourse={onSelectCourse}
+            />
+          </div>
           <p className="text-sm text-ink-muted mt-1">
             Yarım bıraktığın videoların izlediğin kısmı çizelgeye otomatik işlenir; ayarlarını düzenleyip{' '}
             <strong className="font-semibold text-ink-body">Programı Uygula</strong> ile güncelleyebilirsin.

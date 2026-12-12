@@ -10,7 +10,7 @@ import {
 } from './studyStats';
 import { applyStudyMinutesLog, applyToggleVideoComplete, createToggleUndoStore } from './videoProgress';
 
-test('buildStudySummary builds continuous 7-day and 30-day windows with totals, averages, and streak', () => {
+test('buildStudySummary builds continuous 7-day and 30-day windows with totals and averages', () => {
   const today = '2026-12-10';
   const dailyLog = {
     '2026-12-01': { minutes: 20, completedVideos: 1 }, // outside 7d window, inside 30d
@@ -31,7 +31,6 @@ test('buildStudySummary builds continuous 7-day and 30-day windows with totals, 
   assert.equal(weekly.avgActiveDayMinutes, 45);
   assert.equal(weekly.maxMinutes, 60);
   assert.equal(weekly.peakDay?.date, '2026-12-10');
-  assert.equal(weekly.streakDays, 3);
 
   const monthly = buildStudySummary(dailyLog, 30, today);
   assert.equal(monthly.days.length, 30);

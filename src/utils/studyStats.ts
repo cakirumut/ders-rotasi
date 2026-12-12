@@ -2,7 +2,6 @@ import type { CoursePlaylist, DailyLogEntry } from '../types/study';
 import {
   TURKISH_MONTH_SHORT,
   addDaysIso,
-  computeStudyStreak,
   formatTurkishDate,
   getEffectiveVideoSeconds,
   getTodayIso,
@@ -30,7 +29,6 @@ interface StudySummaryData {
   avgActiveDayMinutes: number;
   maxMinutes: number;
   peakDay: StudyDayPoint | null;
-  streakDays: number;
 }
 
 export interface StudyBreakdownItem {
@@ -107,13 +105,6 @@ export function buildStudySummary(
     }
   }
 
-  const activeDateSet = new Set<string>();
-  for (const [date, entry] of Object.entries(dailyLog)) {
-    if ((entry?.minutes || 0) > 0 || (entry?.completedVideos || 0) > 0) {
-      activeDateSet.add(date);
-    }
-  }
-
   return {
     rangeDays,
     days,
@@ -124,7 +115,6 @@ export function buildStudySummary(
     avgActiveDayMinutes: activeDays > 0 ? Math.round(totalMinutes / activeDays) : 0,
     maxMinutes,
     peakDay: peakDay ?? completedFallbackPeak,
-    streakDays: computeStudyStreak(activeDateSet, todayIso),
   };
 }
 

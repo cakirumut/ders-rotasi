@@ -1229,29 +1229,12 @@ export function computeSuggestedTargetDays(
 }
 
 /**
- * Computes consecutive daily study streak ending today (or yesterday if not studied yet today).
- */
-export function computeStudyStreak(
-  completedDates: Set<string>,
-  todayIso: string = getTodayIso()
-): number {
-  let streak = 0;
-  let cursor = completedDates.has(todayIso) ? todayIso : addDaysIso(todayIso, -1);
-
-  while (completedDates.has(cursor)) {
-    streak++;
-    cursor = addDaysIso(cursor, -1);
-  }
-  return streak;
-}
-
-/**
  * Computes high-level progress & timing metrics for a course.
  */
 export function computeCourseMetrics(
   course: CoursePlaylist,
   schedule: ScheduledDay[],
-  todayIso: string = getTodayIso()
+  _todayIso?: string
 ): CourseMetrics {
   const totalVideos = course.videos.length;
   let completedVideos = 0;
@@ -1260,16 +1243,11 @@ export function computeCourseMetrics(
   let remainingSeconds = 0;
   let effectiveRemainingSeconds = 0;
 
-  const completedDateSet = new Set<string>();
-
   for (const video of course.videos) {
     totalSeconds += video.durationSeconds;
     if (video.completed) {
       completedVideos++;
       completedSeconds += video.durationSeconds;
-      if (video.completedAt) {
-        completedDateSet.add(video.completedAt);
-      }
     } else {
       const clampedWatched = Math.min(video.durationSeconds, Math.max(0, video.watchedSeconds || 0));
       completedSeconds += clampedWatched;
@@ -1318,7 +1296,6 @@ export function computeCourseMetrics(
     totalStudyDays: schedule.length,
     todayVideos,
     overdueVideos,
-    streakDays: computeStudyStreak(completedDateSet, todayIso),
   };
 }
 

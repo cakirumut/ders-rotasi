@@ -2,17 +2,22 @@ import React from 'react';
 import { ListVideo } from 'lucide-react';
 import type { CoursePlaylist, StudyGoalMode } from '../../types/study';
 import { formatDurationTurkish } from '../../utils/playlistParser';
+import { HeaderCourseSwitcher } from '../HeaderCourseSwitcher';
 
 interface ScheduleFreeModePanelProps {
   course: CoursePlaylist;
+  courses: CoursePlaylist[];
   remainingEffectiveSeconds: number;
+  onSelectCourse: (courseId: string) => void;
   onOpenVideos: () => void;
   onSelectPlannedMode: (mode: Exclude<StudyGoalMode, 'free'>) => void;
 }
 
 export const ScheduleFreeModePanel = React.memo(function ScheduleFreeModePanel({
   course,
+  courses,
   remainingEffectiveSeconds,
+  onSelectCourse,
   onOpenVideos,
   onSelectPlannedMode,
 }: ScheduleFreeModePanelProps) {
@@ -21,9 +26,16 @@ export const ScheduleFreeModePanel = React.memo(function ScheduleFreeModePanel({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-          Çalışma Çizelgesi
-        </h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+            Çalışma Çizelgesi
+          </h1>
+          <HeaderCourseSwitcher
+            courses={courses}
+            activeCourse={course}
+            onSelectCourse={onSelectCourse}
+          />
+        </div>
         <p className="text-sm text-ink-muted mt-1">
           Bu oynatma listesi şu anda Serbest Çalışma modunda takip ediliyor.
         </p>

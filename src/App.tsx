@@ -584,8 +584,6 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0">
         <AppHeader
           activeView={activeView}
-          activeCourses={activeCourses}
-          activeCourse={activeCourse}
           sidebarOpen={overlays.sidebarOpen}
           sidebarToggleBtnRef={overlays.sidebarToggleBtnRef}
           pomodoroOpen={overlays.pomodoroOpen}
@@ -599,7 +597,6 @@ export default function App() {
           isRestoringBackup={cloud.isRestoringBackup}
           settingsOpen={overlays.settingsOpen}
           onToggleSidebar={handleToggleSidebar}
-          onSelectCourse={handleSelectCourse}
           onOpenPomodoro={overlays.handleOpenPomodoro}
           onOpenSettings={overlays.handleOpenSettings}
         />
@@ -728,9 +725,11 @@ export default function App() {
               {activeView === 'schedule' && (
                 <ScheduleView
                   course={activeCourse}
+                  courses={activeCourses}
                   schedule={schedule}
                   dailyLog={activeCourseScheduleOptions.dailyLog}
                   checkedSegmentsToday={activeCourseScheduleOptions.checkedSegmentsToday}
+                  onSelectCourse={handleSelectCourse}
                   onUpdatePlan={courseActions.handleUpdatePlan}
                   onMoveVideoToDate={courseActions.handleMoveVideoToDate}
                   onClearVideoOverride={courseActions.handleClearVideoOverride}
@@ -745,7 +744,9 @@ export default function App() {
               {activeView === 'videos' && (
                 <VideoListView
                   course={activeCourse}
+                  courses={activeCourses}
                   schedule={schedule}
+                  onSelectCourse={handleSelectCourse}
                   onToggleComplete={courseActions.handleToggleComplete}
                   onToggleBookmark={courseActions.handleToggleBookmark}
                   onDeleteVideo={courseActions.handleRequestDeleteVideo}
@@ -758,10 +759,12 @@ export default function App() {
               {activeView === 'studio' && (
                 <StudioView
                   course={activeCourse}
+                  courses={activeCourses}
                   schedule={schedule}
                   todayIso={todayIso}
                   activeVideoId={activeVideoId}
                   seekRequest={studioSeekRequest}
+                  onSelectCourse={handleSelectCourse}
                   onSelectVideo={handleSelectVideoInStudio}
                   onToggleComplete={courseActions.handleToggleComplete}
                   onToggleBookmark={courseActions.handleToggleBookmark}

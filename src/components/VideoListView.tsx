@@ -20,10 +20,13 @@ import {
 import { formatTurkishShortDate, getEffectiveVideoSeconds } from '../utils/scheduler';
 import { MAX_VIDEOS_PER_COURSE } from '../utils/storage';
 import { getPrimaryBookmarkSeconds, isVideoBookmarked } from '../utils/videoBookmarks';
+import { HeaderCourseSwitcher } from './HeaderCourseSwitcher';
 
 interface VideoListViewProps {
   course: CoursePlaylist;
+  courses: CoursePlaylist[];
   schedule: ScheduledDay[];
+  onSelectCourse: (courseId: string) => void;
   onToggleComplete: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
   onDeleteVideo: (videoId: string) => void;
@@ -36,7 +39,9 @@ type StatusFilter = 'all' | 'pending' | 'completed' | 'bookmarked';
 
 export const VideoListView = React.memo(function VideoListView({
   course,
+  courses,
   schedule,
+  onSelectCourse,
   onToggleComplete,
   onToggleBookmark,
   onDeleteVideo,
@@ -200,10 +205,17 @@ export const VideoListView = React.memo(function VideoListView({
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
-            Video Listesi
-          </h1>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+              Video Listesi
+            </h1>
+            <HeaderCourseSwitcher
+              courses={courses}
+              activeCourse={course}
+              onSelectCourse={onSelectCourse}
+            />
+          </div>
           <p className="text-sm text-ink-muted mt-1 tabular-nums">
             {courseCategoryLabel} · {counts.all} video · {counts.completed}/{counts.all} tamamlandı
             {counts.pending > 0

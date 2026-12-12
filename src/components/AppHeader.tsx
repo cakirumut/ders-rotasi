@@ -1,10 +1,9 @@
 import React, { memo } from 'react';
 import { Menu } from 'lucide-react';
-import type { ActiveView, CoursePlaylist } from '../types/study';
+import type { ActiveView } from '../types/study';
 import type { GoogleAccountProfile } from '../utils/googleAuth';
 import type { SettingsSectionId } from '../utils/settingsDrawer';
 import type { UsePomodoroTimerResult } from '../hooks/usePomodoroTimer';
-import { HeaderCourseSwitcher } from './HeaderCourseSwitcher';
 import { PomodoroHeaderBadge } from './PomodoroHeaderBadge';
 import { PWAInstallButton } from './PWAInstallButton';
 import { UserProfileMenu, type CloudSyncStatus } from './UserProfileMenu';
@@ -20,8 +19,6 @@ const VIEW_LABELS: Record<ActiveView, string> = {
 
 interface AppHeaderProps {
   activeView: ActiveView;
-  activeCourses: CoursePlaylist[];
-  activeCourse: CoursePlaylist | null;
   sidebarOpen: boolean;
   sidebarToggleBtnRef: React.RefObject<HTMLButtonElement | null>;
   pomodoroOpen: boolean;
@@ -35,15 +32,12 @@ interface AppHeaderProps {
   isRestoringBackup: boolean;
   settingsOpen: boolean;
   onToggleSidebar: () => void;
-  onSelectCourse: (courseId: string) => void;
   onOpenPomodoro: () => void;
   onOpenSettings: (section?: SettingsSectionId, opener?: HTMLElement | null) => void;
 }
 
 export const AppHeader = memo(function AppHeader({
   activeView,
-  activeCourses,
-  activeCourse,
   sidebarOpen,
   sidebarToggleBtnRef,
   pomodoroOpen,
@@ -57,7 +51,6 @@ export const AppHeader = memo(function AppHeader({
   isRestoringBackup,
   settingsOpen,
   onToggleSidebar,
-  onSelectCourse,
   onOpenPomodoro,
   onOpenSettings,
 }: AppHeaderProps) {
@@ -80,24 +73,6 @@ export const AppHeader = memo(function AppHeader({
           <span className="font-semibold sm:font-medium text-ink sm:text-ink-muted whitespace-nowrap shrink-0">
             {VIEW_LABELS[activeView]}
           </span>
-          {activeCourse &&
-            activeView !== 'home' &&
-            activeView !== 'playlists' &&
-            activeView !== 'tools' && (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="hidden sm:inline text-line-strong dark:text-brand-navy"
-                >
-                  /
-                </span>
-                <HeaderCourseSwitcher
-                  courses={activeCourses}
-                  activeCourse={activeCourse}
-                  onSelectCourse={onSelectCourse}
-                />
-              </>
-            )}
         </nav>
       </div>
 

@@ -18,6 +18,7 @@ import type {
   BookmarkComposerState,
   EditingBookmarkState,
 } from './studio/StudioBookmarksPanel';
+import { HeaderCourseSwitcher } from './HeaderCourseSwitcher';
 import { StudioPlayerPane, type StudioPomodoroStatus } from './studio/StudioPlayerPane';
 import { StudioCourseQueue, type StudioQueueFilter } from './studio/StudioCourseQueue';
 
@@ -25,10 +26,12 @@ export type { StudioPendingFlush, StudioSeekRequest };
 
 interface StudioViewProps {
   course: CoursePlaylist;
+  courses: CoursePlaylist[];
   schedule?: ScheduledDay[];
   todayIso?: string;
   activeVideoId: string | null;
   seekRequest?: StudioSeekRequest | null;
+  onSelectCourse: (courseId: string) => void;
   onSelectVideo: (videoId: string) => void;
   onToggleComplete: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
@@ -55,10 +58,12 @@ interface StudioViewProps {
 
 export const StudioView = React.memo(function StudioView({
   course,
+  courses,
   schedule = [],
   todayIso,
   activeVideoId,
   seekRequest,
+  onSelectCourse,
   onSelectVideo,
   onToggleComplete,
   onToggleBookmark,
@@ -140,10 +145,22 @@ export const StudioView = React.memo(function StudioView({
 
   if (!video) {
     return (
-      <div className="rounded-xl border border-line bg-surface p-12 text-center">
-        <p className="text-sm text-ink-body">
-          Çalışmak için oynatma listende en az bir video bulunmalıdır.
-        </p>
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-ink">
+            Çalışma Ortamı
+          </h1>
+          <HeaderCourseSwitcher
+            courses={courses}
+            activeCourse={course}
+            onSelectCourse={onSelectCourse}
+          />
+        </div>
+        <div className="rounded-xl border border-line bg-surface p-12 text-center">
+          <p className="text-sm text-ink-body">
+            Çalışmak için oynatma listende en az bir video bulunmalıdır.
+          </p>
+        </div>
       </div>
     );
   }
@@ -208,31 +225,43 @@ export const StudioView = React.memo(function StudioView({
 
   return (
     <div className="space-y-6">
-      {/* Studio Top Strip: Lesson Info, Layout Mode & Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted font-mono tabular-nums">
-            <span>
-              Video {activeIndex + 1} / {course.videos.length}
+      {/* Studio Top Strip: View Title + Course Switcher, Lesson Info & Controls */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span className="font-display text-2xl font-bold tracking-tight text-ink">
+              Çalışma Ortamı
             </span>
-            <span aria-hidden="true">·</span>
-            <span>Süre {formatDurationClock(playback.displayDuration)}</span>
-            {course.plan.playbackSpeed !== 1 && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {course.plan.playbackSpeed}x: {formatDurationTurkish(effSec)}
-                </span>
-              </>
-            )}
-            <span aria-hidden="true">·</span>
-            <span>
-              Liste: {completedTotalCount}/{course.videos.length} bitti
-            </span>
+            <HeaderCourseSwitcher
+              courses={courses}
+              activeCourse={course}
+              onSelectCourse={onSelectCourse}
+            />
           </div>
-          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-ink mt-1 truncate">
-            {video.title}
-          </h1>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted font-mono tabular-nums">
+              <span>
+                Video {activeIndex + 1} / {course.videos.length}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Süre {formatDurationClock(playback.displayDuration)}</span>
+              {course.plan.playbackSpeed !== 1 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {course.plan.playbackSpeed}x: {formatDurationTurkish(effSec)}
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span>
+                Liste: {completedTotalCount}/{course.videos.length} bitti
+              </span>
+            </div>
+            <h1 className="font-display text-lg sm:text-xl font-bold tracking-tight text-ink mt-1 truncate">
+              {video.title}
+            </h1>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">

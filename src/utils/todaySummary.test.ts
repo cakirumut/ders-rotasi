@@ -512,9 +512,6 @@ test('buildTodayDashboardData starts the 7-day strip on today by default and sup
   assert.equal(defaultByDate.get(fri)?.items.length, 1);
   assert.equal(defaultByDate.get(fri)?.items[0].video.id, 'v-fri');
 
-  // Streak covers Wed + Thu = 2 consecutive days
-  assert.equal(summary.streakDays, 2);
-
   // 2. Navigating backward by 7 days shows older days (Dec 3 .. Dec 9) while keeping selectedDay accurate
   const prevStripStart = addDaysIso(today, -7); // 2026-12-03
   const prevWindowSummary = buildTodayDashboardData([course], course.id, today, {
