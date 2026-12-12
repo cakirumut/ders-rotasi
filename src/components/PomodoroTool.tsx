@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
-import { Coffee, Timer, Video, X } from 'lucide-react';
+import { ArrowLeft, Coffee, Video } from 'lucide-react';
 import type { CoursePlaylist } from '../types/study';
 import type { UsePomodoroTimerResult } from '../hooks/usePomodoroTimer';
 import { usePomodoroCourseSelection } from '../hooks/usePomodoroCourseSelection';
@@ -11,8 +11,7 @@ import { PomodoroCourseVideoPicker } from './pomodoro/PomodoroCourseVideoPicker'
 import { PomodoroSettingsAccordion } from './pomodoro/PomodoroSettingsAccordion';
 
 interface PomodoroToolProps {
-  open: boolean;
-  onClose: () => void;
+  onBackToTools: () => void;
   timer: UsePomodoroTimerResult;
   courses: CoursePlaylist[];
   activeCourseId: string | null;
@@ -23,8 +22,7 @@ interface PomodoroToolProps {
 }
 
 export const PomodoroTool = memo(function PomodoroTool({
-  open,
-  onClose,
+  onBackToTools,
   timer,
   courses,
   activeCourseId,
@@ -33,9 +31,6 @@ export const PomodoroTool = memo(function PomodoroTool({
   courseTodayMinutes,
   onOpenVideoInStudio,
 }: PomodoroToolProps) {
-  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
-
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [settingsExpanded, setSettingsExpanded] = useState(false);
   const [announcement, setAnnouncement] = useState('');
@@ -63,7 +58,7 @@ export const PomodoroTool = memo(function PomodoroTool({
     handleSelectCourse,
     handleSelectResumeTarget,
   } = usePomodoroCourseSelection({
-    open,
+    open: true,
     timer,
     courses,
     activeCourseId,
@@ -71,34 +66,6 @@ export const PomodoroTool = memo(function PomodoroTool({
     checkedSegmentsToday,
     courseTodayMinutes,
   });
-
-  // Focus management on open/close
-  useEffect(() => {
-    if (!open) return;
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const rafId = window.requestAnimationFrame(() => {
-      closeButtonRef.current?.focus();
-    });
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      if (previousFocusRef.current && document.contains(previousFocusRef.current)) {
-        previousFocusRef.current.focus();
-      }
-    };
-  }, [open]);
-
-  // Escape closes panel (unless reset confirm modal is open)
-  useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !confirmResetOpen) {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [open, confirmResetOpen, onClose]);
 
   // Screen reader announcement strictly on phase/status transitions (never per-second)
   const prevStateSigRef = useRef<string>('');
@@ -143,8 +110,6 @@ export const PomodoroTool = memo(function PomodoroTool({
     timer.breakKind,
   ]);
 
-  if (!open) return null;
-
   const todayRemainingPomodoros = countRemainingPomodoros(
     todayData.todayStats.remainingEffectiveSeconds,
     timer.settings.focusMinutes
@@ -177,184 +142,160 @@ export const PomodoroTool = memo(function PomodoroTool({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pomodoro-tool-title"
-      data-testid="pomodoro-tool-panel"
-      className="fixed inset-0 z-50 flex flex-col bg-page text-ink overflow-hidden"
-    >
+    <div className="space-y-6" data-testid="pomodoro-tool-panel">
       {/* Screen-reader live region updated strictly on phase/status transitions */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </div>
 
-      {/* Top Panel Header */}
-      <header className="shrink-0 bg-surface border-b border-line px-4 sm:px-6 lg:px-8 py-3">
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-tint text-primary dark:text-accent">
-              <Timer className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div className="min-w-0">
-              <h2
-                id="pomodoro-tool-title"
-                className="font-display text-lg sm:text-xl font-bold text-ink truncate"
-              >
-                Odak Sayacı
-              </h2>
-              <p className="text-xs text-ink-muted truncate">
-                Video sürelerine uyarlı akıllı pomodoro sayacı
-              </p>
-            </div>
-          </div>
+      {/* Full-page Header matching other tools */}
+      <section className="pb-3.5 border-b border-line space-y-2">
+        <button
+          type="button"
+          onClick={onBackToTools}
+          data-testid="pomodoro-back-to-tools"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary dark:text-accent hover:underline"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Araçlara Dön</span>
+        </button>
 
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Odak sayacını kapat"
-            className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center gap-1.5 rounded-xl border border-line-strong bg-surface px-3 text-xs font-semibold text-ink-body hover:bg-surface-hover hover:text-ink transition-colors shrink-0"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Kapat</span>
-          </button>
+        <h1
+          id="pomodoro-tool-title"
+          className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink"
+        >
+          Pomodoro
+        </h1>
+      </section>
+
+      {/* Daily Summary Strip */}
+      <section
+        aria-label="Günlük pomodoro özeti"
+        className="rounded-xl border border-line bg-surface p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="space-y-1">
+          <p className="text-sm sm:text-base font-semibold text-ink tabular-nums">
+            Bugün ≈ {todayRemainingPomodoros} pomodoro kaldı
+          </p>
+          {todayData.overdueRemainingEffectiveSeconds > 0 && (
+            <p className="text-xs font-medium text-warning-ink tabular-nums">
+              +{overdueRemainingPomodoros} pomodoro gecikmiş
+            </p>
+          )}
         </div>
-      </header>
 
-      {/* Main Scrollable Workspace */}
-      <div className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6">
-        <div className="max-w-5xl mx-auto space-y-5">
-          {/* Daily Summary Strip */}
-          <section
-            aria-label="Günlük pomodoro özeti"
-            className="rounded-2xl border border-line bg-surface p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-          >
-            <div className="space-y-1">
-              <p className="text-sm sm:text-base font-semibold text-ink tabular-nums">
-                Bugün ≈ {todayRemainingPomodoros} pomodoro kaldı
-              </p>
-              {todayData.overdueRemainingEffectiveSeconds > 0 && (
-                <p className="text-xs font-medium text-warning-ink tabular-nums">
-                  +{overdueRemainingPomodoros} pomodoro gecikmiş
-                </p>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <div
-                className="flex items-center gap-2"
-                aria-label={`Uzun mola döngüsü: ${cycleFilled} / ${cycleTotal} blok`}
-              >
-                {Array.from({ length: cycleTotal }).map((_, idx) => {
-                  const filled = idx < cycleFilled;
-                  return (
-                    <span
-                      key={idx}
-                      aria-hidden="true"
-                      className={`h-3.5 w-3.5 rounded-full border transition-colors motion-reduce:transition-none ${
-                        filled
-                          ? 'bg-primary border-primary dark:bg-accent dark:border-accent'
-                          : 'bg-surface-hover border-line-strong'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-              <span className="text-xs font-medium text-ink-muted tabular-nums">
-                {timer.completedBlocks} odak tamamlandı
-              </span>
-            </div>
-          </section>
-
-          {/* Mode Switcher */}
+        <div className="flex flex-wrap items-center gap-3">
           <div
-            role="group"
-            aria-label="Odak sayacı modu"
-            className="grid grid-cols-2 gap-2 rounded-2xl border border-line bg-surface p-1.5"
+            className="flex items-center gap-2"
+            aria-label={`Uzun mola döngüsü: ${cycleFilled} / ${cycleTotal} blok`}
           >
-            <button
-              type="button"
-              aria-pressed={modeTab === 'video'}
-              onClick={() => setModeTab('video')}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
-                modeTab === 'video'
-                  ? 'bg-primary text-on-primary shadow-xs'
-                  : 'text-ink-body hover:bg-surface-hover hover:text-ink'
-              }`}
-            >
-              <Video className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Video modu</span>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={modeTab === 'free'}
-              onClick={() => setModeTab('free')}
-              className={`min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
-                modeTab === 'free'
-                  ? 'bg-primary text-on-primary shadow-xs'
-                  : 'text-ink-body hover:bg-surface-hover hover:text-ink'
-              }`}
-            >
-              <Coffee className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>Serbest odak</span>
-            </button>
+            {Array.from({ length: cycleTotal }).map((_, idx) => {
+              const filled = idx < cycleFilled;
+              return (
+                <span
+                  key={idx}
+                  aria-hidden="true"
+                  className={`h-3.5 w-3.5 rounded-full border transition-colors motion-reduce:transition-none ${
+                    filled
+                      ? 'bg-primary border-primary dark:bg-accent dark:border-accent'
+                      : 'bg-surface-hover border-line-strong'
+                  }`}
+                />
+              );
+            })}
           </div>
+          <span className="text-xs font-medium text-ink-muted tabular-nums">
+            {timer.completedBlocks} odak tamamlandı
+          </span>
+        </div>
+      </section>
 
-          {/* Main Grid: Timer Card + Mode / Video Picker */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <PomodoroTimerCard
-              timer={timer}
-              modeTab={modeTab}
-              selectedCandidate={selectedCandidate}
-              selectedVideoSummary={selectedVideoSummary}
-              activeTimerTargetInfo={activeTimerTargetInfo}
-              onPrimaryStart={handlePrimaryStart}
-              onRequestReset={() => setConfirmResetOpen(true)}
-            />
+      {/* Mode Switcher */}
+      <div
+        role="group"
+        aria-label="Pomodoro modu"
+        className="grid grid-cols-2 gap-2 rounded-xl border border-line bg-surface p-1.5"
+      >
+        <button
+          type="button"
+          aria-pressed={modeTab === 'video'}
+          onClick={() => setModeTab('video')}
+          className={`min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
+            modeTab === 'video'
+              ? 'bg-primary text-on-primary shadow-xs'
+              : 'text-ink-body hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <Video className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Video modu</span>
+        </button>
 
-            <div className="lg:col-span-6 space-y-5">
-              <PomodoroCourseVideoPicker
-                modeTab={modeTab}
-                timer={timer}
-                activeCourseId={activeCourseId}
-                resumeTarget={todayData.resumeTarget}
-                coursesWithRemaining={coursesWithRemaining}
-                filteredCourses={filteredCourses}
-                courseSearch={courseSearch}
-                onCourseSearchChange={setCourseSearch}
-                selectedCourseSummary={selectedCourseSummary}
-                selectedCourseVideos={selectedCourseVideos}
-                filteredCourseVideos={filteredCourseVideos}
-                selectedCandidate={selectedCandidate}
-                selectedVideoSummary={selectedVideoSummary}
-                videoSearch={videoSearch}
-                onVideoSearchChange={setVideoSearch}
-                videoFilter={videoFilter}
-                onVideoFilterChange={setVideoFilter}
-                onSwitchMode={setModeTab}
-                onSelectCourse={handleSelectCourse}
-                onBackToCourses={() => setSelectedCourseId(null)}
-                onSelectResumeTarget={handleSelectResumeTarget}
-                onSelectVideoKey={setSelectedVideoKey}
-                onOpenVideoInStudio={onOpenVideoInStudio}
-              />
+        <button
+          type="button"
+          aria-pressed={modeTab === 'free'}
+          onClick={() => setModeTab('free')}
+          className={`min-h-[40px] inline-flex items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition-colors motion-reduce:transition-none ${
+            modeTab === 'free'
+              ? 'bg-primary text-on-primary shadow-xs'
+              : 'text-ink-body hover:bg-surface-hover hover:text-ink'
+          }`}
+        >
+          <Coffee className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>Serbest odak</span>
+        </button>
+      </div>
 
-              <PomodoroSettingsAccordion
-                expanded={settingsExpanded}
-                onToggleExpanded={() => setSettingsExpanded((prev) => !prev)}
-                settings={timer.settings}
-                onUpdateSettings={timer.updateSettings}
-              />
-            </div>
-          </div>
+      {/* Main Grid: Timer Card + Mode / Video Picker */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <PomodoroTimerCard
+          timer={timer}
+          modeTab={modeTab}
+          selectedCandidate={selectedCandidate}
+          selectedVideoSummary={selectedVideoSummary}
+          activeTimerTargetInfo={activeTimerTargetInfo}
+          onPrimaryStart={handlePrimaryStart}
+          onRequestReset={() => setConfirmResetOpen(true)}
+        />
+
+        <div className="lg:col-span-6 space-y-5">
+          <PomodoroCourseVideoPicker
+            modeTab={modeTab}
+            timer={timer}
+            activeCourseId={activeCourseId}
+            resumeTarget={todayData.resumeTarget}
+            coursesWithRemaining={coursesWithRemaining}
+            filteredCourses={filteredCourses}
+            courseSearch={courseSearch}
+            onCourseSearchChange={setCourseSearch}
+            selectedCourseSummary={selectedCourseSummary}
+            selectedCourseVideos={selectedCourseVideos}
+            filteredCourseVideos={filteredCourseVideos}
+            selectedCandidate={selectedCandidate}
+            selectedVideoSummary={selectedVideoSummary}
+            videoSearch={videoSearch}
+            onVideoSearchChange={setVideoSearch}
+            videoFilter={videoFilter}
+            onVideoFilterChange={setVideoFilter}
+            onSwitchMode={setModeTab}
+            onSelectCourse={handleSelectCourse}
+            onBackToCourses={() => setSelectedCourseId(null)}
+            onSelectResumeTarget={handleSelectResumeTarget}
+            onSelectVideoKey={setSelectedVideoKey}
+            onOpenVideoInStudio={onOpenVideoInStudio}
+          />
+
+          <PomodoroSettingsAccordion
+            expanded={settingsExpanded}
+            onToggleExpanded={() => setSettingsExpanded((prev) => !prev)}
+            settings={timer.settings}
+            onUpdateSettings={timer.updateSettings}
+          />
         </div>
       </div>
 
       <ConfirmActionModal
         open={confirmResetOpen}
-        title="Odak Sayacını Sıfırla"
+        title="Pomodoro Sayacını Sıfırla"
         description="Mevcut odak veya mola oturumu sıfırlanacak ve sayaç başlangıç durumuna dönecek. Devam etmek istiyor musun?"
         confirmLabel="Sıfırla"
         tone="warning"

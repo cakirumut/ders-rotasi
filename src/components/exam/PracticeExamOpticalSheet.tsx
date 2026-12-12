@@ -4,7 +4,6 @@ import {
   Check,
   Clock,
   Flag,
-  Keyboard,
   Pause,
   Play,
   Send,
@@ -65,16 +64,33 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
     [deferredKeyRaw]
   );
 
-  // Tick timer every second when running and not entering deferred key
+  // Wall-clock accurate timer (prevents drift when switching browser tabs)
   const timerActive = !session.paused && finishPanelMode !== 'deferred-key';
   useEffect(() => {
     if (!timerActive) return;
-    const id = window.setInterval(() => {
+    let lastMs = Date.now();
+    const syncElapsed = () => {
+      const now = Date.now();
+      const deltaSec = Math.floor((now - lastMs) / 1000);
+      if (deltaSec <= 0) return;
+      lastMs += deltaSec * 1000;
       onUpdateSession((prev) =>
-        prev && !prev.paused ? { ...prev, elapsedSeconds: prev.elapsedSeconds + 1 } : prev
+        prev && !prev.paused
+          ? { ...prev, elapsedSeconds: Math.min(86400, prev.elapsedSeconds + deltaSec) }
+          : prev
       );
-    }, 1000);
-    return () => window.clearInterval(id);
+    };
+    const id = window.setInterval(syncElapsed, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncElapsed();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [timerActive, onUpdateSession]);
 
   const visibleIndices = useMemo(() => {
@@ -131,7 +147,20 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
     onUpdateSession((prev) => (prev ? { ...prev, paused: !prev.paused } : prev));
   }, [onUpdateSession]);
 
-  // Keyboard shortcuts for fast optical entry
+  // Keep latest values in refs so keydown listener binds once without churn
+  const keyNavRef = useRef({
+    activeIndex,
+    visibleIndices,
+    finishPanelMode,
+    questionCount: session.questionCount,
+  });
+  keyNavRef.current = {
+    activeIndex,
+    visibleIndices,
+    finishPanelMode,
+    questionCount: session.questionCount,
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -145,60 +174,75 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
       ) {
         return;
       }
-      if (finishPanelMode === 'deferred-key') return;
+
+      const {
+        activeIndex: curIdx,
+        visibleIndices: vis,
+        finishPanelMode: panelMode,
+        questionCount: totalQ,
+      } = keyNavRef.current;
+      if (panelMode === 'deferred-key' || vis.length === 0) return;
+
+      const curPos = vis.indexOf(curIdx);
+      const effectiveIdx = curPos >= 0 ? curIdx : vis[0];
+      const effectivePos = curPos >= 0 ? curPos : 0;
 
       const key = e.key.toUpperCase();
       if (key === 'A' || key === 'B' || key === 'C' || key === 'D' || key === 'E') {
         e.preventDefault();
         const letter = key as ExamOptionLetter;
-        const currentIdx = Math.min(Math.max(0, activeIndex), session.questionCount - 1);
+        const clampedIdx = Math.min(Math.max(0, effectiveIdx), totalQ - 1);
         onUpdateSession((prev) => {
           if (!prev) return prev;
           const nextAnswers = [...prev.answers];
-          nextAnswers[currentIdx] = nextAnswers[currentIdx] === letter ? null : letter;
+          nextAnswers[clampedIdx] = nextAnswers[clampedIdx] === letter ? null : letter;
           return { ...prev, answers: nextAnswers };
         });
-        if (currentIdx + 1 < session.questionCount) {
-          setActiveIndex(currentIdx + 1);
+        if (effectivePos + 1 < vis.length) {
+          setActiveIndex(vis[effectivePos + 1]);
         }
         return;
       }
 
       if (key === 'F') {
         e.preventDefault();
-        toggleFlag(activeIndex);
+        toggleFlag(effectiveIdx);
         return;
       }
 
       if (e.key === 'Backspace' || e.key === 'Delete') {
         e.preventDefault();
-        clearAnswer(activeIndex);
+        clearAnswer(effectiveIdx);
         return;
       }
 
-      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setActiveIndex((prev) => Math.min(session.questionCount - 1, prev + 1));
+        setActiveIndex(vis[Math.min(vis.length - 1, effectivePos + 1)]);
         return;
       }
 
-      if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setActiveIndex((prev) => Math.max(0, prev - 1));
+        setActiveIndex(vis[Math.max(0, effectivePos - 1)]);
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setActiveIndex(vis[Math.min(vis.length - 1, effectivePos + 10)]);
+        return;
+      }
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setActiveIndex(vis[Math.max(0, effectivePos - 10)]);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [
-    activeIndex,
-    clearAnswer,
-    finishPanelMode,
-    onUpdateSession,
-    session.optionCount,
-    session.questionCount,
-    toggleFlag,
-  ]);
+  }, [clearAnswer, onUpdateSession, toggleFlag]);
 
   const completeWithAnswerKey = useCallback(
     (finalAnswerKey: string) => {
@@ -239,6 +283,14 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
 
     completeWithAnswerKey(session.answerKey);
   };
+
+  const questionColumns = useMemo(() => {
+    const cols: number[][] = [];
+    for (let i = 0; i < visibleIndices.length; i += 10) {
+      cols.push(visibleIndices.slice(i, i + 10));
+    }
+    return cols;
+  }, [visibleIndices]);
 
   const progressRatio = Math.min(100, Math.round((answeredCount / session.questionCount) * 100));
   const timeProgressRatio = Math.min(100, Math.round((session.elapsedSeconds / targetSeconds) * 100));
@@ -356,9 +408,7 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
           role="status"
           className="rounded-xl border border-warning-line bg-warning-soft px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-warning-ink"
         >
-          <span className="font-medium">
-            Sınav duraklatıldı — süre şu an işlemiyor. Hazır olduğunda devam edebilirsin.
-          </span>
+          <span className="font-medium">Sınav duraklatıldı.</span>
           <button
             type="button"
             onClick={togglePause}
@@ -379,13 +429,11 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
         >
           <div className="flex items-start gap-2.5 text-warning-ink">
             <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               <p className="font-display text-sm font-bold">
                 {blankCount} soru boş bırakıldı
               </p>
-              <p className="text-xs leading-relaxed">
-                Sınavı bu şekilde bitirip değerlendirmek istiyor musun, yoksa önce boş sorulara göz atmak mı istersin?
-              </p>
+              <p className="text-xs">Sınavı bu şekilde bitirmek istiyor musun?</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -396,7 +444,7 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-on-primary hover:bg-primary-hover"
             >
               <Check className="h-4 w-4" aria-hidden="true" />
-              <span>Evet, Sınavı Bitir</span>
+              <span>Evet, Bitir</span>
             </button>
             <button
               type="button"
@@ -406,14 +454,14 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
               }}
               className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-warning-line bg-surface px-3.5 py-2 text-xs font-semibold text-ink hover:bg-surface-hover"
             >
-              <span>Boş Soruları Göster ({blankCount})</span>
+              <span>Boşları Göster ({blankCount})</span>
             </button>
             <button
               type="button"
               onClick={() => setFinishPanelMode('none')}
               className="inline-flex min-h-[38px] items-center rounded-lg px-3 py-2 text-xs font-medium text-ink-muted hover:text-ink"
             >
-              Çözmeye Devam Et
+              Vazgeç
             </button>
           </div>
         </div>
@@ -427,11 +475,10 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
         >
           <div className="space-y-1">
             <h3 className="font-display text-base font-bold text-ink">
-              Cevap Anahtarını Gir ve Sınavı Puanla
+              Cevap Anahtarını Gir
             </h3>
             <p className="text-xs text-ink-muted">
-              Süre duraklatıldı. Bu sınav için tam olarak{' '}
-              <strong className="text-ink font-mono">{session.questionCount}</strong> cevaplık anahtarı yapıştır (ör. ABCDEDBA... veya 1-A 2-B 3-C).
+              <strong className="text-ink font-mono">{session.questionCount}</strong> soruluk cevap anahtarını yapıştır.
             </p>
           </div>
 
@@ -518,11 +565,6 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] text-ink-muted">
-          <span className="hidden md:inline-flex items-center gap-1.5">
-            <Keyboard className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>A–E işaretle · ↑↓ geçiş · F bayrak · Backspace sil</span>
-          </span>
-
           {confirmCancel ? (
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-danger-line bg-surface px-2.5 py-1 text-xs">
               <span className="text-danger-ink font-medium">Sınav iptal edilsin mi?</span>
@@ -576,79 +618,105 @@ export const PracticeExamOpticalSheet = React.memo(function PracticeExamOpticalS
       ) : (
         <section
           aria-label="Optik cevap formu"
-          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5"
+          data-testid="optical-columns-grid"
+          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start"
         >
-          {visibleIndices.map((idx) => {
-            const selected = session.answers[idx];
-            const isFlagged = flaggedSet.has(idx);
-            const isFocused = activeIndex === idx;
-            const qNum = String(idx + 1).padStart(2, '0');
-
+          {questionColumns.map((colIndices, colIdx) => {
+            const firstNum = colIndices[0] + 1;
+            const lastNum = colIndices[colIndices.length - 1] + 1;
+            const rangeLabel =
+              firstNum === lastNum
+                ? `Soru ${String(firstNum).padStart(2, '0')}`
+                : `${String(firstNum).padStart(2, '0')} – ${String(lastNum).padStart(2, '0')}`;
             return (
               <div
-                key={idx}
-                data-testid={`optical-row-${idx + 1}`}
-                onClick={() => setActiveIndex(idx)}
-                className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors ${
-                  isFocused
-                    ? 'border-primary bg-surface ring-1 ring-primary/25'
-                    : isFlagged
-                      ? 'border-warning-line bg-warning-soft/35'
-                      : 'border-line bg-surface hover:border-line-strong'
-                }`}
+                key={colIdx}
+                data-testid={`optical-column-${colIdx + 1}`}
+                className="flex flex-col gap-2 rounded-xl border border-line/80 bg-surface/55 dark:bg-surface/40 p-2.5"
               >
-                <span
-                  className={`font-mono text-xs font-bold tabular-nums w-7 shrink-0 text-right ${
-                    selected ? 'text-primary dark:text-accent' : 'text-ink-muted'
-                  }`}
-                >
-                  {qNum}.
-                </span>
-
-                <div className="flex items-center gap-1.5 sm:gap-2">
-                  {options.map((letter) => {
-                    const isSelected = selected === letter;
-                    return (
-                      <button
-                        key={letter}
-                        type="button"
-                        aria-pressed={isSelected}
-                        aria-label={`Soru ${idx + 1} şık ${letter}`}
-                        data-testid={`optical-q${idx + 1}-${letter}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleAnswer(idx, letter);
-                        }}
-                        className={`h-9 w-9 rounded-full border font-mono text-xs font-bold transition-all select-none ${
-                          isSelected
-                            ? 'border-primary bg-primary text-on-primary shadow-xs scale-[1.03]'
-                            : 'border-line-strong bg-page/55 dark:bg-page text-ink-body hover:border-primary hover:text-primary'
-                        }`}
-                      >
-                        {letter}
-                      </button>
-                    );
-                  })}
+                <div className="flex items-center justify-between px-1.5 pb-1 border-b border-line/70">
+                  <span className="font-mono text-[11px] font-semibold text-ink-muted tabular-nums">
+                    {rangeLabel}
+                  </span>
+                  <span className="font-mono text-[11px] text-ink-muted tabular-nums">
+                    {colIndices.filter((i) => session.answers[i] !== null).length}/{colIndices.length}
+                  </span>
                 </div>
 
-                <button
-                  type="button"
-                  aria-pressed={isFlagged}
-                  aria-label={`Soru ${idx + 1} tekrar bak`}
-                  title="Tekrar bakmak için işaretle"
-                  data-testid={`optical-flag-${idx + 1}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFlag(idx);
-                  }}
-                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-                    isFlagged
-                      ? 'border-warning-line bg-warning-soft text-warning-ink'
-                      : 'border-transparent text-ink-muted/70 hover:text-warning-ink hover:bg-warning-soft/50'
-                  }`}
-                >
-                  <Flag className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
+                {colIndices.map((idx) => {
+                  const selected = session.answers[idx];
+                  const isFlagged = flaggedSet.has(idx);
+                  const isFocused = activeIndex === idx;
+                  const qNum = String(idx + 1).padStart(2, '0');
+
+                  return (
+                    <div
+                      key={idx}
+                      data-testid={`optical-row-${idx + 1}`}
+                      onClick={() => setActiveIndex(idx)}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition-colors ${
+                        isFocused
+                          ? 'border-primary bg-surface ring-1 ring-primary/25'
+                          : isFlagged
+                            ? 'border-warning-line bg-warning-soft/35'
+                            : 'border-line bg-surface hover:border-line-strong'
+                      }`}
+                    >
+                      <span
+                        className={`font-mono text-xs font-bold tabular-nums w-7 shrink-0 text-right ${
+                          selected ? 'text-primary dark:text-accent' : 'text-ink-muted'
+                        }`}
+                      >
+                        {qNum}.
+                      </span>
+
+                      <div className="flex items-center gap-1.5 sm:gap-2">
+                        {options.map((letter) => {
+                          const isSelected = selected === letter;
+                          return (
+                            <button
+                              key={letter}
+                              type="button"
+                              aria-pressed={isSelected}
+                              aria-label={`Soru ${idx + 1} şık ${letter}`}
+                              data-testid={`optical-q${idx + 1}-${letter}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleAnswer(idx, letter);
+                              }}
+                              className={`h-9 w-9 rounded-full border font-mono text-xs font-bold transition-all select-none ${
+                                isSelected
+                                  ? 'border-primary bg-primary text-on-primary shadow-xs scale-[1.03]'
+                                  : 'border-line-strong bg-page/55 dark:bg-page text-ink-body hover:border-primary hover:text-primary'
+                              }`}
+                            >
+                              {letter}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <button
+                        type="button"
+                        aria-pressed={isFlagged}
+                        aria-label={`Soru ${idx + 1} tekrar bak`}
+                        title="Tekrar bakmak için işaretle"
+                        data-testid={`optical-flag-${idx + 1}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleFlag(idx);
+                        }}
+                        className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+                          isFlagged
+                            ? 'border-warning-line bg-warning-soft text-warning-ink'
+                            : 'border-transparent text-ink-muted/70 hover:text-warning-ink hover:bg-warning-soft/50'
+                        }`}
+                      >
+                        <Flag className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             );
           })}

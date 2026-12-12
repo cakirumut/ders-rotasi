@@ -311,6 +311,76 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: PersonalCalendarEvent (users/{uid}/calendarEvents/{eventId})
+    function isValidCalendarEvent(data, uid, eventId) {
+      return data.id is string
+        && data.id == eventId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && isValidId(data.id)
+        && data.ownerUid is string
+        && data.ownerUid == uid
+        && isValidId(data.ownerUid)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 100
+        && data.date is string
+        && data.date.size() == 10
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (
+          !('endDate' in data)
+          || data.endDate == null
+          || (
+            data.endDate is string
+            && data.endDate.size() == 10
+            && data.endDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+            && data.endDate >= data.date
+          )
+        )
+        && (
+          !('time' in data)
+          || data.time == null
+          || (
+            data.time is string
+            && data.time.size() == 5
+            && data.time.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+          )
+        )
+        && data.category is string
+        && data.category.size() <= 16
+        && data.category in ['exam', 'mock', 'study', 'personal', 'reminder']
+        && (
+          !('note' in data)
+          || data.note == null
+          || (data.note is string && data.note.size() <= 400)
+        )
+        && data.recurrence is string
+        && data.recurrence.size() <= 12
+        && data.recurrence in ['none', 'weekly']
+        && data.completed is bool
+        && (
+          !('completedDates' in data)
+          || data.completedDates == null
+          || (
+            data.completedDates is list
+            && data.completedDates.size() <= 120
+            && (
+              data.completedDates.size() == 0
+              || (
+                data.completedDates[0] is string
+                && data.completedDates[0].size() == 10
+                && data.completedDates[0].matches('^\\d{4}-\\d{2}-\\d{2}$')
+              )
+            )
+          )
+        )
+        && data.createdAt is string
+        && data.createdAt.size() >= 10
+        && data.createdAt.size() <= 40
+        && data.serverCreatedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
       allow list: if false;
@@ -513,6 +583,85 @@ service cloud.firestore {
         allow delete: if isVerifiedOwner(uid)
           && isValidId(uid)
           && isValidId(examId);
+      }
+
+      match /calendarEvents/{eventId} {
+        allow get: if isSignedIn()
+          && isValidId(uid)
+          && isValidId(eventId)
+          && request.auth.uid == uid;
+
+        // Secure List Query: enforces ownerUid on resource.data without get()/exists()
+        allow list: if isSignedIn()
+          && isValidId(uid)
+          && request.auth.uid == uid
+          && existing().ownerUid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(eventId)
+          && incoming().keys().hasAll([
+            'id',
+            'ownerUid',
+            'title',
+            'date',
+            'category',
+            'recurrence',
+            'completed',
+            'createdAt',
+            'serverCreatedAt',
+            'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id',
+            'ownerUid',
+            'title',
+            'date',
+            'endDate',
+            'time',
+            'category',
+            'note',
+            'recurrence',
+            'completed',
+            'completedDates',
+            'createdAt',
+            'serverCreatedAt',
+            'updatedAt'
+          ])
+          && isValidCalendarEvent(incoming(), uid, eventId)
+          && incoming().serverCreatedAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(uid));
+
+        allow update: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(eventId)
+          && isValidCalendarEvent(incoming(), uid, eventId)
+          && incoming().id == existing().id
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().serverCreatedAt == existing().serverCreatedAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Edit personal calendar event details or toggle completion
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'date',
+              'endDate',
+              'time',
+              'category',
+              'note',
+              'recurrence',
+              'completed',
+              'completedDates',
+              'updatedAt'
+            ])
+          )
+          && existsAfter(/databases/$(database)/documents/users/$(uid));
+
+        allow delete: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(eventId);
       }
     }
   }

@@ -304,19 +304,15 @@ export function YouTubePlaylistSearchPanel({
 
       {!searching && hasSearched && !searchError && results.length === 0 && (
         <div className="rounded-lg border border-line bg-surface-hover/45 px-4 py-5 text-center text-xs text-ink-muted">
-          &ldquo;{lastSearchedQuery}&rdquo; için herkese açık oynatma listesi bulunamadı. Farklı anahtar kelimeler veya{' '}
-          <span className="font-semibold text-ink">En Alakalı</span> sıralamasını deneyebilirsin.
+          &ldquo;{lastSearchedQuery}&rdquo; için oynatma listesi bulunamadı.
         </div>
       )}
 
       {!searching && results.length > 0 && (
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
-            <span>
-              <strong className="font-semibold text-ink">{results.length}</strong> oynatma listesi bulundu
-              {isGuest ? ' (misafir örnek sonuçları)' : ''}
-            </span>
-            <span>İçeri aktarmak istediğin listeyi seç</span>
+          <div className="text-[11px] text-ink-muted">
+            <strong className="font-semibold text-ink">{results.length}</strong> sonuç
+            {isGuest ? ' (örnek)' : ''}
           </div>
 
           <div

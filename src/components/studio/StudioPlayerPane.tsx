@@ -475,7 +475,7 @@ export const StudioPlayerPane = React.memo(function StudioPlayerPane({
                 <Timer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>
                   {pomodoroStatus.phase === 'break'
-                    ? 'Mola · Odak Sayacı'
+                    ? 'Mola · Pomodoro'
                     : pomodoroStatus.running
                       ? 'Odak Aktif'
                       : 'Odak Duraklatıldı'}

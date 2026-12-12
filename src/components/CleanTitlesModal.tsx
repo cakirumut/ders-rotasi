@@ -122,14 +122,9 @@ export function CleanTitlesModal({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-4">
           {/* Safety guarantee strip */}
-          <div className="flex items-start gap-2.5 rounded-lg border border-success-line bg-success-soft px-4 py-3 text-xs text-success-ink">
-            <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="space-y-0.5 leading-relaxed">
-              <p className="font-semibold">İstatistikler ve ilerlemeler tamamen korunur</p>
-              <p className="opacity-90">
-                İzlenme süreleri, tamamlanma tarihleri, günlük çalışma kayıtları, notlar, yer imleri ve çizelge planın değişmez; yalnızca video başlıkları sadeleştirilir.
-              </p>
-            </div>
+          <div className="flex items-center gap-2 rounded-lg border border-success-line bg-success-soft px-3.5 py-2.5 text-xs font-medium text-success-ink">
+            <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>İlerlemeler ve istatistikler korunur; yalnızca video başlıkları sadeleştirilir.</span>
           </div>
 
           {preview.totalChangedVideos === 0 ? (
@@ -138,10 +133,7 @@ export function CleanTitlesModal({
               <p className="text-sm font-semibold text-ink">
                 {scopedCourse
                   ? 'Bu listedeki başlıklar zaten temiz'
-                  : 'Tüm oynatma listelerindeki başlıklar zaten temiz'}
-              </p>
-              <p className="text-xs text-ink-muted max-w-md mx-auto">
-                Sıra numarası, gün etiketi veya tekrar eden kanal/kurs eki içeren video başlığı bulunamadı.
+                  : 'Tüm listelerdeki başlıklar zaten temiz'}
               </p>
             </div>
           ) : (

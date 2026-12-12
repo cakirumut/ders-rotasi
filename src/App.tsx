@@ -33,6 +33,7 @@ import { useAppOverlays } from './hooks/useAppOverlays';
 import { useCloudAuthAndSync } from './hooks/useCloudAuthAndSync';
 import { useCourseActions } from './hooks/useCourseActions';
 import { usePracticeExams } from './hooks/usePracticeExams';
+import { usePersonalCalendar } from './hooks/usePersonalCalendar';
 import { formatNetScoreTurkish } from './utils/practiceExam';
 import type { PlayerSyncStatus } from './components/YouTubeSyncPlayer';
 import { Sidebar } from './components/Sidebar';
@@ -53,8 +54,10 @@ const ToolsView = lazy(() =>
 const PracticeExamView = lazy(() =>
   import('./components/exam/PracticeExamView').then((m) => ({ default: m.PracticeExamView }))
 );
-const AgsCounterView = lazy(() =>
-  import('./components/AgsCounterView').then((m) => ({ default: m.AgsCounterView }))
+const PersonalCalendarView = lazy(() =>
+  import('./components/calendar/PersonalCalendarView').then((m) => ({
+    default: m.PersonalCalendarView,
+  }))
 );
 const ScheduleView = lazy(() =>
   import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
@@ -175,10 +178,27 @@ export default function App() {
     setFeedback,
   });
 
-  const [practiceExamOpen, setPracticeExamOpen] = useState(false);
+  const [toolsSubView, setToolsSubView] = useState<'list' | 'pomodoro' | 'practice-exam' | 'calendar'>('list');
+  const [toolsLoadedOnce, setToolsLoadedOnce] = useState(false);
+
+  useEffect(() => {
+    if (activeView === 'tools' && !toolsLoadedOnce) {
+      setToolsLoadedOnce(true);
+    }
+  }, [activeView, toolsLoadedOnce]);
+
+  const toolsDataEnabled = toolsLoadedOnce || (!cloud.googleUser && cloud.isGuestMode);
+
   const practiceExams = usePracticeExams({
     uid: cloud.googleUser?.uid ?? null,
     isGuest: !cloud.googleUser && cloud.isGuestMode,
+    enabled: toolsDataEnabled,
+    onFeedback: setFeedback,
+  });
+  const personalCalendar = usePersonalCalendar({
+    uid: cloud.googleUser?.uid ?? null,
+    isGuest: !cloud.googleUser && cloud.isGuestMode,
+    enabled: toolsDataEnabled,
     onFeedback: setFeedback,
   });
 
@@ -437,13 +457,15 @@ export default function App() {
       if (view !== 'studio') {
         cloud.flushStudioProgressSynchronously();
       }
-      if (practiceExamOpen) {
+      if (toolsSubView === 'practice-exam') {
         practiceExams.updateSession((prev) => (prev && !prev.paused ? { ...prev, paused: true } : prev));
-        setPracticeExamOpen(false);
+      }
+      if (toolsSubView !== 'list') {
+        setToolsSubView('list');
       }
       setActiveView(view);
     },
-    [cloud.flushStudioProgressSynchronously, practiceExamOpen, practiceExams.updateSession]
+    [cloud.flushStudioProgressSynchronously, toolsSubView, practiceExams.updateSession]
   );
 
   const handleSelectCourseView = useCallback(
@@ -494,12 +516,19 @@ export default function App() {
     [cloud.flushStudioProgressSynchronously, markRecentlyWatched]
   );
 
+  const handleOpenPomodoroView = useCallback(() => {
+    cloud.flushStudioProgressSynchronously();
+    overlays.closeAllOverlays();
+    setActiveView('tools');
+    setToolsSubView('pomodoro');
+  }, [cloud.flushStudioProgressSynchronously, overlays.closeAllOverlays]);
+
   const handleOpenVideoInStudioFromPomodoro = useCallback(
     (courseId: string, videoId: string) => {
-      overlays.setPomodoroOpen(false);
+      setToolsSubView('list');
       handleSelectCourseView(courseId, 'studio', videoId);
     },
-    [handleSelectCourseView, overlays.setPomodoroOpen]
+    [handleSelectCourseView]
   );
 
   const handleStartPomodoroFromStudio = useCallback(
@@ -513,7 +542,7 @@ export default function App() {
       const fallbackEff = getEffectiveVideoSeconds(video.durationSeconds, course.plan);
       const totalSeconds = Math.max(60, remainingEff || fallbackEff);
       pomodoroTimer.startVideo({ courseId: course.id, videoId: video.id }, totalSeconds);
-      setFeedback(`"${video.title}" için Odak Sayacı başlatıldı.`);
+      setFeedback(`"${video.title}" için Pomodoro başlatıldı.`);
     },
     [activeCourseId, pomodoroTimer.startVideo]
   );
@@ -626,7 +655,7 @@ export default function App() {
           activeView={activeView}
           sidebarOpen={overlays.sidebarOpen}
           sidebarToggleBtnRef={overlays.sidebarToggleBtnRef}
-          pomodoroOpen={overlays.pomodoroOpen}
+          pomodoroOpen={activeView === 'tools' && toolsSubView === 'pomodoro'}
           pomodoroTimer={pomodoroTimer}
           googleUser={cloud.googleUser}
           isGuest={isGuest}
@@ -637,7 +666,7 @@ export default function App() {
           isRestoringBackup={cloud.isRestoringBackup}
           settingsOpen={overlays.settingsOpen}
           onToggleSidebar={handleToggleSidebar}
-          onOpenPomodoro={overlays.handleOpenPomodoro}
+          onOpenPomodoro={handleOpenPomodoroView}
           onOpenSettings={overlays.handleOpenSettings}
         />
 
@@ -729,19 +758,39 @@ export default function App() {
             </Suspense>
           ) : activeView === 'tools' ? (
             <Suspense fallback={<ViewFallback />}>
-              {practiceExamOpen ? (
+              {toolsSubView === 'pomodoro' ? (
+                <PomodoroTool
+                  onBackToTools={() => setToolsSubView('list')}
+                  timer={pomodoroTimer}
+                  courses={activeCourses}
+                  activeCourseId={activeCourse?.id ?? null}
+                  dailyLog={state.dailyLog}
+                  checkedSegmentsToday={validCheckedSegmentsToday}
+                  courseTodayMinutes={validCourseTodayMinutes}
+                  onOpenVideoInStudio={handleOpenVideoInStudioFromPomodoro}
+                />
+              ) : toolsSubView === 'practice-exam' ? (
                 <PracticeExamView
                   practiceExams={practiceExams}
-                  onBackToTools={() => setPracticeExamOpen(false)}
+                  onBackToTools={() => setToolsSubView('list')}
+                />
+              ) : toolsSubView === 'calendar' ? (
+                <PersonalCalendarView
+                  calendar={personalCalendar}
+                  examTargets={state.examTargets}
+                  onUpdateExamTargets={courseActions.handleUpdateExamTargets}
+                  onFeedback={setFeedback}
+                  onBackToTools={() => setToolsSubView('list')}
                 />
               ) : (
                 <ToolsView
                   examTargets={state.examTargets}
+                  calendarEventsCount={personalCalendar.events.length}
                   pomodoroSummary={toolsPomodoroSummary}
                   practiceExamSummary={toolsPracticeExamSummary}
-                  onOpenPomodoro={overlays.handleOpenPomodoro}
-                  onOpenExamCounter={overlays.handleOpenExamCounter}
-                  onOpenPracticeExam={() => setPracticeExamOpen(true)}
+                  onOpenPomodoro={() => setToolsSubView('pomodoro')}
+                  onOpenPersonalCalendar={() => setToolsSubView('calendar')}
+                  onOpenPracticeExam={() => setToolsSubView('practice-exam')}
                 />
               )}
             </Suspense>
@@ -831,7 +880,7 @@ export default function App() {
                   onRegisterLeaveFlush={cloud.registerStudioLeaveFlush}
                   pomodoroStatus={studioPomodoroStatus}
                   onStartPomodoroForVideo={handleStartPomodoroFromStudio}
-                  onOpenPomodoro={overlays.handleOpenPomodoro}
+                  onOpenPomodoro={handleOpenPomodoroView}
                 />
               )}
             </Suspense>
@@ -866,36 +915,6 @@ export default function App() {
             onRestoreCourse={courseActions.handleRestoreCourse}
             onRequestPermanentDelete={overlays.handleRequestPermanentDelete}
             onRequestEmptyTrash={overlays.handleRequestEmptyTrash}
-          />
-        </Suspense>
-      )}
-
-      {overlays.pomodoroOpen && (
-        <Suspense fallback={null}>
-          <PomodoroTool
-            open={overlays.pomodoroOpen}
-            onClose={overlays.handleClosePomodoro}
-            timer={pomodoroTimer}
-            courses={activeCourses}
-            activeCourseId={activeCourse?.id ?? null}
-            dailyLog={state.dailyLog}
-            checkedSegmentsToday={validCheckedSegmentsToday}
-            courseTodayMinutes={validCourseTodayMinutes}
-            onOpenVideoInStudio={handleOpenVideoInStudioFromPomodoro}
-          />
-        </Suspense>
-      )}
-
-      {overlays.examCounterOpen && (
-        <Suspense fallback={null}>
-          <AgsCounterView
-            open={overlays.examCounterOpen}
-            onClose={overlays.handleCloseExamCounter}
-            courses={activeCourses}
-            examTargets={state.examTargets}
-            onUpdateExamTargets={courseActions.handleUpdateExamTargets}
-            onSelectCourseView={handleSelectCourseView}
-            onOpenAddPlaylist={overlays.handleOpenAddModal}
           />
         </Suspense>
       )}
@@ -935,7 +954,7 @@ export default function App() {
             onToggleSidebarAutoHide={overlays.handleToggleSidebarAutoHide}
             onSelectSidebarAutoHideDelay={overlays.handleSelectSidebarAutoHideDelay}
             onUpdatePomodoroSettings={pomodoroTimer.updateSettings}
-            onOpenPomodoro={overlays.handleOpenPomodoro}
+            onOpenPomodoro={handleOpenPomodoroView}
             onRebuildSummary={cloud.handleRebuildStudySummaryFromFirebase}
             onOpenTrash={overlays.handleOpenTrash}
           />

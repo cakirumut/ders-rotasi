@@ -18,6 +18,7 @@ import {
 
 const GUEST_EXAMS_STORAGE_KEY = 'dersrotasi.guest.practiceExams.v1';
 const ACTIVE_DRAFT_STORAGE_KEY = 'dersrotasi.practiceExam.draft.v1';
+const DRAFT_TICK_SAVE_INTERVAL_MS = 5000;
 
 function isOptionLetter(val: unknown): val is ExamOptionLetter {
   return val === 'A' || val === 'B' || val === 'C' || val === 'D' || val === 'E';
@@ -41,11 +42,7 @@ function readActiveDraftFromStorage(): ActivePracticeExamSession | null {
         : 0;
     if (!subject || !questionCount) return null;
 
-    const optionCount: 4 | 5 = obj.optionCount === 4 ? 4 : 5;
-    const penaltyRatio: ExamPenaltyRatio =
-      obj.penaltyRatio === 0 || obj.penaltyRatio === 3 || obj.penaltyRatio === 4
-        ? obj.penaltyRatio
-        : 4;
+    const penaltyRatio: ExamPenaltyRatio = obj.penaltyRatio === 0 ? 0 : 4;
     const targetMinutes =
       typeof obj.targetMinutes === 'number' && Number.isFinite(obj.targetMinutes)
         ? Math.max(1, Math.min(600, Math.round(obj.targetMinutes)))
@@ -86,7 +83,7 @@ function readActiveDraftFromStorage(): ActivePracticeExamSession | null {
       subject,
       topic,
       questionCount,
-      optionCount,
+      optionCount: 5,
       penaltyRatio,
       targetMinutes,
       answerKey: deferredAnswerKey ? '' : rawKey,
@@ -94,8 +91,8 @@ function readActiveDraftFromStorage(): ActivePracticeExamSession | null {
       answers,
       flagged,
       elapsedSeconds,
-      // Resume safely paused after a full reload so the user doesn't lose time unexpectedly
-      paused: Boolean(obj.paused),
+      // Always resume paused after a full page reload so time doesn't keep ticking unexpectedly
+      paused: true,
       startedAtIso,
     };
   } catch {
@@ -113,6 +110,11 @@ function writeActiveDraftToStorage(session: ActivePracticeExamSession | null): v
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function getDraftStructuralSignature(session: ActivePracticeExamSession | null): string {
+  if (!session) return '';
+  return `${session.startedAtIso}|${session.paused ? 1 : 0}|${session.answers.join(',')}|${session.flagged.join(',')}`;
 }
 
 function readGuestExamsFromStorage(): PracticeExamAttempt[] {
@@ -149,6 +151,7 @@ function writeGuestExamsToStorage(attempts: PracticeExamAttempt[]): void {
 export interface UsePracticeExamsParams {
   uid: string | null;
   isGuest: boolean;
+  enabled?: boolean;
   onFeedback?: (msg: string) => void;
 }
 
@@ -172,6 +175,7 @@ export interface UsePracticeExamsResult {
 export function usePracticeExams({
   uid,
   isGuest,
+  enabled = true,
   onFeedback,
 }: UsePracticeExamsParams): UsePracticeExamsResult {
   const [attempts, setAttempts] = useState<PracticeExamAttempt[]>([]);
@@ -181,41 +185,81 @@ export function usePracticeExams({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const attemptsRef = useRef<PracticeExamAttempt[]>(attempts);
   attemptsRef.current = attempts;
+  const activeSessionRef = useRef<ActivePracticeExamSession | null>(activeSession);
+  activeSessionRef.current = activeSession;
+  const loadSeqRef = useRef(0);
+  const lastDraftSaveMsRef = useRef(0);
+  const lastDraftSigRef = useRef<string>(getDraftStructuralSignature(activeSession));
 
   const loadExams = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
+
     if (uid) {
+      if (!enabled) return;
       setLoading(true);
       setError(null);
       try {
         const list = await loadUserPracticeExams(uid, 'server');
+        if (seq !== loadSeqRef.current) return;
         setAttempts(list);
       } catch (err) {
+        if (seq !== loadSeqRef.current) return;
         setError(formatFirestoreErrorTurkish(err));
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) {
+          setLoading(false);
+        }
       }
       return;
     }
 
     if (isGuest) {
       setError(null);
+      setLoading(false);
       setAttempts(readGuestExamsFromStorage());
       return;
     }
 
     setAttempts([]);
+    setLoading(false);
     setError(null);
-  }, [uid, isGuest]);
+  }, [uid, isGuest, enabled]);
 
   useEffect(() => {
     void loadExams();
   }, [loadExams]);
 
+  // Persist active draft immediately on structural changes, and throttled on pure timer ticks
   useEffect(() => {
-    writeActiveDraftToStorage(activeSession);
+    const sig = getDraftStructuralSignature(activeSession);
+    const now = Date.now();
+    if (
+      sig !== lastDraftSigRef.current ||
+      !activeSession ||
+      now - lastDraftSaveMsRef.current >= DRAFT_TICK_SAVE_INTERVAL_MS
+    ) {
+      lastDraftSigRef.current = sig;
+      lastDraftSaveMsRef.current = now;
+      writeActiveDraftToStorage(activeSession);
+    }
   }, [activeSession]);
+
+  // Flush latest elapsedSeconds when leaving the page
+  useEffect(() => {
+    const flushDraft = () => {
+      if (activeSessionRef.current) {
+        writeActiveDraftToStorage(activeSessionRef.current);
+      }
+    };
+    window.addEventListener('pagehide', flushDraft);
+    return () => {
+      window.removeEventListener('pagehide', flushDraft);
+      flushDraft();
+    };
+  }, []);
 
   const startSession = useCallback((session: ActivePracticeExamSession) => {
     setError(null);
@@ -248,12 +292,12 @@ export function usePracticeExams({
         setSaving(true);
         try {
           await saveUserPracticeExam(uid, attempt);
-          onFeedback?.('Deneme özeti oluşturuldu ve buluta kaydedildi.');
+          onFeedback?.('Deneme kaydedildi.');
           return true;
         } catch (err) {
           const message = formatFirestoreErrorTurkish(err);
           setError(message);
-          onFeedback?.('Deneme özeti hazırlandı fakat buluta kaydedilemedi.');
+          onFeedback?.('Deneme buluta kaydedilemedi.');
           return false;
         } finally {
           setSaving(false);
@@ -262,7 +306,7 @@ export function usePracticeExams({
 
       if (isGuest) {
         writeGuestExamsToStorage(nextList);
-        onFeedback?.('Deneme özeti hazırlandı ve geçmişe kaydedildi.');
+        onFeedback?.('Deneme kaydedildi.');
         return true;
       }
 
@@ -281,7 +325,7 @@ export function usePracticeExams({
       if (uid) {
         try {
           await deleteUserPracticeExam(uid, examId);
-          onFeedback?.('Deneme kaydı silindi.');
+          onFeedback?.('Deneme silindi.');
           return true;
         } catch (err) {
           setAttempts(previous);
@@ -293,7 +337,7 @@ export function usePracticeExams({
 
       if (isGuest) {
         writeGuestExamsToStorage(nextList);
-        onFeedback?.('Deneme kaydı silindi.');
+        onFeedback?.('Deneme silindi.');
         return true;
       }
 

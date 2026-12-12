@@ -23,8 +23,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
   const [settingsOpenNonce, setSettingsOpenNonce] = useState(0);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [pomodoroOpen, setPomodoroOpen] = useState(false);
-  const [examCounterOpen, setExamCounterOpen] = useState(false);
   const [sidebarAutoHideSettings, setSidebarAutoHideSettings] = useState<SidebarAutoHideSettings>(
     () => readSidebarAutoHideSettings()
   );
@@ -38,8 +36,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
     setTrashModalOpen(false);
     setSettingsOpen(false);
     setSidebarOpen(false);
-    setExamCounterOpen(false);
-    setPomodoroOpen(false);
     setPendingConfirm(null);
   }, []);
 
@@ -52,8 +48,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
       }
       setAddModalOpen(false);
       setTrashModalOpen(false);
-      setPomodoroOpen(false);
-      setExamCounterOpen(false);
       setSidebarOpen(false);
       setPendingConfirm(null);
       setSettingsInitialSection(section);
@@ -96,8 +90,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
     setSettingsOpen(false);
     setAddModalOpen(false);
     setTrashModalOpen(false);
-    setPomodoroOpen(false);
-    setExamCounterOpen(false);
     setSidebarOpen(true);
   }, []);
 
@@ -105,37 +97,9 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
     setSidebarOpen(false);
   }, []);
 
-  const handleOpenPomodoro = useCallback(() => {
-    setSettingsOpen(false);
-    setAddModalOpen(false);
-    setTrashModalOpen(false);
-    setExamCounterOpen(false);
-    setSidebarOpen(false);
-    setPomodoroOpen(true);
-  }, []);
-
-  const handleClosePomodoro = useCallback(() => {
-    setPomodoroOpen(false);
-  }, []);
-
-  const handleOpenExamCounter = useCallback(() => {
-    setSettingsOpen(false);
-    setAddModalOpen(false);
-    setTrashModalOpen(false);
-    setPomodoroOpen(false);
-    setSidebarOpen(false);
-    setExamCounterOpen(true);
-  }, []);
-
-  const handleCloseExamCounter = useCallback(() => {
-    setExamCounterOpen(false);
-  }, []);
-
   const handleOpenTrash = useCallback(() => {
     setSettingsOpen(false);
     setAddModalOpen(false);
-    setPomodoroOpen(false);
-    setExamCounterOpen(false);
     setSidebarOpen(false);
     setTrashModalOpen(true);
   }, []);
@@ -155,8 +119,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
   const handleOpenAddModal = useCallback(() => {
     setSettingsOpen(false);
     setTrashModalOpen(false);
-    setPomodoroOpen(false);
-    setExamCounterOpen(false);
     setSidebarOpen(false);
     setAddModalOpen(true);
   }, []);
@@ -193,8 +155,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
     settingsOpen ||
       addModalOpen ||
       trashModalOpen ||
-      pomodoroOpen ||
-      examCounterOpen ||
       pendingConfirm
   );
 
@@ -216,9 +176,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
     confirmDialogConfig,
     sidebarOpen,
     setSidebarOpen,
-    pomodoroOpen,
-    setPomodoroOpen,
-    examCounterOpen,
     sidebarAutoHideSettings,
     effectiveSidebarAutoCloseDelayMs,
     hasBlockingOverlay,
@@ -231,10 +188,6 @@ export function useAppOverlays(activeView: ActiveView, trashedCount: number) {
     handleRestoreSettingsFocus,
     handleOpenSidebar,
     handleCloseSidebar,
-    handleOpenPomodoro,
-    handleClosePomodoro,
-    handleOpenExamCounter,
-    handleCloseExamCounter,
     handleOpenTrash,
     handleCloseTrash,
     handleRequestPermanentDelete,

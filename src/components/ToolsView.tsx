@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ChevronRight, FileSpreadsheet, GraduationCap, Timer } from 'lucide-react';
+import { CalendarDays, ChevronRight, FileSpreadsheet, Timer } from 'lucide-react';
 import type { ExamTarget } from '../types/study';
 import {
   getNearestUpcomingTarget,
@@ -24,36 +24,40 @@ interface ToolsPracticeExamSummary {
 
 interface ToolsViewProps {
   examTargets?: ExamTarget[];
+  calendarEventsCount?: number;
   pomodoroSummary?: ToolsPomodoroSummary;
   practiceExamSummary?: ToolsPracticeExamSummary;
   onOpenPomodoro: () => void;
-  onOpenExamCounter: () => void;
+  onOpenPersonalCalendar: () => void;
   onOpenPracticeExam: () => void;
 }
 
 export const ToolsView = React.memo(function ToolsView({
   examTargets,
+  calendarEventsCount = 0,
   pomodoroSummary,
   practiceExamSummary,
   onOpenPomodoro,
-  onOpenExamCounter,
+  onOpenPersonalCalendar,
   onOpenPracticeExam,
 }: ToolsViewProps) {
   const todayIso = useTodayIso();
   const resolvedTargets = useMemo(() => resolveExamTargets(examTargets), [examTargets]);
 
-  const nearestMeta = useMemo(() => {
+  const calendarMeta = useMemo(() => {
     const nearest = getNearestUpcomingTarget(resolvedTargets, Date.now());
     const session = resolveExamTargetSession(nearest.target).session;
-    if (resolvedTargets.length === 1) {
-      return nearest.daysLeft !== null
-        ? `${nearest.target.title} · ${nearest.daysLeft} gün kaldı`
-        : `${nearest.target.title} · ${session.dateLabel}`;
+    const targetPart =
+      nearest.daysLeft !== null
+        ? `${nearest.target.title} (${nearest.daysLeft} gün)`
+        : `${nearest.target.title} (${session.dateLabel})`;
+    if (calendarEventsCount > 0) {
+      return `${calendarEventsCount} etkinlik · ${targetPart}`;
     }
-    return nearest.daysLeft !== null
-      ? `${resolvedTargets.length} hedef · En yakın: ${nearest.target.title} (${nearest.daysLeft} gün)`
-      : `${resolvedTargets.length} hedef · ${nearest.target.title}`;
-  }, [resolvedTargets, todayIso]);
+    return resolvedTargets.length === 1
+      ? targetPart
+      : `${resolvedTargets.length} sayaç · ${targetPart}`;
+  }, [resolvedTargets, calendarEventsCount, todayIso]);
 
   const pomodoroMeta =
     pomodoroSummary && pomodoroSummary.phase !== 'idle'
@@ -75,26 +79,26 @@ export const ToolsView = React.memo(function ToolsView({
   const tools = [
     {
       id: 'pomodoro',
-      name: 'Odak Sayacı',
-      description: 'Pomodoro veya seçtiğin video süresine göre otomatik odak blokları yönet.',
+      name: 'Pomodoro',
+      description: 'Video veya serbest odak sayacı.',
       meta: pomodoroMeta,
       highlightMeta: Boolean(pomodoroSummary && pomodoroSummary.phase !== 'idle'),
       icon: Timer,
       onOpen: onOpenPomodoro,
     },
     {
-      id: 'ags-counter',
-      name: 'Sınav ve Hedef Sayaçları',
-      description: 'MEB-AGS 2027 yetişme analizi ve özel sınav veya hedef geri sayımları.',
-      meta: nearestMeta,
+      id: 'calendar',
+      name: 'Takvimim',
+      description: 'Kişisel takvim ve geri sayaçlar.',
+      meta: calendarMeta,
       highlightMeta: false,
-      icon: GraduationCap,
-      onOpen: onOpenExamCounter,
+      icon: CalendarDays,
+      onOpen: onOpenPersonalCalendar,
     },
     {
       id: 'practice-exam',
       name: 'Deneme Optiği',
-      description: 'Cevap anahtarıyla bağımsız optik oluştur, süreli çöz ve detaylı net özeti al.',
+      description: 'Optik form, süre ve net özeti.',
       meta: practiceExamMeta,
       highlightMeta: Boolean(practiceExamSummary?.activeDraftLabel),
       icon: FileSpreadsheet,
@@ -104,9 +108,7 @@ export const ToolsView = React.memo(function ToolsView({
 
   return (
     <div className="space-y-6" data-testid="tools-view">
-      {/* Page Header matching other tabs */}
-      <section className="pb-3.5 border-b border-line space-y-1">
-        <p className="text-xs font-medium text-ink-muted">Çalışma Araçları</p>
+      <section className="pb-3.5 border-b border-line">
         <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
           Araçlar
         </h1>

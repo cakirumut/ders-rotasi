@@ -533,9 +533,6 @@ export function AddPlaylistModal({
                   <p className="text-xs font-semibold text-ink truncate">
                     YouTube bağlı · {googleUser.email || googleUser.displayName}
                   </p>
-                  <p className="text-xs sm:text-sm text-ink-muted mt-0.5">
-                    Katıl üyeliğine özel ve hesabına açık oynatma listeleri otomatik okunur.
-                  </p>
                 </div>
               ) : googleUser ? (
                 <>
@@ -727,21 +724,16 @@ export function AddPlaylistModal({
 
                 {cleanedPreviewSamples.length > 0 && (
                   <div className="rounded-lg border border-line bg-surface-hover/55 dark:bg-page/45 px-4 py-3 space-y-2">
-                    <label className="flex items-start gap-2.5 cursor-pointer py-1">
+                    <label className="flex items-center gap-2.5 cursor-pointer py-1">
                       <input
                         type="checkbox"
                         checked={cleanTopicTitles}
                         onChange={(e) => setCleanTopicTitles(e.target.checked)}
-                        className="mt-0.5 h-5 w-5 rounded border-line-strong text-primary accent-primary"
+                        className="h-5 w-5 rounded border-line-strong text-primary accent-primary"
                       />
-                      <div className="min-w-0 space-y-0.5">
-                        <span className="block text-xs font-semibold text-ink">
-                          Sadece konu adlarını al
-                        </span>
-                        <span className="block text-xs sm:text-sm text-ink-muted">
-                          Sıra numarası, gün bilgisi (1. Gün) ve tekrar eden ders/kanal eklerini otomatik temizler.
-                        </span>
-                      </div>
+                      <span className="text-xs font-semibold text-ink">
+                        Sadece konu adlarını al
+                      </span>
                     </label>
 
                     {cleanTopicTitles && (
@@ -904,29 +896,24 @@ export function AddPlaylistModal({
                     }}
                     className="w-full accent-primary cursor-pointer"
                   />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {[7, 14, 21, 30].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => {
-                            setTargetDays(preset);
-                            setTargetDaysManuallyEdited(true);
-                          }}
-                          className={`min-h-[30px] rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
-                            targetDays === preset
-                              ? 'bg-primary text-on-primary font-semibold'
-                              : 'border border-line-strong bg-surface text-ink-body hover:bg-surface-hover'
-                          }`}
-                        >
-                          {preset} gün
-                        </button>
-                      ))}
-                    </div>
-                    <span className="text-xs text-ink-muted">
-                      Sıra bozulmadan dengeli dağıtılır
-                    </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[7, 14, 21, 30].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => {
+                          setTargetDays(preset);
+                          setTargetDaysManuallyEdited(true);
+                        }}
+                        className={`min-h-[30px] rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors ${
+                          targetDays === preset
+                            ? 'bg-primary text-on-primary font-semibold'
+                            : 'border border-line-strong bg-surface text-ink-body hover:bg-surface-hover'
+                        }`}
+                      >
+                        {preset} gün
+                      </button>
+                    ))}
                   </div>
                 </div>
               )}
@@ -1004,13 +991,10 @@ export function AddPlaylistModal({
               {goalMode === 'free' && (
                 <div
                   data-testid="modal-free-mode-info"
-                  className="rounded-lg border border-brand-sky/45 dark:border-primary/40 bg-surface-hover/55 dark:bg-page/45 p-3.5 space-y-1"
+                  className="rounded-lg border border-brand-sky/45 dark:border-primary/40 bg-surface-hover/55 dark:bg-page/45 px-3.5 py-2.5"
                 >
-                  <p className="text-xs font-semibold text-ink">
-                    Takvim ve Bitiş Tarihi Olmadan Takip
-                  </p>
-                  <p className="text-xs sm:text-sm text-ink-body leading-relaxed">
-                    Bu liste günlük çalışma çizelgesine bağlanmaz; gecikme uyarısı veya tahmini bitiş tarihi oluşturulmaz. Yalnızca video ilerlemeni ve kalan süreni takip edersin. İstersen daha sonra programa dönüştürebilirsin.
+                  <p className="text-xs text-ink-body">
+                    Takvim ve bitiş tarihi olmadan yalnızca video ilerlemeni takip edersin.
                   </p>
                 </div>
               )}

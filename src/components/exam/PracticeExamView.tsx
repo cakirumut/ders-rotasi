@@ -118,20 +118,9 @@ export const PracticeExamView = React.memo(function PracticeExamView({
           <span>Araçlara Dön</span>
         </button>
 
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="space-y-0.5">
-            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
-              Deneme Optiği
-            </h1>
-            <p className="text-xs sm:text-sm text-ink-muted">
-              {mode === 'taking'
-                ? 'Şıkları işaretle, süreyi takip et ve bitirdiğinde anında net özetini gör.'
-                : mode === 'summary'
-                  ? 'Sınav performansı, süre karşılaştırması ve soru bazlı optik inceleme.'
-                  : 'Ders ve cevap anahtarıyla bağımsız optik oluştur; geçmiş denemelerini tek yerden takip et.'}
-            </p>
-          </div>
-        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-ink">
+          Deneme Optiği
+        </h1>
       </section>
 
       {practiceExams.error && (

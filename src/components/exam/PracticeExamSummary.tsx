@@ -81,6 +81,14 @@ export const PracticeExamSummary = React.memo(function PracticeExamSummary({
     }
   }, [metrics.questions, filter]);
 
+  const questionColumns = useMemo(() => {
+    const cols: (typeof filteredQuestions)[] = [];
+    for (let i = 0; i < filteredQuestions.length; i += 10) {
+      cols.push(filteredQuestions.slice(i, i + 10));
+    }
+    return cols;
+  }, [filteredQuestions]);
+
   const correctBarPct =
     metrics.questionCount > 0 ? (metrics.correctCount / metrics.questionCount) * 100 : 0;
   const wrongBarPct =
@@ -246,14 +254,9 @@ export const PracticeExamSummary = React.memo(function PracticeExamSummary({
       {/* Per-Question Optical Comparison */}
       <section className="rounded-xl border border-line bg-surface p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-line">
-          <div>
-            <h3 className="font-display text-base font-bold text-ink">
-              Soru Bazlı Optik Karşılaştırma
-            </h3>
-            <p className="text-xs text-ink-muted">
-              Yeşil daire doğru cevabı, kırmızı daire yanlış işaretlediğin şıkkı gösterir.
-            </p>
-          </div>
+          <h3 className="font-display text-base font-bold text-ink">
+            Soru Bazlı Optik Karşılaştırma
+          </h3>
 
           <div
             role="tablist"
@@ -293,96 +296,120 @@ export const PracticeExamSummary = React.memo(function PracticeExamSummary({
             Bu filtrede soru bulunmuyor.
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-            {filteredQuestions.map((row) => {
-              const qNum = String(row.number).padStart(2, '0');
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+            {questionColumns.map((colRows, colIdx) => {
+              const firstNum = colRows[0].number;
+              const lastNum = colRows[colRows.length - 1].number;
+              const rangeLabel =
+                firstNum === lastNum
+                  ? `Soru ${String(firstNum).padStart(2, '0')}`
+                  : `${String(firstNum).padStart(2, '0')} – ${String(lastNum).padStart(2, '0')}`;
               return (
                 <div
-                  key={row.index}
-                  data-testid={`summary-row-${row.number}`}
-                  className={`rounded-xl border px-3 py-2.5 space-y-2 ${
-                    row.status === 'correct'
-                      ? 'border-success-line/80 bg-success-soft/35'
-                      : row.status === 'wrong'
-                        ? 'border-danger-line/80 bg-danger-soft/35'
-                        : 'border-line bg-page/45 dark:bg-page/60'
-                  }`}
+                  key={colIdx}
+                  className="flex flex-col gap-2 rounded-xl border border-line/80 bg-page/30 dark:bg-page/40 p-2.5"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono text-xs font-bold tabular-nums text-ink">
-                        Soru {qNum}
-                      </span>
-                      {row.flagged && (
-                        <span
-                          title="Tekrar bakmak için işaretlendi"
-                          className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning-ink"
-                        >
-                          <Flag className="h-2.5 w-2.5" aria-hidden="true" />
-                          Bayraklı
-                        </span>
-                      )}
-                    </div>
-
-                    <span
-                      className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
-                        row.status === 'correct'
-                          ? 'text-success-ink'
-                          : row.status === 'wrong'
-                            ? 'text-danger-ink'
-                            : 'text-ink-muted'
-                      }`}
-                    >
-                      {row.status === 'correct' ? (
-                        <>
-                          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Doğru
-                        </>
-                      ) : row.status === 'wrong' ? (
-                        <>
-                          <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                          Yanlış
-                        </>
-                      ) : (
-                        <>
-                          <MinusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                          Boş
-                        </>
-                      )}
+                  <div className="flex items-center justify-between px-1.5 pb-1 border-b border-line/70">
+                    <span className="font-mono text-[11px] font-semibold text-ink-muted tabular-nums">
+                      {rangeLabel}
+                    </span>
+                    <span className="font-mono text-[11px] text-success-ink tabular-nums">
+                      {colRows.filter((r) => r.status === 'correct').length}/{colRows.length} D
                     </span>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      {options.map((letter) => {
-                        const isCorrectLetter = row.correctAnswer === letter;
-                        const isUserLetter = row.userAnswer === letter;
-                        let bubbleClass =
-                          'border-line bg-surface text-ink-muted/75';
-                        if (isUserLetter && isCorrectLetter) {
-                          bubbleClass = 'border-success bg-success text-white';
-                        } else if (isUserLetter && !isCorrectLetter) {
-                          bubbleClass = 'border-danger bg-danger text-white';
-                        } else if (isCorrectLetter) {
-                          bubbleClass =
-                            'border-success bg-success-soft text-success-ink ring-1 ring-success/50';
-                        }
-                        return (
+                  {colRows.map((row) => {
+                    const qNum = String(row.number).padStart(2, '0');
+                    return (
+                      <div
+                        key={row.index}
+                        data-testid={`summary-row-${row.number}`}
+                        className={`rounded-xl border px-3 py-2 space-y-2 ${
+                          row.status === 'correct'
+                            ? 'border-success-line/80 bg-success-soft/35'
+                            : row.status === 'wrong'
+                              ? 'border-danger-line/80 bg-danger-soft/35'
+                              : 'border-line bg-surface'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-xs font-bold tabular-nums text-ink">
+                              Soru {qNum}
+                            </span>
+                            {row.flagged && (
+                              <span
+                                title="Tekrar bakmak için işaretlendi"
+                                className="inline-flex items-center gap-0.5 rounded bg-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-warning-ink"
+                              >
+                                <Flag className="h-2.5 w-2.5" aria-hidden="true" />
+                                Bayraklı
+                              </span>
+                            )}
+                          </div>
+
                           <span
-                            key={letter}
-                            className={`inline-flex h-8 w-8 items-center justify-center rounded-full border font-mono text-xs font-bold ${bubbleClass}`}
+                            className={`inline-flex items-center gap-1 text-[11px] font-semibold ${
+                              row.status === 'correct'
+                                ? 'text-success-ink'
+                                : row.status === 'wrong'
+                                  ? 'text-danger-ink'
+                                  : 'text-ink-muted'
+                            }`}
                           >
-                            {letter}
+                            {row.status === 'correct' ? (
+                              <>
+                                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                Doğru
+                              </>
+                            ) : row.status === 'wrong' ? (
+                              <>
+                                <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                Yanlış
+                              </>
+                            ) : (
+                              <>
+                                <MinusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                Boş
+                              </>
+                            )}
                           </span>
-                        );
-                      })}
-                    </div>
+                        </div>
 
-                    <span className="font-mono text-[11px] text-ink-body shrink-0">
-                      {row.userAnswer ? `Sen: ${row.userAnswer}` : 'Boş'} ·{' '}
-                      <strong className="text-success-ink">Doğru: {row.correctAnswer}</strong>
-                    </span>
-                  </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            {options.map((letter) => {
+                              const isCorrectLetter = row.correctAnswer === letter;
+                              const isUserLetter = row.userAnswer === letter;
+                              let bubbleClass =
+                                'border-line bg-surface text-ink-muted/75';
+                              if (isUserLetter && isCorrectLetter) {
+                                bubbleClass = 'border-success bg-success text-white';
+                              } else if (isUserLetter && !isCorrectLetter) {
+                                bubbleClass = 'border-danger bg-danger text-white';
+                              } else if (isCorrectLetter) {
+                                bubbleClass =
+                                  'border-success bg-success-soft text-success-ink ring-1 ring-success/50';
+                              }
+                              return (
+                                <span
+                                  key={letter}
+                                  className={`inline-flex h-8 w-8 items-center justify-center rounded-full border font-mono text-xs font-bold ${bubbleClass}`}
+                                >
+                                  {letter}
+                                </span>
+                              );
+                            })}
+                          </div>
+
+                          <span className="font-mono text-[11px] text-ink-body shrink-0">
+                            {row.userAnswer ? `Sen: ${row.userAnswer}` : 'Boş'} ·{' '}
+                            <strong className="text-success-ink">Doğru: {row.correctAnswer}</strong>
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}

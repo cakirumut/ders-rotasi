@@ -630,12 +630,7 @@ export const PlaylistsView = memo(function PlaylistsView({
                 className="rounded-xl border border-line bg-surface p-4 space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-semibold text-ink">Kategori Yönetimi</h2>
-                    <p className="text-xs text-ink-muted">
-                      Derslerini gruplamak için yeni kategori ekleyebilir veya kullanılmayanları kaldırabilirsin.
-                    </p>
-                  </div>
+                  <h2 className="text-sm font-semibold text-ink">Kategori Yönetimi</h2>
                   <button
                     type="button"
                     onClick={() => setManageCategoriesOpen(false)}

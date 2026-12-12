@@ -76,15 +76,9 @@ export const PomodoroCourseVideoPicker = memo(function PomodoroCourseVideoPicker
         aria-label="Serbest odak başlatma"
         className="rounded-2xl border border-line bg-surface p-5 space-y-4"
       >
-        <div className="space-y-1">
-          <h3 className="font-display text-base font-bold text-ink">
-            Serbest Odak Oturumu
-          </h3>
-          <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
-            Belirli bir videoya bağlı olmadan {timer.settings.focusMinutes} dakikalık
-            odak blokları başlat. Tamamlanan her odak bloğu günlük çalışma sürene eklenir.
-          </p>
-        </div>
+        <h3 className="font-display text-base font-bold text-ink">
+          Serbest Odak
+        </h3>
 
         <button
           type="button"
@@ -116,10 +110,7 @@ export const PomodoroCourseVideoPicker = memo(function PomodoroCourseVideoPicker
     >
       {coursesWithRemaining.length === 0 ? (
         <div className="rounded-xl border border-line bg-surface-hover/50 p-5 text-center space-y-3">
-          <p className="text-sm font-medium text-ink">Bekleyen video bulunamadı</p>
-          <p className="text-xs sm:text-sm text-ink-muted leading-relaxed">
-            Derslerinde tamamlanmamış video yok. Dilersen Serbest odak modunda sayaç başlatabilirsin.
-          </p>
+          <p className="text-sm font-medium text-ink">Bekleyen video yok</p>
           <button
             type="button"
             onClick={() => onSwitchMode('free')}
@@ -133,12 +124,7 @@ export const PomodoroCourseVideoPicker = memo(function PomodoroCourseVideoPicker
         /* Step 1: Course Selection */
         <div className="space-y-4" data-testid="pomodoro-course-picker">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-base font-bold text-ink">1. Ders Seç</h3>
-              <p className="text-xs text-ink-muted">
-                Bir ders seçtiğinde o dersin video listesi açılır
-              </p>
-            </div>
+            <h3 className="font-display text-base font-bold text-ink">Ders Seç</h3>
             <span className="text-xs font-medium text-ink-muted tabular-nums shrink-0">
               {coursesWithRemaining.length} ders
             </span>

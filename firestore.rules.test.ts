@@ -836,3 +836,192 @@ test('practiceExams subcollection rules enforce owner isolation, immutability, a
   assert.match(rulesText, /function isValidPracticeExam/);
   assert.match(rulesText, /match \/practiceExams\/\{examId\}/);
 });
+
+function evaluateCalendarEventRule(
+  op: 'get' | 'list' | 'create' | 'update' | 'delete',
+  uid: string,
+  eventId: string,
+  ctx: MockEvalContext,
+  incoming?: Record<string, unknown>,
+  existing?: Record<string, unknown>
+): 'ALLOW' | 'PERMISSION_DENIED' {
+  if (!ctx.auth || !isValidId(uid) || ctx.auth.uid !== uid) return 'PERMISSION_DENIED';
+  if (op === 'list') {
+    return existing?.ownerUid === ctx.auth.uid ? 'ALLOW' : 'PERMISSION_DENIED';
+  }
+  if (!isValidId(eventId) || eventId.length > 80) return 'PERMISSION_DENIED';
+  if (op === 'get') return 'ALLOW';
+  if (!ctx.auth.emailVerified) return 'PERMISSION_DENIED';
+  if (op === 'delete') return 'ALLOW';
+  if (!incoming || !ctx.userDocExistsAfter) return 'PERMISSION_DENIED';
+
+  const requiredKeys = [
+    'id',
+    'ownerUid',
+    'title',
+    'date',
+    'category',
+    'recurrence',
+    'completed',
+    'createdAt',
+    'serverCreatedAt',
+    'updatedAt',
+  ];
+  const allowedKeys = [...requiredKeys, 'endDate', 'time', 'note', 'completedDates'];
+  const keys = Object.keys(incoming);
+
+  if (op === 'create') {
+    if (!requiredKeys.every((k) => keys.includes(k))) return 'PERMISSION_DENIED';
+    if (!keys.every((k) => allowedKeys.includes(k))) return 'PERMISSION_DENIED';
+    if (incoming.serverCreatedAt !== ctx.nowMs || incoming.updatedAt !== ctx.nowMs) {
+      return 'PERMISSION_DENIED';
+    }
+  } else if (op === 'update') {
+    if (!existing) return 'PERMISSION_DENIED';
+    const mutable = new Set([
+      'title',
+      'date',
+      'endDate',
+      'time',
+      'category',
+      'note',
+      'recurrence',
+      'completed',
+      'completedDates',
+      'updatedAt',
+    ]);
+    for (const key of new Set([...Object.keys(incoming), ...Object.keys(existing)])) {
+      if (incoming[key] !== existing[key] && !mutable.has(key)) {
+        return 'PERMISSION_DENIED';
+      }
+    }
+    if (
+      incoming.id !== existing.id ||
+      incoming.ownerUid !== existing.ownerUid ||
+      incoming.createdAt !== existing.createdAt ||
+      incoming.serverCreatedAt !== existing.serverCreatedAt ||
+      incoming.updatedAt !== ctx.nowMs
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+  }
+
+  if (incoming.id !== eventId || incoming.ownerUid !== uid) return 'PERMISSION_DENIED';
+  if (typeof incoming.title !== 'string' || incoming.title.length < 1 || incoming.title.length > 100) {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof incoming.date !== 'string' || !ISO_DATE_RE.test(incoming.date)) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'endDate' in incoming &&
+    incoming.endDate !== null &&
+    (typeof incoming.endDate !== 'string' ||
+      !ISO_DATE_RE.test(incoming.endDate) ||
+      incoming.endDate < incoming.date)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'time' in incoming &&
+    incoming.time !== null &&
+    (typeof incoming.time !== 'string' || !HHMM_RE.test(incoming.time))
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof incoming.category !== 'string' ||
+    !['exam', 'mock', 'study', 'personal', 'reminder'].includes(incoming.category)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    'note' in incoming &&
+    incoming.note !== null &&
+    (typeof incoming.note !== 'string' || incoming.note.length > 400)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (incoming.recurrence !== 'none' && incoming.recurrence !== 'weekly') {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof incoming.completed !== 'boolean') return 'PERMISSION_DENIED';
+  if (
+    'completedDates' in incoming &&
+    incoming.completedDates !== null &&
+    (!Array.isArray(incoming.completedDates) || incoming.completedDates.length > 120)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  return 'ALLOW';
+}
+
+test('calendarEvents subcollection rules enforce owner isolation, schema bounds, and update guards', () => {
+  const nowMs = 1_764_680_000_000;
+  const alice: MockAuth = { uid: 'alice-uid', emailVerified: true };
+  const unverified: MockAuth = { uid: 'alice-uid', emailVerified: false };
+
+  const validEvent = {
+    id: 'evt-1',
+    ownerUid: 'alice-uid',
+    title: 'Haftalık Genel Deneme',
+    date: '2026-12-13',
+    time: '10:00',
+    category: 'mock',
+    note: 'Süre tutarak çöz.',
+    recurrence: 'weekly',
+    completed: false,
+    completedDates: [],
+    createdAt: '2026-12-12T08:00:00.000Z',
+    serverCreatedAt: nowMs,
+    updatedAt: nowMs,
+  };
+
+  assert.equal(
+    evaluateCalendarEventRule('create', 'alice-uid', 'evt-1', { auth: alice, nowMs, userDocExistsAfter: true }, validEvent),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCalendarEventRule(
+      'update',
+      'alice-uid',
+      'evt-1',
+      { auth: alice, nowMs: nowMs + 1000, userDocExistsAfter: true },
+      { ...validEvent, completedDates: ['2026-12-13'], updatedAt: nowMs + 1000 },
+      validEvent
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCalendarEventRule('list', 'alice-uid', '', { auth: alice, nowMs }, undefined, { ownerUid: 'alice-uid' }),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateCalendarEventRule('delete', 'alice-uid', 'evt-1', { auth: alice, nowMs }),
+    'ALLOW'
+  );
+  // Adversarial rejections
+  assert.equal(
+    evaluateCalendarEventRule('create', 'alice-uid', 'evt-1', { auth: unverified, nowMs, userDocExistsAfter: true }, validEvent),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateCalendarEventRule('create', 'alice-uid', 'evt-1', { auth: alice, nowMs, userDocExistsAfter: false }, validEvent),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateCalendarEventRule('create', 'alice-uid', 'evt-1', { auth: alice, nowMs, userDocExistsAfter: true }, { ...validEvent, endDate: '2026-12-01' }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateCalendarEventRule('create', 'alice-uid', 'evt-1', { auth: alice, nowMs, userDocExistsAfter: true }, { ...validEvent, isAdmin: true }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateCalendarEventRule('list', 'bob-uid', '', { auth: alice, nowMs }, undefined, { ownerUid: 'bob-uid' }),
+    'PERMISSION_DENIED'
+  );
+
+  assert.match(rulesText, /function isValidCalendarEvent/);
+  assert.match(rulesText, /match \/calendarEvents\/\{eventId\}/);
+});

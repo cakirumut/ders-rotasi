@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { CheckCircle2, Info, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
+import { CheckCircle2, Pause, Play, RotateCcw, SkipForward } from 'lucide-react';
 import type { CoursePlaylist, VideoItem } from '../../types/study';
 import {
   usePomodoroClock,
@@ -50,8 +50,10 @@ export const PomodoroTimerCard = memo(function PomodoroTimerCard({
 
   const blockStatusLabel =
     timer.phase === 'idle'
-      ? modeTab === 'video' && selectedVideoSummary && selectedVideoSummary.blocks.length > 0
-        ? `Plan: ${selectedVideoSummary.blocks.length} blok (${selectedVideoSummary.blocks.join(' + ')} dk)`
+      ? modeTab === 'video'
+        ? selectedVideoSummary && selectedVideoSummary.blocks.length > 0
+          ? `Plan: ${selectedVideoSummary.blocks.length} blok (${selectedVideoSummary.blocks.join(' + ')} dk)`
+          : 'Video seçilmedi'
         : `Serbest odak · ${timer.settings.focusMinutes} dk`
       : timer.mode === 'video'
         ? `Blok ${timer.blockIndex + 1}/${timer.blockMinutes.length} · ${timer.blockMinutes[timer.blockIndex] ?? timer.settings.focusMinutes} dk`
@@ -178,13 +180,11 @@ export const PomodoroTimerCard = memo(function PomodoroTimerCard({
                   : 'Mola bitti'}
             </span>
           </p>
-          <p className="text-xs">
-            {timer.endedReason === 'stale'
-              ? 'Süre 2 dakikadan önce dolduğu için dakika kaydedilmedi. Hazır olduğunda Sonraki ile devam et.'
-              : timer.phase === 'focus'
-                ? `${timer.breakKind === 'long' ? 'Uzun' : 'Kısa'} molaya geçmek için Sonraki düğmesine dokun.`
-                : 'Bir sonraki odak bloğu için Sonraki düğmesine dokun.'}
-          </p>
+          {timer.endedReason === 'stale' && (
+            <p className="text-xs">
+              Süre 2 dakikadan önce dolduğu için dakika kaydedilmedi.
+            </p>
+          )}
         </div>
       )}
 
@@ -263,21 +263,6 @@ export const PomodoroTimerCard = memo(function PomodoroTimerCard({
           </>
         )}
       </div>
-
-      {/* Mode-specific minute-logging note */}
-      {modeTab === 'video' ? (
-        <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface-tint/60 px-3.5 py-3 text-xs text-ink-body">
-          <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" aria-hidden="true" />
-          <span>Video modunda süre, Çalışma Ortamı tarafından kaydedilir.</span>
-        </div>
-      ) : (
-        <div className="flex items-start gap-2.5 rounded-xl border border-line bg-surface-tint/60 px-3.5 py-3 text-xs text-ink-body">
-          <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" aria-hidden="true" />
-          <span>
-            Serbest odak modunda tamamlanan bloklar günlük çalışma sürene otomatik eklenir.
-          </span>
-        </div>
-      )}
     </section>
   );
 });

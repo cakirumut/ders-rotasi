@@ -234,16 +234,11 @@ export const PracticeExamSetup = React.memo(function PracticeExamSetup({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Create Practice Exam Form */}
         <section className="lg:col-span-7 rounded-xl border border-line bg-surface p-5 sm:p-6 space-y-5">
-          <div className="flex items-start gap-3 pb-3 border-b border-line">
-            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-tint text-primary dark:text-accent">
-              <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
+          <div className="flex items-center gap-3 pb-3 border-b border-line">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-tint text-primary dark:text-accent">
+              <FileSpreadsheet className="h-4.5 w-4.5" aria-hidden="true" />
             </span>
-            <div className="space-y-0.5">
-              <h2 className="font-display text-lg font-bold text-ink">Yeni Deneme Oluştur</h2>
-              <p className="text-xs text-ink-muted leading-relaxed">
-                Oynatma listelerinden bağımsız çalışır. Cevap anahtarını yapıştırdığında soru sayısı otomatik hesaplanır.
-              </p>
-            </div>
+            <h2 className="font-display text-lg font-bold text-ink">Yeni Deneme</h2>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
@@ -442,9 +437,6 @@ export const PracticeExamSetup = React.memo(function PracticeExamSetup({
                       </button>
                     ))}
                   </div>
-                  <p className="text-[11px] text-ink-muted leading-relaxed">
-                    Önce optikte tüm soruları çözersin; sınavı bitirirken cevap anahtarını yapıştırdığında özet anında hesaplanır.
-                  </p>
                 </div>
               )}
             </div>
@@ -534,15 +526,13 @@ export const PracticeExamSetup = React.memo(function PracticeExamSetup({
 
             <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-line">
               <p className="text-xs text-ink-muted">
-                {effectiveQuestionCount > 0 ? (
+                {effectiveQuestionCount > 0 && (
                   <>
                     <span className="font-mono font-semibold text-ink tabular-nums">
                       {effectiveQuestionCount} soru
                     </span>{' '}
                     · {targetMinutes} dk hedef
                   </>
-                ) : (
-                  'Başlamak için ders adı ve cevap anahtarı veya soru sayısı gir.'
                 )}
               </p>
               <button
@@ -616,10 +606,7 @@ export const PracticeExamSetup = React.memo(function PracticeExamSetup({
                 className="h-7 w-7 mx-auto text-ink-muted/60"
                 aria-hidden="true"
               />
-              <p className="text-sm font-semibold text-ink">Henüz tamamlanan deneme yok</p>
-              <p className="text-xs text-ink-muted leading-relaxed">
-                Soldaki formdan ilk optiğini oluşturup çözdüğünde netlerin ve süre analizlerin burada listelenir.
-              </p>
+              <p className="text-sm font-medium text-ink-muted">Henüz tamamlanan deneme yok</p>
             </div>
           ) : (
             <div className="space-y-2.5 max-h-[540px] overflow-y-auto pr-0.5">

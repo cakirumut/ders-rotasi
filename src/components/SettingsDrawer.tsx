@@ -1018,7 +1018,7 @@ export const SettingsDrawer = memo(function SettingsDrawer({
                   Çalışma
                 </h3>
               </div>
-              <span className="text-[11px] text-ink-muted">Odak Sayacı</span>
+              <span className="text-[11px] text-ink-muted">Pomodoro</span>
             </div>
 
             <div className="divide-y divide-line">
@@ -1092,7 +1092,7 @@ export const SettingsDrawer = memo(function SettingsDrawer({
               className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-hover dark:hover:bg-line transition-colors whitespace-nowrap"
             >
               <Timer className="h-3.5 w-3.5 text-primary dark:text-accent" aria-hidden="true" />
-              <span>Odak Sayacını Aç</span>
+              <span>Pomodoro&apos;yu Aç</span>
             </button>
           </section>
 

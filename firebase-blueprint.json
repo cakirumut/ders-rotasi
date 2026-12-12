@@ -285,6 +285,105 @@
         "serverCreatedAt",
         "updatedAt"
       ]
+    },
+    "PersonalCalendarEvent": {
+      "title": "PersonalCalendarEvent",
+      "description": "Independent personal calendar event stored at users/{uid}/calendarEvents/{eventId}, decoupled from playlists and video study logs.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Event document ID matching {eventId}; immutable."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owning user; immutable."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Event title."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Start date in YYYY-MM-DD format."
+        },
+        "endDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "description": "Optional end date in YYYY-MM-DD format (>= date) for multi-day spans or bounded recurrences."
+        },
+        "time": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5,
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "description": "Optional HH:MM local time; omitted or null for all-day events."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["exam", "mock", "study", "personal", "reminder"],
+          "description": "Personal calendar event category."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Optional short note."
+        },
+        "recurrence": {
+          "type": "string",
+          "enum": ["none", "weekly"],
+          "description": "Recurrence mode."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Completion state for non-recurring events."
+        },
+        "completedDates": {
+          "type": "array",
+          "description": "Optional list of completed YYYY-MM-DD occurrence dates for weekly recurring events (max 120)."
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40,
+          "description": "Client ISO timestamp when created; immutable."
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on initial creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated on every write."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "title",
+        "date",
+        "category",
+        "recurrence",
+        "completed",
+        "createdAt",
+        "serverCreatedAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -305,6 +404,12 @@
         "$ref": "#/entities/PracticeExamAttempt"
       },
       "description": "Per-user independent practice exam optical sheet history, decoupled from playlists and dailyLog."
+    },
+    "/users/{uid}/calendarEvents/{eventId}": {
+      "schema": {
+        "$ref": "#/entities/PersonalCalendarEvent"
+      },
+      "description": "Per-user independent personal calendar events, decoupled from playlists and study schedules."
     }
   }
 }
