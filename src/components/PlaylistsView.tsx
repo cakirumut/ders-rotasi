@@ -10,7 +10,9 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  RotateCcw,
   Search,
+  Sparkles,
   Tag,
   Trash2,
   X,
@@ -39,8 +41,10 @@ import {
 } from '../utils/scheduler';
 import { getEffectiveRemainingForVideo } from '../utils/todaySummary';
 import { formatDurationTurkish } from '../utils/playlistParser';
+import { buildCourseTitleCleanupPreview } from '../utils/courseTitleCleanup';
 import { useTodayIso } from '../hooks/useTodayIso';
 import { CategorySelect } from './CategorySelect';
+import { CleanTitlesModal } from './CleanTitlesModal';
 
 interface PlaylistsViewProps {
   courses: CoursePlaylist[];
@@ -62,6 +66,10 @@ interface PlaylistsViewProps {
   onMoveCourse: (courseId: string, direction: 'up' | 'down', scopeIds: string[]) => void;
   onDeleteCourse: (courseId: string) => void;
   onSyncCourseFromYouTube: (courseId: string) => void;
+  onCleanCourseTitles: (targetCourseIds?: string[]) => void;
+  titleCleanupUndo: { changedVideosCount: number; affectedCoursesCount: number } | null;
+  onUndoTitleCleanup: () => void;
+  onDismissTitleCleanupUndo: () => void;
   onAddCategory: (name: string) => string | null;
   onDeleteCategory: (name: string) => void;
 }
@@ -97,6 +105,10 @@ export const PlaylistsView = memo(function PlaylistsView({
   onMoveCourse,
   onDeleteCourse,
   onSyncCourseFromYouTube,
+  onCleanCourseTitles,
+  titleCleanupUndo,
+  onUndoTitleCleanup,
+  onDismissTitleCleanupUndo,
   onAddCategory,
   onDeleteCategory,
 }: PlaylistsViewProps) {
@@ -113,8 +125,23 @@ export const PlaylistsView = memo(function PlaylistsView({
   const [editingCourseId, setEditingCourseId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [editingCategoryCourseId, setEditingCategoryCourseId] = useState<string | null>(null);
+  const [cleanModalOpen, setCleanModalOpen] = useState(false);
+  const [cleanModalCourseId, setCleanModalCourseId] = useState<string | null>(null);
 
   const activeMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const titleCleanupSummary = useMemo(
+    () => buildCourseTitleCleanupPreview(courses),
+    [courses]
+  );
+
+  const cleanableCountByCourseId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const plan of titleCleanupSummary.plans) {
+      map.set(plan.courseId, plan.changes.length);
+    }
+    return map;
+  }, [titleCleanupSummary]);
 
   const normalizedCategories = useMemo(
     () => categories.map((c) => normalizeCourseCategory(c)),
@@ -355,6 +382,25 @@ export const PlaylistsView = memo(function PlaylistsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {courses.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCleanModalCourseId(null);
+                setCleanModalOpen(true);
+              }}
+              data-testid="playlists-clean-titles-btn"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-2 text-xs sm:text-sm font-medium text-ink-body hover:bg-surface-hover hover:text-ink transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+              <span>Başlıkları Temizle</span>
+              {titleCleanupSummary.totalChangedVideos > 0 && (
+                <span className="font-mono text-xs tabular-nums text-primary dark:text-accent font-semibold">
+                  ({titleCleanupSummary.totalChangedVideos})
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenTrash}
@@ -380,6 +426,42 @@ export const PlaylistsView = memo(function PlaylistsView({
           </button>
         </div>
       </section>
+
+      {titleCleanupUndo && (
+        <div
+          role="status"
+          data-testid="playlists-title-cleanup-undo-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-success-line bg-success-soft px-4 py-2.5 text-xs text-success-ink"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <Sparkles className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              {titleCleanupUndo.affectedCoursesCount === 1
+                ? `${titleCleanupUndo.changedVideosCount} video başlığı temizlendi · İlerleme ve istatistikler korundu.`
+                : `${titleCleanupUndo.affectedCoursesCount} listede ${titleCleanupUndo.changedVideosCount} video başlığı temizlendi · İlerleme ve istatistikler korundu.`}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onUndoTitleCleanup}
+              data-testid="playlists-undo-clean-titles-btn"
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-success-line bg-surface px-3 py-1 text-xs font-semibold text-ink hover:bg-surface-hover transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Geri Al</span>
+            </button>
+            <button
+              type="button"
+              onClick={onDismissTitleCleanupUndo}
+              aria-label="Bildirimi kapat"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-success-ink hover:bg-surface/60 transition-colors"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {courses.length === 0 ? (
         <section className="rounded-xl border border-line-strong dark:border-line bg-surface px-6 py-16 text-center max-w-xl mx-auto space-y-4">
@@ -836,6 +918,27 @@ export const PlaylistsView = memo(function PlaylistsView({
                                     <button
                                       type="button"
                                       role="menuitem"
+                                      data-testid={`playlist-clean-titles-btn-${course.id}`}
+                                      onClick={() => {
+                                        setOpenMenuCourseId(null);
+                                        setCleanModalCourseId(course.id);
+                                        setCleanModalOpen(true);
+                                      }}
+                                      className="flex min-h-[36px] w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-ink-body hover:bg-surface-hover hover:text-primary transition-colors whitespace-nowrap"
+                                    >
+                                      <span className="inline-flex items-center gap-2">
+                                        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                        <span>Başlıkları temizle</span>
+                                      </span>
+                                      {(cleanableCountByCourseId.get(course.id) ?? 0) > 0 && (
+                                        <span className="font-mono text-[11px] tabular-nums text-primary dark:text-accent font-semibold">
+                                          {cleanableCountByCourseId.get(course.id)}
+                                        </span>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
                                       onClick={() => {
                                         setOpenMenuCourseId(null);
                                         startEditingTitle(course);
@@ -1034,6 +1137,17 @@ export const PlaylistsView = memo(function PlaylistsView({
           )}
         </>
       )}
+
+      <CleanTitlesModal
+        open={cleanModalOpen}
+        courses={courses}
+        scopedCourseId={cleanModalCourseId}
+        onClose={() => {
+          setCleanModalOpen(false);
+          setCleanModalCourseId(null);
+        }}
+        onApply={(courseIds) => onCleanCourseTitles(courseIds)}
+      />
     </div>
   );
 });

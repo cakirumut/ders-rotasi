@@ -2,6 +2,10 @@ import { createSeedState } from '../data/seedData';
 import type { CoursePlaylist, StudyAppState } from '../types/study';
 import { parseBackupJson, serializeBackupJson } from './backupJson';
 import { addDaysIso, getTodayIso } from './scheduler';
+import type {
+  YouTubePlaylistSearchResult,
+  YouTubeSearchSort,
+} from './youtubeSearchParser';
 
 export const GUEST_ACTIVE_STORAGE_KEY = 'dersrotasi.guest.active.v1';
 export const GUEST_STATE_STORAGE_KEY = 'dersrotasi.guest.state.v1';
@@ -231,42 +235,231 @@ export function resetGuestState(
   return fresh;
 }
 
-export function getGuestSamplePlaylist(): GuestSamplePlaylist {
-  const channel = 'Coğrafya Kampüsü';
-  return {
+const GUEST_SAMPLE_PLAYLIST_CATALOG: (GuestSamplePlaylist & {
+  updatedText: string;
+  popularityRank: number;
+  recencyRank: number;
+  keywords: string[];
+})[] = [
+  {
     playlistId: 'PLDemoCografya2026',
-    title: 'MEB-AGS Türkiye Coğrafyası Hızlı Kamp',
-    channel,
+    title: 'MEB-AGS Türkiye Coğrafyası Hızlı Kamp (2027)',
+    channel: 'Coğrafya Kampüsü',
     sourceUrl: 'https://www.youtube.com/playlist?list=PLDemoCografya2026',
+    updatedText: '3 gün önce güncellendi',
+    popularityRank: 2,
+    recencyRank: 1,
+    keywords: ['ags', 'meb', 'coğrafya', 'cografya', 'türkiye', 'kamp', '2026', '2027'],
     videos: [
       {
         youtubeId: '',
         title: '1. Gün | Türkiye Coğrafi Konumu - MEB-AGS Kampı',
         durationSeconds: 1840,
-        channel,
+        channel: 'Coğrafya Kampüsü',
         thumbnailUrl: '',
       },
       {
         youtubeId: '',
         title: '2. Gün | Yer Şekilleri ve Dağlar - MEB-AGS Kampı',
         durationSeconds: 2310,
-        channel,
+        channel: 'Coğrafya Kampüsü',
         thumbnailUrl: '',
       },
       {
         youtubeId: '',
         title: '3. Gün | İklim Tipleri ve Bitki Örtüsü - MEB-AGS Kampı',
         durationSeconds: 2050,
-        channel,
+        channel: 'Coğrafya Kampüsü',
         thumbnailUrl: '',
       },
       {
         youtubeId: '',
         title: '4. Gün | Nüfus, Yerleşme ve Ekonomik Coğrafya - MEB-AGS Kampı',
         durationSeconds: 2490,
-        channel,
+        channel: 'Coğrafya Kampüsü',
         thumbnailUrl: '',
       },
     ],
+  },
+  {
+    playlistId: 'PLDemoAgsTarih2026',
+    title: 'AGS Tarih Genel Tekrar Kampı',
+    channel: 'Tarih Akademisi',
+    sourceUrl: 'https://www.youtube.com/playlist?list=PLDemoAgsTarih2026',
+    updatedText: '1 hafta önce güncellendi',
+    popularityRank: 1,
+    recencyRank: 3,
+    keywords: ['ags', 'tarih', 'genel tekrar', 'kamp', 'osmanlı', 'inkılap', '2026'],
+    videos: [
+      {
+        youtubeId: '',
+        title: 'GÜN 1 – İslamiyet Öncesi Türk Tarihi',
+        durationSeconds: 2940,
+        channel: 'Tarih Akademisi',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: 'GÜN 2 – Türk İslam Devletleri ve Kültür Medeniyet',
+        durationSeconds: 3120,
+        channel: 'Tarih Akademisi',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: 'GÜN 3 – Osmanlı Kuruluş ve Yükselme Dönemi',
+        durationSeconds: 2760,
+        channel: 'Tarih Akademisi',
+        thumbnailUrl: '',
+      },
+    ],
+  },
+  {
+    playlistId: 'PLDemoTytMat2027',
+    title: '49 Günde TYT Matematik 2027 Güncel Kamp',
+    channel: 'Matematik Atölyesi',
+    sourceUrl: 'https://www.youtube.com/playlist?list=PLDemoTytMat2027',
+    updatedText: 'Dün güncellendi',
+    popularityRank: 3,
+    recencyRank: 2,
+    keywords: ['tyt', 'matematik', 'yks', 'problemler', 'temel', '2027', 'kamp'],
+    videos: [
+      {
+        youtubeId: '',
+        title: '1. Gün | Temel Kavramlar ve Sayı Kümeleri - 2027',
+        durationSeconds: 2280,
+        channel: 'Matematik Atölyesi',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: '2. Gün | Bölme ve Bölünebilme Kuralları - 2027',
+        durationSeconds: 1980,
+        channel: 'Matematik Atölyesi',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: '3. Gün | EBOB - EKOK ve Periyodik Problemler - 2027',
+        durationSeconds: 2520,
+        channel: 'Matematik Atölyesi',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: '4. Gün | Oran Orantı ve Sayı Problemleri - 2027',
+        durationSeconds: 2700,
+        channel: 'Matematik Atölyesi',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: '5. Gün | Yüzde, Kâr-Zarar ve Karışım Problemleri - 2027',
+        durationSeconds: 2400,
+        channel: 'Matematik Atölyesi',
+        thumbnailUrl: '',
+      },
+    ],
+  },
+  {
+    playlistId: 'PLDemoKpssVatandaslik2027',
+    title: 'KPSS & AGS Vatandaşlık ve Anayasa 2027',
+    channel: 'Hukuk & Vatandaşlık',
+    sourceUrl: 'https://www.youtube.com/playlist?list=PLDemoKpssVatandaslik2027',
+    updatedText: '5 gün önce güncellendi',
+    popularityRank: 4,
+    recencyRank: 4,
+    keywords: ['kpss', 'ags', 'vatandaşlık', 'vatandaslik', 'anayasa', 'hukuk', '2027'],
+    videos: [
+      {
+        youtubeId: '',
+        title: '01 - Temel Hukuk Kavramları (2027 Güncel)',
+        durationSeconds: 1920,
+        channel: 'Hukuk & Vatandaşlık',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: '02 - 1982 Anayasası ve Temel İlkeler (2027 Güncel)',
+        durationSeconds: 2220,
+        channel: 'Hukuk & Vatandaşlık',
+        thumbnailUrl: '',
+      },
+      {
+        youtubeId: '',
+        title: '03 - Yasama, Yürütme ve Yargı Organları (2027 Güncel)',
+        durationSeconds: 2640,
+        channel: 'Hukuk & Vatandaşlık',
+        thumbnailUrl: '',
+      },
+    ],
+  },
+];
+
+export function getGuestSamplePlaylist(): GuestSamplePlaylist {
+  const first = GUEST_SAMPLE_PLAYLIST_CATALOG[0];
+  return {
+    playlistId: first.playlistId,
+    title: first.title,
+    channel: first.channel,
+    sourceUrl: first.sourceUrl,
+    videos: first.videos,
   };
+}
+
+export function getGuestSamplePlaylistById(playlistId: string): GuestSamplePlaylist | null {
+  const found = GUEST_SAMPLE_PLAYLIST_CATALOG.find((item) => item.playlistId === playlistId);
+  if (!found) return null;
+  return {
+    playlistId: found.playlistId,
+    title: found.title,
+    channel: found.channel,
+    sourceUrl: found.sourceUrl,
+    videos: found.videos,
+  };
+}
+
+export function searchGuestSamplePlaylists(
+  query: string,
+  sort: YouTubeSearchSort = 'relevance'
+): YouTubePlaylistSearchResult[] {
+  const terms = query
+    .toLocaleLowerCase('tr-TR')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+
+  const scored = GUEST_SAMPLE_PLAYLIST_CATALOG.map((item) => {
+    const haystack = [item.title, item.channel, ...item.keywords]
+      .join(' ')
+      .toLocaleLowerCase('tr-TR');
+    const score = terms.reduce((acc, term) => acc + (haystack.includes(term) ? 1 : 0), 0);
+    return { item, score };
+  });
+
+  const matched = scored.filter((entry) => entry.score > 0);
+  const pool = matched.length > 0 ? matched : scored;
+
+  pool.sort((a, b) => {
+    if (sort === 'recent') {
+      return a.item.recencyRank - b.item.recencyRank;
+    }
+    if (sort === 'views') {
+      return a.item.popularityRank - b.item.popularityRank;
+    }
+    if (b.score !== a.score) return b.score - a.score;
+    return a.item.recencyRank - b.item.recencyRank;
+  });
+
+  return pool.map(({ item }) => ({
+    playlistId: item.playlistId,
+    title: item.title,
+    channel: item.channel,
+    videoCount: item.videos.length,
+    videoCountLabel: `${item.videos.length} ders`,
+    updatedText: item.updatedText,
+    sampleVideoTitle: item.videos[0]?.title,
+    thumbnailUrl: '',
+    sourceUrl: item.sourceUrl,
+  }));
 }

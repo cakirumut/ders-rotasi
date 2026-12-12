@@ -162,6 +162,129 @@
         "serverCreatedAt",
         "updatedAt"
       ]
+    },
+    "PracticeExamAttempt": {
+      "title": "PracticeExamAttempt",
+      "description": "Independent practice exam optical sheet attempt and summary stored at users/{uid}/practiceExams/{examId}, decoupled from playlists and video study logs.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Practice exam attempt document ID matching {examId}; immutable."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owning user; immutable."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Exam subject name (e.g., AGS Tarih, TYT Matematik)."
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional topic or exam title."
+        },
+        "createdAt": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 40,
+          "description": "Client ISO timestamp when the exam was completed."
+        },
+        "questionCount": {
+          "type": "integer",
+          "description": "Total number of questions (1 to 250)."
+        },
+        "optionCount": {
+          "type": "integer",
+          "description": "Number of options per question (4 or 5)."
+        },
+        "penaltyRatio": {
+          "type": "integer",
+          "description": "Wrong-to-correct penalty rule (4, 3, or 0 for no penalty)."
+        },
+        "targetMinutes": {
+          "type": "integer",
+          "description": "Target exam duration in minutes (1 to 600)."
+        },
+        "elapsedSeconds": {
+          "type": "integer",
+          "description": "Actual elapsed time in seconds (0 to 86400)."
+        },
+        "answerKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "pattern": "^[A-E]+$",
+          "description": "Compact answer key string matching questionCount."
+        },
+        "userAnswers": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250,
+          "pattern": "^[A-E_]+$",
+          "description": "Compact user answers string (A-E or _ for blank) matching questionCount."
+        },
+        "flaggedIndices": {
+          "type": "array",
+          "description": "0-based question indices flagged for review (max 250)."
+        },
+        "correctCount": {
+          "type": "integer",
+          "description": "Total correct answers (0 to 250)."
+        },
+        "wrongCount": {
+          "type": "integer",
+          "description": "Total wrong answers (0 to 250)."
+        },
+        "blankCount": {
+          "type": "integer",
+          "description": "Total blank answers (0 to 250)."
+        },
+        "netScore": {
+          "type": "number",
+          "description": "Calculated net score (-250 to 250)."
+        },
+        "serverCreatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set on creation."
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "subject",
+        "topic",
+        "createdAt",
+        "questionCount",
+        "optionCount",
+        "penaltyRatio",
+        "targetMinutes",
+        "elapsedSeconds",
+        "answerKey",
+        "userAnswers",
+        "flaggedIndices",
+        "correctCount",
+        "wrongCount",
+        "blankCount",
+        "netScore",
+        "serverCreatedAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -176,6 +299,12 @@
         "$ref": "#/entities/UserCourse"
       },
       "description": "Per-course subcollection document keeping each playlist isolated within Firestore's 1 MB document limit."
+    },
+    "/users/{uid}/practiceExams/{examId}": {
+      "schema": {
+        "$ref": "#/entities/PracticeExamAttempt"
+      },
+      "description": "Per-user independent practice exam optical sheet history, decoupled from playlists and dailyLog."
     }
   }
 }

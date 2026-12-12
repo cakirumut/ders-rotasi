@@ -3,8 +3,10 @@ import {
   AlertCircle,
   Calendar,
   CheckCircle2,
+  Link2,
   Loader2,
   RefreshCw,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -37,11 +39,14 @@ import { CategorySelect } from './CategorySelect';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import { detectCourseCategory } from '../utils/categoryDetector';
 import { cleanPlaylistVideoTitles } from '../utils/titleCleaner';
-import { getGuestSamplePlaylist } from '../utils/guestMode';
+import { getGuestSamplePlaylist, getGuestSamplePlaylistById } from '../utils/guestMode';
+import type { YouTubePlaylistSearchResult } from '../utils/youtubeSearchParser';
+import { YouTubePlaylistSearchPanel } from './YouTubePlaylistSearchPanel';
 
 interface AddPlaylistModalProps {
   open: boolean;
   categories: string[];
+  existingPlaylistIds?: string[];
   googleUser: GoogleAccountProfile | null;
   isGuest?: boolean;
   youtubeAccessToken: string | null;
@@ -74,6 +79,7 @@ interface FetchedPlaylistResponse {
 export function AddPlaylistModal({
   open,
   categories,
+  existingPlaylistIds = [],
   googleUser,
   isGuest = false,
   youtubeAccessToken,
@@ -83,13 +89,20 @@ export function AddPlaylistModal({
   onClose,
   onCreateCourse,
 }: AddPlaylistModalProps) {
-  // YouTube fetch state
+  // YouTube source mode & fetch state
+  const [sourceTab, setSourceTab] = useState<'search' | 'url'>('search');
   const [playlistUrl, setPlaylistUrl] = useState('');
   const [fetching, setFetching] = useState(false);
+  const [importingPlaylistId, setImportingPlaylistId] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState('');
   const [fetched, setFetched] = useState<FetchedPlaylistResponse | null>(null);
   const fetchReqIdRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
+
+  const existingPlaylistIdSet = useMemo(
+    () => new Set(existingPlaylistIds),
+    [existingPlaylistIds]
+  );
 
   // Course & schedule settings
   const [courseTitle, setCourseTitle] = useState('');
@@ -123,7 +136,9 @@ export function AddPlaylistModal({
     fetchReqIdRef.current += 1;
     fetchAbortRef.current?.abort();
     fetchAbortRef.current = null;
+    setSourceTab('search');
     setFetching(false);
+    setImportingPlaylistId(null);
     setPlaylistUrl('');
     setFetchError('');
     setFetched(null);
@@ -263,6 +278,7 @@ export function AddPlaylistModal({
     setFetchError('');
     setFetched(null);
     setFetching(true);
+    setImportingPlaylistId(listId);
 
     const tokenToUse = explicitToken !== undefined ? explicitToken : youtubeAccessToken;
 
@@ -292,13 +308,15 @@ export function AddPlaylistModal({
       const currentUser = auth.currentUser;
       if (!currentUser) {
         if (isGuest) {
-          const sample = getGuestSamplePlaylist();
-          if (listId === sample.playlistId || listId.startsWith('PLDemo')) {
-            setFetched(sample);
-            applyPlaylistMetadata(sample);
+          const matchedSample =
+            getGuestSamplePlaylistById(listId) ||
+            (listId.startsWith('PLDemo') ? getGuestSamplePlaylist() : null);
+          if (matchedSample) {
+            setFetched(matchedSample);
+            applyPlaylistMetadata(matchedSample);
           } else if (reqId === fetchReqIdRef.current) {
             setFetchError(
-              'Misafir modunda gerçek YouTube listeleri çekilemez. Yukarıdaki "Örnek Liste Yükle" butonuyla test edebilir veya Google ile giriş yapabilirsin.'
+              'Misafir modunda gerçek YouTube listeleri çekilemez. Yukarıdan örnek arama yapabilir, "Örnek Liste Yükle" butonuyla test edebilir veya Google ile giriş yapabilirsin.'
             );
           }
           return;
@@ -365,8 +383,26 @@ export function AddPlaylistModal({
       }
       if (reqId === fetchReqIdRef.current) {
         setFetching(false);
+        setImportingPlaylistId(null);
       }
     }
+  };
+
+  const handleSelectSearchPlaylist = async (result: YouTubePlaylistSearchResult) => {
+    setPlaylistUrl(result.sourceUrl);
+    setTitleManuallyEdited(false);
+    setCategoryManuallyEdited(false);
+    setTargetDaysManuallyEdited(false);
+    await fetchByListId(result.playlistId, result.sourceUrl);
+  };
+
+  const handleDetectedDirectLinkFromSearch = async (rawUrl: string, listId: string) => {
+    setPlaylistUrl(rawUrl);
+    setSourceTab('url');
+    setTitleManuallyEdited(false);
+    setCategoryManuallyEdited(false);
+    setTargetDaysManuallyEdited(false);
+    await fetchByListId(listId, rawUrl);
   };
 
   const handleFetchYouTube = async (e: React.FormEvent) => {
@@ -567,122 +603,171 @@ export function AddPlaylistModal({
               )}
             </div>
 
-            <form onSubmit={handleFetchYouTube} className="space-y-3">
-              <label
-                htmlFor="youtube-playlist-url"
-                className="block text-xs font-semibold text-ink dark:text-ink-body"
+            {/* Source Mode Tabs: YouTube Search vs Paste Link */}
+            <div
+              role="tablist"
+              aria-label="Oynatma listesi ekleme yöntemi"
+              className="grid grid-cols-2 gap-1 rounded-lg bg-surface-tint p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceTab === 'search'}
+                data-testid="add-playlist-tab-search"
+                onClick={() => setSourceTab('search')}
+                className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  sourceTab === 'search'
+                    ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                    : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                }`}
               >
-                YouTube Oynatma Listesi Bağlantısı
-              </label>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  id="youtube-playlist-url"
-                  type="url"
-                  value={playlistUrl}
-                  onChange={(e) => {
-                    setPlaylistUrl(e.target.value);
-                    setTitleManuallyEdited(false);
-                    setCategoryManuallyEdited(false);
-                  }}
-                  placeholder="https://www.youtube.com/playlist?list=PL..."
-                  className="min-h-[40px] flex-1 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={fetching}
-                  className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-xs font-semibold disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                <Search className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>YouTube&apos;da Ara</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={sourceTab === 'url'}
+                data-testid="add-playlist-tab-url"
+                onClick={() => setSourceTab('url')}
+                className={`inline-flex min-h-[38px] items-center justify-center gap-2 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  sourceTab === 'url'
+                    ? 'bg-surface text-primary dark:text-accent shadow-xs font-semibold'
+                    : 'text-ink-body dark:text-ink-muted hover:text-ink'
+                }`}
+              >
+                <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Link Yapıştır</span>
+              </button>
+            </div>
+
+            {sourceTab === 'search' ? (
+              <YouTubePlaylistSearchPanel
+                isGuest={isGuest}
+                existingPlaylistIds={existingPlaylistIdSet}
+                selectedPlaylistId={fetched?.playlistId ?? null}
+                importingPlaylistId={importingPlaylistId}
+                onSelectPlaylist={handleSelectSearchPlaylist}
+                onDetectedDirectLink={handleDetectedDirectLinkFromSearch}
+              />
+            ) : (
+              <form onSubmit={handleFetchYouTube} className="space-y-3">
+                <label
+                  htmlFor="youtube-playlist-url"
+                  className="block text-xs font-semibold text-ink dark:text-ink-body"
                 >
-                  {fetching ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                      <span>Alınıyor...</span>
-                    </>
-                  ) : (
-                    <span>Listeyi Getir</span>
-                  )}
-                </button>
+                  YouTube Oynatma Listesi Bağlantısı
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    id="youtube-playlist-url"
+                    type="url"
+                    value={playlistUrl}
+                    onChange={(e) => {
+                      setPlaylistUrl(e.target.value);
+                      setTitleManuallyEdited(false);
+                      setCategoryManuallyEdited(false);
+                    }}
+                    placeholder="https://www.youtube.com/playlist?list=PL..."
+                    className="min-h-[40px] flex-1 rounded-lg border border-line-strong bg-surface dark:bg-surface-hover px-3.5 py-2 text-sm text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={fetching}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-4 py-2 text-xs font-semibold disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {fetching ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                        <span>Alınıyor...</span>
+                      </>
+                    ) : (
+                      <span>Listeyi Getir</span>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {fetchError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-lg border border-danger-line bg-danger-soft px-3.5 py-2.5 text-xs text-danger-ink"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{fetchError}</span>
               </div>
+            )}
 
-              {fetchError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-lg border border-danger-line bg-danger-soft px-3.5 py-2.5 text-xs text-danger-ink"
-                >
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{fetchError}</span>
-                </div>
-              )}
-
-              {fetched && (
-                <div className="space-y-2.5">
-                  <div className="rounded-lg border border-success-line bg-success-soft px-4 py-3 space-y-1">
-                    <div className="flex items-center gap-2 text-xs font-semibold text-success-ink">
-                      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>{fetched.title}</span>
-                    </div>
-                    <p className="text-xs text-success-ink font-mono tabular-nums">
-                      {fetched.channel} · {fetched.videos.length} video · Toplam{' '}
-                      {formatDurationTurkish(activeTotalSeconds)}
-                      {fetched.authenticated ? ' · Google hesabı ile doğrulandı' : ''}
-                    </p>
+            {fetched && (
+              <div className="space-y-2.5" data-testid="fetched-playlist-summary">
+                <div className="rounded-lg border border-success-line bg-success-soft px-4 py-3 space-y-1">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-success-ink">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{fetched.title}</span>
                   </div>
-
-                  {fetched.truncated && (
-                    <div
-                      role="status"
-                      className="flex items-start gap-2 rounded-lg border border-warning-line bg-warning-soft px-3.5 py-2.5 text-xs text-warning-ink"
-                    >
-                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span>
-                        Bu oynatma listesinde 250&apos;den fazla video bulunuyor. Bulut depolama sınırı nedeniyle ilk 250 video eklendi.
-                      </span>
-                    </div>
-                  )}
-
-                  {cleanedPreviewSamples.length > 0 && (
-                    <div className="rounded-lg border border-line bg-surface-hover/55 dark:bg-page/45 px-4 py-3 space-y-2">
-                      <label className="flex items-start gap-2.5 cursor-pointer py-1">
-                        <input
-                          type="checkbox"
-                          checked={cleanTopicTitles}
-                          onChange={(e) => setCleanTopicTitles(e.target.checked)}
-                          className="mt-0.5 h-5 w-5 rounded border-line-strong text-primary accent-primary"
-                        />
-                        <div className="min-w-0 space-y-0.5">
-                          <span className="block text-xs font-semibold text-ink">
-                            Sadece konu adlarını al
-                          </span>
-                          <span className="block text-xs sm:text-sm text-ink-muted">
-                            Sıra numarası, gün bilgisi (1. Gün) ve tekrar eden ders/kanal eklerini otomatik temizler.
-                          </span>
-                        </div>
-                      </label>
-
-                      {cleanTopicTitles && (
-                        <ul className="pl-6 space-y-1 border-t border-line pt-2">
-                          {cleanedPreviewSamples.map((sample, idx) => (
-                            <li
-                              key={idx}
-                              className="text-xs text-ink-body flex flex-wrap items-baseline gap-1.5"
-                            >
-                              <span className="line-through text-ink-muted truncate max-w-[260px]">
-                                {sample.raw}
-                              </span>
-                              <span aria-hidden="true" className="text-ink-muted">
-                                →
-                              </span>
-                              <span className="font-semibold text-ink">
-                                {sample.clean}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                  )}
+                  <p className="text-xs text-success-ink font-mono tabular-nums">
+                    {fetched.channel} · {fetched.videos.length} video · Toplam{' '}
+                    {formatDurationTurkish(activeTotalSeconds)}
+                    {fetched.authenticated ? ' · Google hesabı ile doğrulandı' : ''}
+                  </p>
                 </div>
-              )}
-            </form>
+
+                {fetched.truncated && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-lg border border-warning-line bg-warning-soft px-3.5 py-2.5 text-xs text-warning-ink"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>
+                      Bu oynatma listesinde 250&apos;den fazla video bulunuyor. Bulut depolama sınırı nedeniyle ilk 250 video eklendi.
+                    </span>
+                  </div>
+                )}
+
+                {cleanedPreviewSamples.length > 0 && (
+                  <div className="rounded-lg border border-line bg-surface-hover/55 dark:bg-page/45 px-4 py-3 space-y-2">
+                    <label className="flex items-start gap-2.5 cursor-pointer py-1">
+                      <input
+                        type="checkbox"
+                        checked={cleanTopicTitles}
+                        onChange={(e) => setCleanTopicTitles(e.target.checked)}
+                        className="mt-0.5 h-5 w-5 rounded border-line-strong text-primary accent-primary"
+                      />
+                      <div className="min-w-0 space-y-0.5">
+                        <span className="block text-xs font-semibold text-ink">
+                          Sadece konu adlarını al
+                        </span>
+                        <span className="block text-xs sm:text-sm text-ink-muted">
+                          Sıra numarası, gün bilgisi (1. Gün) ve tekrar eden ders/kanal eklerini otomatik temizler.
+                        </span>
+                      </div>
+                    </label>
+
+                    {cleanTopicTitles && (
+                      <ul className="pl-6 space-y-1 border-t border-line pt-2">
+                        {cleanedPreviewSamples.map((sample, idx) => (
+                          <li
+                            key={idx}
+                            className="text-xs text-ink-body flex flex-wrap items-baseline gap-1.5"
+                          >
+                            <span className="line-through text-ink-muted truncate max-w-[260px]">
+                              {sample.raw}
+                            </span>
+                            <span aria-hidden="true" className="text-ink-muted">
+                              →
+                            </span>
+                            <span className="font-semibold text-ink">
+                              {sample.clean}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Course Title & Category */}

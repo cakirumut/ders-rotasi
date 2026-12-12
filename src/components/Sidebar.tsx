@@ -41,11 +41,11 @@ const NAV_ITEMS: {
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
   { id: 'home', label: 'Ana Sayfa', icon: CalendarCheck },
-  { id: 'playlists', label: 'Oynatma Listeleri', icon: Library },
   { id: 'schedule', label: 'Çalışma Çizelgesi', icon: CalendarDays },
   { id: 'videos', label: 'Video Listesi', icon: ListVideo },
   { id: 'studio', label: 'Çalışma Ortamı', icon: MonitorPlay },
   { id: 'tools', label: 'Araçlar', icon: LayoutGrid },
+  { id: 'playlists', label: 'Oynatma Listeleri', icon: Library },
 ];
 
 export const Sidebar = memo(function Sidebar({

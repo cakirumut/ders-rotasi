@@ -13,6 +13,14 @@ import {
   parseYouTubePlaylistData,
   type ExtractedYouTubeVideo,
 } from './src/utils/youtubeDataParser.ts';
+import {
+  YOUTUBE_SEARCH_SORT_PARAMS,
+  normalizeSearchQuery,
+  normalizeSearchSort,
+  parseYouTubeSearchPlaylists,
+  type YouTubePlaylistSearchResult,
+  type YouTubeSearchSort,
+} from './src/utils/youtubeSearchParser.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -250,6 +258,112 @@ async function fetchPublicYouTubePlaylist(playlistId: string): Promise<Extracted
   );
 }
 
+async function callYouTubeSearchApi(
+  query: string,
+  sort: YouTubeSearchSort
+): Promise<Record<string, unknown>> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const response = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+        Origin: 'https://www.youtube.com',
+        Referer: 'https://www.youtube.com/',
+      },
+      body: JSON.stringify({
+        context: YOUTUBE_CLIENT_CONTEXT,
+        query,
+        params: YOUTUBE_SEARCH_SORT_PARAMS[sort],
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`YouTube arama servisine erişilemedi (HTTP ${response.status}).`);
+    }
+
+    const text = await response.text();
+    if (text.length > 8_000_000) {
+      throw new Error('YouTube arama yanıtı çok büyük.');
+    }
+
+    return JSON.parse(text) as Record<string, unknown>;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function searchYouTubePlaylistsViaHtmlFallback(
+  query: string,
+  sort: YouTubeSearchSort
+): Promise<YouTubePlaylistSearchResult[]> {
+  const targetUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=${encodeURIComponent(YOUTUBE_SEARCH_SORT_PARAMS[sort])}&hl=tr`;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+
+  try {
+    const response = await fetch(targetUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7',
+        Cookie: 'CONSENT=YES+cb.20210328-17-p0.en+FX+667',
+      },
+    });
+
+    const finalHost = new URL(response.url).hostname.toLowerCase();
+    if (finalHost !== 'youtube.com' && !finalHost.endsWith('.youtube.com')) {
+      throw new Error('Beklenmeyen yönlendirme algılandı.');
+    }
+    if (!response.ok) return [];
+
+    const html = await response.text();
+    if (html.length > 8_000_000) return [];
+
+    const markers = ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = '];
+    let jsonStr: string | null = null;
+    for (const marker of markers) {
+      const idx = html.indexOf(marker);
+      if (idx !== -1) {
+        jsonStr = extractBalancedJson(html, idx + marker.length);
+        if (jsonStr) break;
+      }
+    }
+    if (!jsonStr) return [];
+
+    const data = JSON.parse(jsonStr) as Record<string, unknown>;
+    return parseYouTubeSearchPlaylists(data, 15);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function searchPublicYouTubePlaylists(
+  query: string,
+  sort: YouTubeSearchSort
+): Promise<YouTubePlaylistSearchResult[]> {
+  try {
+    const data = await callYouTubeSearchApi(query, sort);
+    const parsed = parseYouTubeSearchPlaylists(data, 15);
+    if (parsed.length > 0) {
+      return parsed;
+    }
+  } catch {
+    // Fall through to HTML search fallback
+  }
+
+  return searchYouTubePlaylistsViaHtmlFallback(query, sort);
+}
+
 const MAX_RATE_LIMIT_ENTRIES = 5000;
 const playlistRateLimitMap = new Map<string, { count: number; resetTime: number }>();
 const playlistRateCleanupTimer = setInterval(() => {
@@ -280,7 +394,7 @@ function playlistRateLimiter(req: express.Request, res: express.Response, next: 
   const ip = req.ip || req.socket.remoteAddress || '127.0.0.1';
   const now = Date.now();
   const windowMs = 60 * 1000;
-  const maxRequests = 10;
+  const maxRequests = 25;
 
   let record = playlistRateLimitMap.get(ip);
   if (!record || now > record.resetTime) {
@@ -376,6 +490,29 @@ async function startServer() {
         message = err.message;
       }
       res.status(422).json({ error: message });
+    }
+  });
+
+  app.post('/api/playlist/search', playlistRateLimiter, requireAllowedPlaylistUser, async (req, res) => {
+    const query = normalizeSearchQuery(req.body?.query);
+    const sort = normalizeSearchSort(req.body?.sort);
+
+    if (query.length < 2) {
+      res.status(400).json({
+        error: 'Aramak için en az 2 karakterlik bir konu, ders veya kanal adı yaz.',
+      });
+      return;
+    }
+
+    try {
+      const results = await searchPublicYouTubePlaylists(query, sort);
+      res.json({ query, sort, results });
+    } catch (err) {
+      let message = 'YouTube araması yapılamadı. Biraz sonra tekrar dene.';
+      if (err instanceof Error && err.name === 'AbortError') {
+        message = 'YouTube arama yanıt vermedi (zaman aşımı). İnternet bağlantını kontrol edip tekrar dene.';
+      }
+      res.status(502).json({ error: message });
     }
   });
 

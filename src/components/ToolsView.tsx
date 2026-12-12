@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ChevronRight, GraduationCap, Timer } from 'lucide-react';
+import { ChevronRight, FileSpreadsheet, GraduationCap, Timer } from 'lucide-react';
 import type { ExamTarget } from '../types/study';
 import {
   getNearestUpcomingTarget,
@@ -15,18 +15,29 @@ interface ToolsPomodoroSummary {
   shortBreakMinutes: number;
 }
 
+interface ToolsPracticeExamSummary {
+  attemptsCount: number;
+  lastSubject?: string;
+  lastNetLabel?: string;
+  activeDraftLabel?: string;
+}
+
 interface ToolsViewProps {
   examTargets?: ExamTarget[];
   pomodoroSummary?: ToolsPomodoroSummary;
+  practiceExamSummary?: ToolsPracticeExamSummary;
   onOpenPomodoro: () => void;
   onOpenExamCounter: () => void;
+  onOpenPracticeExam: () => void;
 }
 
 export const ToolsView = React.memo(function ToolsView({
   examTargets,
   pomodoroSummary,
+  practiceExamSummary,
   onOpenPomodoro,
   onOpenExamCounter,
+  onOpenPracticeExam,
 }: ToolsViewProps) {
   const todayIso = useTodayIso();
   const resolvedTargets = useMemo(() => resolveExamTargets(examTargets), [examTargets]);
@@ -53,6 +64,14 @@ export const ToolsView = React.memo(function ToolsView({
         : 'Oturum duraklatıldı'
       : `${pomodoroSummary?.focusMinutes ?? 25} dk odak · ${pomodoroSummary?.shortBreakMinutes ?? 5} dk mola`;
 
+  const practiceExamMeta = practiceExamSummary?.activeDraftLabel
+    ? practiceExamSummary.activeDraftLabel
+    : practiceExamSummary && practiceExamSummary.attemptsCount > 0
+      ? practiceExamSummary.lastSubject && practiceExamSummary.lastNetLabel
+        ? `${practiceExamSummary.attemptsCount} deneme · ${practiceExamSummary.lastSubject}: ${practiceExamSummary.lastNetLabel} Net`
+        : `${practiceExamSummary.attemptsCount} tamamlanan deneme`
+      : 'Bağımsız optik form · Süreli net analizi';
+
   const tools = [
     {
       id: 'pomodoro',
@@ -72,6 +91,15 @@ export const ToolsView = React.memo(function ToolsView({
       icon: GraduationCap,
       onOpen: onOpenExamCounter,
     },
+    {
+      id: 'practice-exam',
+      name: 'Deneme Optiği',
+      description: 'Cevap anahtarıyla bağımsız optik oluştur, süreli çöz ve detaylı net özeti al.',
+      meta: practiceExamMeta,
+      highlightMeta: Boolean(practiceExamSummary?.activeDraftLabel),
+      icon: FileSpreadsheet,
+      onOpen: onOpenPracticeExam,
+    },
   ];
 
   return (
@@ -86,7 +114,7 @@ export const ToolsView = React.memo(function ToolsView({
 
       {/* Clean informative tool cards */}
       <section aria-label="Çalışma araçları">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-4xl">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {tools.map((tool) => {
             const Icon = tool.icon;
             return (
@@ -95,7 +123,7 @@ export const ToolsView = React.memo(function ToolsView({
                 type="button"
                 onClick={tool.onOpen}
                 data-testid={`tool-tile-${tool.id}`}
-                className="group flex items-center gap-4 rounded-xl border border-line bg-surface p-5 text-left hover:bg-surface-hover/65 hover:border-line-strong transition-colors"
+                className="group flex items-start gap-4 rounded-xl border border-line bg-surface p-5 text-left hover:bg-surface-hover/65 hover:border-line-strong transition-colors"
               >
                 <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-surface-tint text-primary dark:text-accent group-hover:scale-105 transition-transform motion-reduce:transition-none">
                   <Icon className="h-6 w-6" aria-hidden="true" />

@@ -645,3 +645,194 @@ test('Dirty Dozen adversarial payloads all evaluate to PERMISSION_DENIED', () =>
   assert.match(rulesText, /isValidExamTargetItem/);
   assert.match(rulesText, /'examTargets'/);
 });
+
+function evaluatePracticeExamRule(
+  op: 'get' | 'list' | 'create' | 'update' | 'delete',
+  uid: string,
+  examId: string,
+  ctx: MockEvalContext,
+  incoming?: Record<string, unknown>,
+  existing?: Record<string, unknown>
+): 'ALLOW' | 'PERMISSION_DENIED' {
+  if (op === 'update') return 'PERMISSION_DENIED';
+  if (!ctx.auth || !isValidId(uid) || ctx.auth.uid !== uid) return 'PERMISSION_DENIED';
+  if (op === 'list') {
+    return existing?.ownerUid === ctx.auth.uid ? 'ALLOW' : 'PERMISSION_DENIED';
+  }
+  if (!isValidId(examId) || examId.length > 80) return 'PERMISSION_DENIED';
+  if (op === 'get') return 'ALLOW';
+  if (!ctx.auth.emailVerified) return 'PERMISSION_DENIED';
+  if (op === 'delete') return 'ALLOW';
+  if (!incoming || !ctx.userDocExistsAfter) return 'PERMISSION_DENIED';
+
+  const requiredKeys = [
+    'id',
+    'ownerUid',
+    'subject',
+    'topic',
+    'createdAt',
+    'questionCount',
+    'optionCount',
+    'penaltyRatio',
+    'targetMinutes',
+    'elapsedSeconds',
+    'answerKey',
+    'userAnswers',
+    'flaggedIndices',
+    'correctCount',
+    'wrongCount',
+    'blankCount',
+    'netScore',
+    'serverCreatedAt',
+    'updatedAt',
+  ];
+  const keys = Object.keys(incoming);
+  if (!requiredKeys.every((k) => keys.includes(k))) return 'PERMISSION_DENIED';
+  if (!keys.every((k) => requiredKeys.includes(k))) return 'PERMISSION_DENIED';
+  if (incoming.serverCreatedAt !== ctx.nowMs || incoming.updatedAt !== ctx.nowMs) {
+    return 'PERMISSION_DENIED';
+  }
+  if (incoming.id !== examId || incoming.ownerUid !== uid) return 'PERMISSION_DENIED';
+  if (typeof incoming.subject !== 'string' || incoming.subject.length < 1 || incoming.subject.length > 80) {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof incoming.topic !== 'string' || incoming.topic.length > 120) return 'PERMISSION_DENIED';
+  if (typeof incoming.createdAt !== 'string' || incoming.createdAt.length < 10 || incoming.createdAt.length > 40) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof incoming.questionCount !== 'number' ||
+    !Number.isInteger(incoming.questionCount) ||
+    incoming.questionCount < 1 ||
+    incoming.questionCount > 250
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (incoming.optionCount !== 4 && incoming.optionCount !== 5) return 'PERMISSION_DENIED';
+  if (incoming.penaltyRatio !== 0 && incoming.penaltyRatio !== 3 && incoming.penaltyRatio !== 4) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof incoming.targetMinutes !== 'number' ||
+    !Number.isInteger(incoming.targetMinutes) ||
+    incoming.targetMinutes < 1 ||
+    incoming.targetMinutes > 600
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof incoming.elapsedSeconds !== 'number' ||
+    !Number.isInteger(incoming.elapsedSeconds) ||
+    incoming.elapsedSeconds < 0 ||
+    incoming.elapsedSeconds > 86400
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof incoming.answerKey !== 'string' ||
+    incoming.answerKey.length !== incoming.questionCount ||
+    !/^[A-E]+$/.test(incoming.answerKey)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof incoming.userAnswers !== 'string' ||
+    incoming.userAnswers.length !== incoming.questionCount ||
+    !/^[A-E_]+$/.test(incoming.userAnswers)
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (!Array.isArray(incoming.flaggedIndices) || incoming.flaggedIndices.length > 250) {
+    return 'PERMISSION_DENIED';
+  }
+  if (
+    typeof incoming.correctCount !== 'number' ||
+    typeof incoming.wrongCount !== 'number' ||
+    typeof incoming.blankCount !== 'number' ||
+    incoming.correctCount + incoming.wrongCount + incoming.blankCount !== incoming.questionCount
+  ) {
+    return 'PERMISSION_DENIED';
+  }
+  if (typeof incoming.netScore !== 'number' || incoming.netScore < -250 || incoming.netScore > 250) {
+    return 'PERMISSION_DENIED';
+  }
+  return 'ALLOW';
+}
+
+test('practiceExams subcollection rules enforce owner isolation, immutability, and strict validation', () => {
+  const nowMs = 1_764_680_000_000;
+  const alice: MockAuth = { uid: 'alice-uid', emailVerified: true };
+  const unverified: MockAuth = { uid: 'alice-uid', emailVerified: false };
+
+  const validExam = {
+    id: 'exam-1',
+    ownerUid: 'alice-uid',
+    subject: 'TYT Matematik',
+    topic: 'Problemler Denemesi',
+    createdAt: '2026-12-12T10:00:00.000Z',
+    questionCount: 5,
+    optionCount: 5,
+    penaltyRatio: 4,
+    targetMinutes: 10,
+    elapsedSeconds: 510,
+    answerKey: 'ABCDE',
+    userAnswers: 'AC_DE',
+    flaggedIndices: [2],
+    correctCount: 3,
+    wrongCount: 1,
+    blankCount: 1,
+    netScore: 2.75,
+    serverCreatedAt: nowMs,
+    updatedAt: nowMs,
+  };
+
+  assert.equal(
+    evaluatePracticeExamRule('create', 'alice-uid', 'exam-1', { auth: alice, nowMs, userDocExistsAfter: true }, validExam),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluatePracticeExamRule('list', 'alice-uid', '', { auth: alice, nowMs }, undefined, { ownerUid: 'alice-uid' }),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluatePracticeExamRule('delete', 'alice-uid', 'exam-1', { auth: alice, nowMs }),
+    'ALLOW'
+  );
+  // Updates are immutable
+  assert.equal(
+    evaluatePracticeExamRule('update', 'alice-uid', 'exam-1', { auth: alice, nowMs, userDocExistsAfter: true }, validExam, validExam),
+    'PERMISSION_DENIED'
+  );
+  // Unverified email write denied
+  assert.equal(
+    evaluatePracticeExamRule('create', 'alice-uid', 'exam-1', { auth: unverified, nowMs, userDocExistsAfter: true }, validExam),
+    'PERMISSION_DENIED'
+  );
+  // Cross-user list denied
+  assert.equal(
+    evaluatePracticeExamRule('list', 'bob-uid', '', { auth: alice, nowMs }, undefined, { ownerUid: 'bob-uid' }),
+    'PERMISSION_DENIED'
+  );
+  // Orphaned write without parent user doc denied
+  assert.equal(
+    evaluatePracticeExamRule('create', 'alice-uid', 'exam-1', { auth: alice, nowMs, userDocExistsAfter: false }, validExam),
+    'PERMISSION_DENIED'
+  );
+  // Mismatched count / invalid answerKey denied
+  assert.equal(
+    evaluatePracticeExamRule('create', 'alice-uid', 'exam-1', { auth: alice, nowMs, userDocExistsAfter: true }, { ...validExam, answerKey: 'AB1DE' }),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluatePracticeExamRule('create', 'alice-uid', 'exam-1', { auth: alice, nowMs, userDocExistsAfter: true }, { ...validExam, correctCount: 4 }),
+    'PERMISSION_DENIED'
+  );
+  // Ghost field denied
+  assert.equal(
+    evaluatePracticeExamRule('create', 'alice-uid', 'exam-1', { auth: alice, nowMs, userDocExistsAfter: true }, { ...validExam, isAdmin: true }),
+    'PERMISSION_DENIED'
+  );
+
+  assert.match(rulesText, /function isValidPracticeExam/);
+  assert.match(rulesText, /match \/practiceExams\/\{examId\}/);
+});

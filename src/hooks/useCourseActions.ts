@@ -41,6 +41,11 @@ import type {
   CourseTodayMinutesSession,
   PendingConfirmAction,
 } from '../utils/sessionStorageState';
+import {
+  applyCourseTitleCleanup,
+  restoreCourseTitlesFromSnapshot,
+  type TitleCleanupUndoSnapshot,
+} from '../utils/courseTitleCleanup';
 
 interface UseCourseActionsParams {
   activeCourseId: string | null;
@@ -83,6 +88,11 @@ export function useCourseActions({
 }: UseCourseActionsParams) {
   const [syncingCourseId, setSyncingCourseId] = useState<string | null>(null);
   const syncingCourseIdRef = useRef<string | null>(null);
+  const [lastTitleCleanupUndo, setLastTitleCleanupUndo] = useState<{
+    snapshot: TitleCleanupUndoSnapshot;
+    changedVideosCount: number;
+    affectedCoursesCount: number;
+  } | null>(null);
 
   const updateActiveCourse = useCallback(
     (updater: (course: CoursePlaylist) => CoursePlaylist) => {
@@ -575,6 +585,58 @@ export function useCourseActions({
     [setFeedback, setState]
   );
 
+  const handleCleanCourseTitles = useCallback(
+    (targetCourseIds?: string[]) => {
+      const prevState = stateRef.current;
+      const result = applyCourseTitleCleanup(prevState.courses, targetCourseIds);
+      if (result.changedVideosCount === 0) {
+        setFeedback('Video başlıkları zaten sade ve temiz.');
+        return;
+      }
+
+      const nextState: StudyAppState = {
+        ...prevState,
+        courses: result.courses,
+      };
+      stateRef.current = nextState;
+      setState(nextState);
+      setLastTitleCleanupUndo({
+        snapshot: result.undoSnapshot,
+        changedVideosCount: result.changedVideosCount,
+        affectedCoursesCount: result.affectedCoursesCount,
+      });
+      setFeedback(
+        result.affectedCoursesCount === 1
+          ? `${result.changedVideosCount} video başlığı temizlendi; istatistikler ve ilerlemeler korundu.`
+          : `${result.affectedCoursesCount} listede ${result.changedVideosCount} video başlığı temizlendi; istatistikler ve ilerlemeler korundu.`
+      );
+    },
+    [setFeedback, setState, stateRef]
+  );
+
+  const handleUndoCleanCourseTitles = useCallback(() => {
+    if (!lastTitleCleanupUndo) return;
+    const prevState = stateRef.current;
+    const restored = restoreCourseTitlesFromSnapshot(
+      prevState.courses,
+      lastTitleCleanupUndo.snapshot
+    );
+    setLastTitleCleanupUndo(null);
+    if (restored.restoredVideosCount === 0) return;
+
+    const nextState: StudyAppState = {
+      ...prevState,
+      courses: restored.courses,
+    };
+    stateRef.current = nextState;
+    setState(nextState);
+    setFeedback(`${restored.restoredVideosCount} video başlığı önceki haline döndürüldü.`);
+  }, [lastTitleCleanupUndo, setFeedback, setState, stateRef]);
+
+  const handleDismissTitleCleanupUndo = useCallback(() => {
+    setLastTitleCleanupUndo(null);
+  }, []);
+
   const handleMoveCourse = useCallback(
     (courseId: string, direction: 'up' | 'down', scopeIds: string[]) => {
       setState((prev) => {
@@ -928,6 +990,7 @@ export function useCourseActions({
 
   return {
     syncingCourseId,
+    lastTitleCleanupUndo,
     updateActiveCourse,
     handleToggleCompleteInCourse,
     handleToggleComplete,
@@ -949,6 +1012,9 @@ export function useCourseActions({
     handleReplanAllOverdue,
     handleCreateCourse,
     handleRenameCourse,
+    handleCleanCourseTitles,
+    handleUndoCleanCourseTitles,
+    handleDismissTitleCleanupUndo,
     handleMoveCourse,
     handleUpdateCourseCategory,
     handleRequestDeleteCourse,

@@ -10,6 +10,7 @@ import {
   type GenerateScheduleOptions,
 } from './utils/scheduler';
 import { getEffectiveRemainingForVideo } from './utils/todaySummary';
+import { extractYouTubePlaylistId } from './utils/playlistParser';
 import { createToggleUndoStore, type ToggleUndoStore } from './utils/videoProgress';
 import {
   readRecentWatchedHistory,
@@ -31,6 +32,8 @@ import { useTodayIso } from './hooks/useTodayIso';
 import { useAppOverlays } from './hooks/useAppOverlays';
 import { useCloudAuthAndSync } from './hooks/useCloudAuthAndSync';
 import { useCourseActions } from './hooks/useCourseActions';
+import { usePracticeExams } from './hooks/usePracticeExams';
+import { formatNetScoreTurkish } from './utils/practiceExam';
 import type { PlayerSyncStatus } from './components/YouTubeSyncPlayer';
 import { Sidebar } from './components/Sidebar';
 import { HomeDashboardView } from './components/HomeDashboardView';
@@ -46,6 +49,9 @@ const PlaylistsView = lazy(() =>
 );
 const ToolsView = lazy(() =>
   import('./components/ToolsView').then((m) => ({ default: m.ToolsView }))
+);
+const PracticeExamView = lazy(() =>
+  import('./components/exam/PracticeExamView').then((m) => ({ default: m.PracticeExamView }))
 );
 const AgsCounterView = lazy(() =>
   import('./components/AgsCounterView').then((m) => ({ default: m.AgsCounterView }))
@@ -126,6 +132,16 @@ export default function App() {
     [state.courses]
   );
 
+  const existingPlaylistIds = useMemo(() => {
+    const ids: string[] = [];
+    for (const course of activeCourses) {
+      if (!course.sourceUrl) continue;
+      const listId = extractYouTubePlaylistId(course.sourceUrl);
+      if (listId) ids.push(listId);
+    }
+    return ids;
+  }, [activeCourses]);
+
   const trashedCourses = useMemo(
     () =>
       state.courses
@@ -157,6 +173,13 @@ export default function App() {
     setPendingConfirm: overlays.setPendingConfirm,
     closeAllOverlays: overlays.closeAllOverlays,
     setFeedback,
+  });
+
+  const [practiceExamOpen, setPracticeExamOpen] = useState(false);
+  const practiceExams = usePracticeExams({
+    uid: cloud.googleUser?.uid ?? null,
+    isGuest: !cloud.googleUser && cloud.isGuestMode,
+    onFeedback: setFeedback,
   });
 
   // Sync Tailwind v4 `.dark` class on <html> and persist UI theme hint for splash screen
@@ -414,9 +437,13 @@ export default function App() {
       if (view !== 'studio') {
         cloud.flushStudioProgressSynchronously();
       }
+      if (practiceExamOpen) {
+        practiceExams.updateSession((prev) => (prev && !prev.paused ? { ...prev, paused: true } : prev));
+        setPracticeExamOpen(false);
+      }
       setActiveView(view);
     },
-    [cloud.flushStudioProgressSynchronously]
+    [cloud.flushStudioProgressSynchronously, practiceExamOpen, practiceExams.updateSession]
   );
 
   const handleSelectCourseView = useCallback(
@@ -520,6 +547,19 @@ export default function App() {
       pomodoroTimer.settings.shortBreakMinutes,
     ]
   );
+
+  const toolsPracticeExamSummary = useMemo(() => {
+    const active = practiceExams.activeSession;
+    const latest = practiceExams.attempts[0];
+    return {
+      attemptsCount: practiceExams.attempts.length,
+      lastSubject: latest?.subject,
+      lastNetLabel: latest ? formatNetScoreTurkish(latest.netScore) : undefined,
+      activeDraftLabel: active
+        ? `Yarım kalan: ${active.subject} (${active.answers.filter(Boolean).length}/${active.questionCount})`
+        : undefined,
+    };
+  }, [practiceExams.activeSession, practiceExams.attempts]);
 
   const totalVideosCount = useMemo(
     () => activeCourses.reduce((sum, c) => sum + c.videos.length, 0),
@@ -679,18 +719,31 @@ export default function App() {
                 onMoveCourse={courseActions.handleMoveCourse}
                 onDeleteCourse={courseActions.handleRequestDeleteCourse}
                 onSyncCourseFromYouTube={courseActions.handleSyncCourseFromYouTube}
+                onCleanCourseTitles={courseActions.handleCleanCourseTitles}
+                titleCleanupUndo={courseActions.lastTitleCleanupUndo}
+                onUndoTitleCleanup={courseActions.handleUndoCleanCourseTitles}
+                onDismissTitleCleanupUndo={courseActions.handleDismissTitleCleanupUndo}
                 onAddCategory={courseActions.handleAddCategory}
                 onDeleteCategory={courseActions.handleDeleteCategory}
               />
             </Suspense>
           ) : activeView === 'tools' ? (
             <Suspense fallback={<ViewFallback />}>
-              <ToolsView
-                examTargets={state.examTargets}
-                pomodoroSummary={toolsPomodoroSummary}
-                onOpenPomodoro={overlays.handleOpenPomodoro}
-                onOpenExamCounter={overlays.handleOpenExamCounter}
-              />
+              {practiceExamOpen ? (
+                <PracticeExamView
+                  practiceExams={practiceExams}
+                  onBackToTools={() => setPracticeExamOpen(false)}
+                />
+              ) : (
+                <ToolsView
+                  examTargets={state.examTargets}
+                  pomodoroSummary={toolsPomodoroSummary}
+                  practiceExamSummary={toolsPracticeExamSummary}
+                  onOpenPomodoro={overlays.handleOpenPomodoro}
+                  onOpenExamCounter={overlays.handleOpenExamCounter}
+                  onOpenPracticeExam={() => setPracticeExamOpen(true)}
+                />
+              )}
             </Suspense>
           ) : !activeCourse ? (
             <section className="rounded-xl border border-line-strong dark:border-line bg-surface px-6 py-16 text-center max-w-xl mx-auto space-y-4">
@@ -791,6 +844,7 @@ export default function App() {
           <AddPlaylistModal
             open={overlays.addModalOpen}
             categories={state.categories}
+            existingPlaylistIds={existingPlaylistIds}
             googleUser={cloud.googleUser}
             isGuest={isGuest}
             youtubeAccessToken={cloud.youtubeAccessToken}

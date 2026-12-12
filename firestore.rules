@@ -243,6 +243,74 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: PracticeExamAttempt (users/{uid}/practiceExams/{examId})
+    function isValidPracticeExam(data, uid, examId) {
+      return data.id is string
+        && data.id == examId
+        && data.id.size() >= 1
+        && data.id.size() <= 80
+        && isValidId(data.id)
+        && data.ownerUid is string
+        && data.ownerUid == uid
+        && isValidId(data.ownerUid)
+        && data.subject is string
+        && data.subject.size() >= 1
+        && data.subject.size() <= 80
+        && data.topic is string
+        && data.topic.size() <= 120
+        && data.createdAt is string
+        && data.createdAt.size() >= 10
+        && data.createdAt.size() <= 40
+        && data.questionCount is int
+        && data.questionCount >= 1
+        && data.questionCount <= 250
+        && data.optionCount is int
+        && data.optionCount in [4, 5]
+        && data.penaltyRatio is int
+        && data.penaltyRatio in [0, 3, 4]
+        && data.targetMinutes is int
+        && data.targetMinutes >= 1
+        && data.targetMinutes <= 600
+        && data.elapsedSeconds is int
+        && data.elapsedSeconds >= 0
+        && data.elapsedSeconds <= 86400
+        && data.answerKey is string
+        && data.answerKey.size() >= 1
+        && data.answerKey.size() <= 250
+        && data.answerKey.size() == data.questionCount
+        && data.answerKey.matches('^[A-E]+$')
+        && data.userAnswers is string
+        && data.userAnswers.size() >= 1
+        && data.userAnswers.size() <= 250
+        && data.userAnswers.size() == data.questionCount
+        && data.userAnswers.matches('^[A-E_]+$')
+        && data.flaggedIndices is list
+        && data.flaggedIndices.size() <= 250
+        && (
+          data.flaggedIndices.size() == 0
+          || (
+            data.flaggedIndices[0] is int
+            && data.flaggedIndices[0] >= 0
+            && data.flaggedIndices[0] < data.questionCount
+          )
+        )
+        && data.correctCount is int
+        && data.correctCount >= 0
+        && data.correctCount <= 250
+        && data.wrongCount is int
+        && data.wrongCount >= 0
+        && data.wrongCount <= 250
+        && data.blankCount is int
+        && data.blankCount >= 0
+        && data.blankCount <= 250
+        && (data.correctCount + data.wrongCount + data.blankCount) == data.questionCount
+        && (data.netScore is int || data.netScore is float)
+        && data.netScore >= -250
+        && data.netScore <= 250
+        && data.serverCreatedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /users/{uid} {
       allow get: if isSignedIn() && isValidId(uid) && request.auth.uid == uid;
       allow list: if false;
@@ -375,6 +443,76 @@ service cloud.firestore {
         allow delete: if isVerifiedOwner(uid)
           && isValidId(uid)
           && isValidId(courseId);
+      }
+
+      match /practiceExams/{examId} {
+        allow get: if isSignedIn()
+          && isValidId(uid)
+          && isValidId(examId)
+          && request.auth.uid == uid;
+
+        // Secure List Query: enforces ownerUid on resource.data without get()/exists()
+        allow list: if isSignedIn()
+          && isValidId(uid)
+          && request.auth.uid == uid
+          && existing().ownerUid == request.auth.uid;
+
+        allow create: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(examId)
+          && incoming().keys().hasAll([
+            'id',
+            'ownerUid',
+            'subject',
+            'topic',
+            'createdAt',
+            'questionCount',
+            'optionCount',
+            'penaltyRatio',
+            'targetMinutes',
+            'elapsedSeconds',
+            'answerKey',
+            'userAnswers',
+            'flaggedIndices',
+            'correctCount',
+            'wrongCount',
+            'blankCount',
+            'netScore',
+            'serverCreatedAt',
+            'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id',
+            'ownerUid',
+            'subject',
+            'topic',
+            'createdAt',
+            'questionCount',
+            'optionCount',
+            'penaltyRatio',
+            'targetMinutes',
+            'elapsedSeconds',
+            'answerKey',
+            'userAnswers',
+            'flaggedIndices',
+            'correctCount',
+            'wrongCount',
+            'blankCount',
+            'netScore',
+            'serverCreatedAt',
+            'updatedAt'
+          ])
+          && isValidPracticeExam(incoming(), uid, examId)
+          && incoming().serverCreatedAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(uid));
+
+        // Completed practice exam attempts are immutable
+        allow update: if false;
+
+        allow delete: if isVerifiedOwner(uid)
+          && isValidId(uid)
+          && isValidId(examId);
       }
     }
   }
