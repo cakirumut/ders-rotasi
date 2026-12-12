@@ -24,6 +24,41 @@ function isValidId(id: unknown): boolean {
   return typeof id === 'string' && id.length >= 1 && id.length <= 128 && VALID_ID_RE.test(id);
 }
 
+const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function isValidExamTargetItem(item: unknown): boolean {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  const obj = item as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  const allowed = new Set([
+    'id',
+    'title',
+    'subtitle',
+    'targetDate',
+    'targetTime',
+    'startDate',
+    'presetKey',
+  ]);
+  if (!['id', 'title', 'targetDate'].every((k) => keys.includes(k))) return false;
+  if (!keys.every((k) => allowed.has(k))) return false;
+  if (typeof obj.id !== 'string' || obj.id.length < 1 || obj.id.length > 64 || !isValidId(obj.id)) {
+    return false;
+  }
+  if (typeof obj.title !== 'string' || obj.title.length < 1 || obj.title.length > 80) return false;
+  if ('subtitle' in obj && (typeof obj.subtitle !== 'string' || obj.subtitle.length > 140)) {
+    return false;
+  }
+  if (typeof obj.targetDate !== 'string' || !ISO_DATE_RE.test(obj.targetDate)) return false;
+  if ('targetTime' in obj && (typeof obj.targetTime !== 'string' || !HHMM_RE.test(obj.targetTime))) {
+    return false;
+  }
+  if ('startDate' in obj && (typeof obj.startDate !== 'string' || !ISO_DATE_RE.test(obj.startDate))) {
+    return false;
+  }
+  if ('presetKey' in obj && obj.presetKey !== 'ags-2027') return false;
+  return true;
+}
+
 function evaluateUserProfileRule(
   op: 'get' | 'list' | 'create' | 'update' | 'delete',
   uid: string,
@@ -51,7 +86,7 @@ function evaluateUserProfileRule(
     'createdAt',
     'updatedAt',
   ];
-  const allowedKeys = [...requiredKeys];
+  const allowedKeys = [...requiredKeys, 'examTargets'];
 
   const keys = Object.keys(incoming);
   if (op === 'create') {
@@ -66,6 +101,7 @@ function evaluateUserProfileRule(
       'activeCourseId',
       'categories',
       'dailyLog',
+      'examTargets',
       'theme',
       'courseOrder',
       'updatedAt',
@@ -106,6 +142,15 @@ function evaluateUserProfileRule(
     return 'PERMISSION_DENIED';
   }
   if (Object.keys(incoming.dailyLog).length > 400) return 'PERMISSION_DENIED';
+  if ('examTargets' in incoming) {
+    if (
+      !Array.isArray(incoming.examTargets) ||
+      incoming.examTargets.length > 12 ||
+      (incoming.examTargets.length > 0 && !isValidExamTargetItem(incoming.examTargets[0]))
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+  }
   if (incoming.theme !== 'light' && incoming.theme !== 'dark') return 'PERMISSION_DENIED';
   if (!Array.isArray(incoming.courseOrder) || incoming.courseOrder.length > 50) {
     return 'PERMISSION_DENIED';
@@ -522,4 +567,81 @@ test('Dirty Dozen adversarial payloads all evaluate to PERMISSION_DENIED', () =>
     'PERMISSION_DENIED'
   );
   assert.match(rulesText, /'lastWatchedVideoId'/);
+
+  // 16. examTargets valid updates are allowed; oversized list, invalid date, or ghost field are denied
+  const validTargets = [
+    {
+      id: 'ags-2027',
+      title: 'MEB-AGS 2027',
+      subtitle: 'Akademi Giriş Sınavı',
+      targetDate: '2027-07-18',
+      targetTime: '10:15',
+      startDate: '2026-07-18',
+      presetKey: 'ags-2027',
+    },
+    {
+      id: 'target-vize',
+      title: 'Vize Haftası',
+      targetDate: '2027-04-05',
+      targetTime: '09:00',
+    },
+  ];
+  assert.equal(
+    evaluateUserProfileRule(
+      'update',
+      'alice-uid',
+      { auth: alice, nowMs: nowMs + 8000 },
+      { ...validProfile, examTargets: validTargets, updatedAt: nowMs + 8000 },
+      validProfile
+    ),
+    'ALLOW'
+  );
+  assert.equal(
+    evaluateUserProfileRule(
+      'update',
+      'alice-uid',
+      { auth: alice, nowMs: nowMs + 9000 },
+      {
+        ...validProfile,
+        examTargets: Array.from({ length: 13 }, (_, i) => ({
+          id: `t-${i}`,
+          title: `Hedef ${i}`,
+          targetDate: '2027-05-01',
+        })),
+        updatedAt: nowMs + 9000,
+      },
+      validProfile
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateUserProfileRule(
+      'update',
+      'alice-uid',
+      { auth: alice, nowMs: nowMs + 10000 },
+      {
+        ...validProfile,
+        examTargets: [{ id: 'bad', title: 'Bad Date', targetDate: '18-07-2027' }],
+        updatedAt: nowMs + 10000,
+      },
+      validProfile
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.equal(
+    evaluateUserProfileRule(
+      'update',
+      'alice-uid',
+      { auth: alice, nowMs: nowMs + 11000 },
+      {
+        ...validProfile,
+        examTargets: [{ id: 'ghost', title: 'Ghost', targetDate: '2027-07-18', isAdmin: true }],
+        updatedAt: nowMs + 11000,
+      },
+      validProfile
+    ),
+    'PERMISSION_DENIED'
+  );
+  assert.match(rulesText, /isValidExamTargetItem/);
+  assert.match(rulesText, /'examTargets'/);
 });

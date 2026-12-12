@@ -1,4 +1,12 @@
-import { DEFAULT_CATEGORIES, type CoursePlaylist, type StudyAppState, type VideoItem } from '../types/study';
+import {
+  DEFAULT_CATEGORIES,
+  type CoursePlaylist,
+  type DailyLogEntry,
+  type ExamTarget,
+  type StudyAppState,
+  type VideoItem,
+} from '../types/study';
+import { sanitizeExamTargets } from './agsCountdown';
 import { MAX_VIDEOS_PER_COURSE, sanitizeCourse, sanitizeCourseId } from './storage';
 import { sanitizeVideoBookmarks } from './videoBookmarks';
 
@@ -48,24 +56,56 @@ function normalizeCategories(rawCategories: string[]): string[] {
   return out.length > 0 ? out : [...DEFAULT_CATEGORIES];
 }
 
+function normalizeByCourse(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, number> = {};
+  let count = 0;
+  for (const [rawId, rawMin] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 50) break;
+    if (typeof rawMin !== 'number' || !Number.isFinite(rawMin)) continue;
+    const mins = Math.round(rawMin);
+    if (mins <= 0) continue;
+    const id = sanitizeCourseId(rawId, '');
+    if (!id) continue;
+    out[id] = (out[id] ?? 0) + mins;
+    count += 1;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function normalizeDailyLog(
-  raw: Record<string, { minutes: number; completedVideos: number }>
-): Record<string, { minutes: number; completedVideos: number }> {
+  raw: Record<string, DailyLogEntry>
+): Record<string, DailyLogEntry> {
   const entries = Object.entries(raw)
     .filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === 'object')
     .sort(([a], [b]) => b.localeCompare(a));
 
-  const out: Record<string, { minutes: number; completedVideos: number }> = {};
+  const out: Record<string, DailyLogEntry> = {};
   for (const [k, v] of entries) {
     const minutes = Number.isFinite(v.minutes) ? Math.max(0, Math.round(v.minutes)) : 0;
     const completedVideos = Number.isFinite(v.completedVideos)
       ? Math.max(0, Math.round(v.completedVideos))
       : 0;
     if (minutes === 0 && completedVideos === 0) continue;
-    out[k] = { minutes, completedVideos };
+    const byCourse = normalizeByCourse(v.byCourse);
+    out[k] = { minutes, completedVideos, ...(byCourse ? { byCourse } : {}) };
     if (Object.keys(out).length >= 400) break;
   }
   return out;
+}
+
+function serializeExamTargets(raw: ExamTarget[] | undefined): Record<string, unknown>[] | undefined {
+  const clean = sanitizeExamTargets(raw);
+  if (!clean || clean.length === 0) return undefined;
+  return clean.map((t) => ({
+    id: t.id,
+    title: t.title,
+    ...(t.subtitle ? { subtitle: t.subtitle } : {}),
+    targetDate: t.targetDate,
+    ...(t.targetTime ? { targetTime: t.targetTime } : {}),
+    ...(t.startDate ? { startDate: t.startDate } : {}),
+    ...(t.presetKey ? { presetKey: t.presetKey } : {}),
+  }));
 }
 
 function stripUndefinedVideoFields(video: VideoItem, idx: number): Record<string, unknown> {
@@ -126,10 +166,12 @@ export function buildUserProfileDocData(
       ? state.activeCourseId
       : activeIds[0] ?? null;
 
+  const examTargets = serializeExamTargets(state.examTargets);
   const mutableFields: Record<string, unknown> = {
     activeCourseId,
     categories: normalizeCategories(state.categories),
     dailyLog: normalizeDailyLog(state.dailyLog),
+    ...(examTargets ? { examTargets } : {}),
     theme: state.theme === 'dark' ? 'dark' : 'light',
     courseOrder,
     updatedAt: timestampSentinel,
@@ -287,6 +329,7 @@ function stableProfileFingerprint(state: StudyAppState): string {
         : activeIds[0] ?? null,
     categories: normalizeCategories(state.categories),
     dailyLog: normalizeDailyLog(state.dailyLog),
+    examTargets: sanitizeExamTargets(state.examTargets) ?? null,
     theme: state.theme === 'dark' ? 'dark' : 'light',
     courseOrder,
   });
@@ -476,17 +519,19 @@ export function parseCloudSnapshot(
       ? profileData.activeCourseId
       : activeCourses[0]?.id ?? null;
 
-  const dailyLog: Record<string, { minutes: number; completedVideos: number }> = {};
+  const dailyLog: Record<string, DailyLogEntry> = {};
   if (profileData?.dailyLog && typeof profileData.dailyLog === 'object' && !Array.isArray(profileData.dailyLog)) {
     for (const [k, rawEntry] of Object.entries(profileData.dailyLog as Record<string, unknown>)) {
       if (/^\d{4}-\d{2}-\d{2}$/.test(k) && rawEntry && typeof rawEntry === 'object') {
         const e = rawEntry as Record<string, unknown>;
+        const byCourse = normalizeByCourse(e.byCourse);
         dailyLog[k] = {
           minutes: typeof e.minutes === 'number' && Number.isFinite(e.minutes) ? Math.max(0, Math.round(e.minutes)) : 0,
           completedVideos:
             typeof e.completedVideos === 'number' && Number.isFinite(e.completedVideos)
               ? Math.max(0, Math.round(e.completedVideos))
               : 0,
+          ...(byCourse ? { byCourse } : {}),
         };
       }
     }
@@ -496,6 +541,7 @@ export function parseCloudSnapshot(
     ? profileData.categories.filter((c): c is string => typeof c === 'string')
     : [];
   const categories = normalizeCategories(rawCategories);
+  const examTargets = sanitizeExamTargets(profileData?.examTargets);
 
   const updatedAtCandidates = [
     extractIsoFromTimestamp(profileData?.updatedAt),
@@ -514,6 +560,7 @@ export function parseCloudSnapshot(
       activeCourseId,
       categories,
       dailyLog,
+      ...(examTargets ? { examTargets } : {}),
       theme: profileData?.theme === 'dark' ? 'dark' : 'light',
       updatedAt: updatedAtIso ?? undefined,
     },
@@ -648,8 +695,44 @@ function mergeDailyLogThreeWay(
       completedVideos = Math.max(0, bComp + (lComp - bComp) + (rComp - bComp));
     }
 
+    // Merge per-course minutes if present on either side
+    const courseIds = new Set<string>([
+      ...Object.keys(b?.byCourse ?? {}),
+      ...Object.keys(l?.byCourse ?? {}),
+      ...Object.keys(r?.byCourse ?? {}),
+    ]);
+    let mergedByCourse: Record<string, number> | undefined;
+    if (courseIds.size > 0) {
+      const bc: Record<string, number> = {};
+      for (const cid of courseIds) {
+        const bC = b?.byCourse?.[cid] ?? 0;
+        const lC = l?.byCourse?.[cid] ?? 0;
+        const rC = r?.byCourse?.[cid] ?? 0;
+        let nextC: number;
+        if (!hasBase) {
+          nextC = Math.max(lC, rC);
+        } else if (lC === bC) {
+          nextC = rC;
+        } else if (rC === bC) {
+          nextC = lC;
+        } else {
+          nextC = Math.max(0, bC + (lC - bC) + (rC - bC));
+        }
+        if (nextC > 0) {
+          bc[cid] = nextC;
+        }
+      }
+      if (Object.keys(bc).length > 0) {
+        mergedByCourse = bc;
+      }
+    }
+
     if (minutes > 0 || completedVideos > 0) {
-      merged[date] = { minutes, completedVideos };
+      merged[date] = {
+        minutes,
+        completedVideos,
+        ...(mergedByCourse ? { byCourse: mergedByCourse } : {}),
+      };
     }
   }
 
@@ -1079,12 +1162,21 @@ export function mergeStudyAppStates(
     hasBaseline
   );
 
+  const examTargets = pickThreeWay(
+    baseline?.examTargets,
+    local.examTargets,
+    remote.examTargets,
+    hasBaseline,
+    (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  );
+
   return {
     version: 1,
     courses: finalCourses,
     activeCourseId,
     categories,
     dailyLog,
+    ...(examTargets && examTargets.length > 0 ? { examTargets } : {}),
     theme,
     ...(remote.updatedAt ? { updatedAt: remote.updatedAt } : {}),
   };

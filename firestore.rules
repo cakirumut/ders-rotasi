@@ -30,6 +30,52 @@ service cloud.firestore {
         && request.auth.token.email_verified == true;
     }
 
+    // Validation Blueprint: ExamTarget item inside UserStudyProfile.examTargets
+    function isValidExamTargetItem(item) {
+      return item is map
+        && item.keys().hasAll(['id', 'title', 'targetDate'])
+        && item.keys().hasOnly([
+          'id',
+          'title',
+          'subtitle',
+          'targetDate',
+          'targetTime',
+          'startDate',
+          'presetKey'
+        ])
+        && item.id is string
+        && item.id.size() >= 1
+        && item.id.size() <= 64
+        && isValidId(item.id)
+        && item.title is string
+        && item.title.size() >= 1
+        && item.title.size() <= 80
+        && (!('subtitle' in item) || (item.subtitle is string && item.subtitle.size() <= 140))
+        && item.targetDate is string
+        && item.targetDate.size() == 10
+        && item.targetDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (
+          !('targetTime' in item)
+          || (
+            item.targetTime is string
+            && item.targetTime.size() == 5
+            && item.targetTime.matches('^([01]\\d|2[0-3]):[0-5]\\d$')
+          )
+        )
+        && (
+          !('startDate' in item)
+          || (
+            item.startDate is string
+            && item.startDate.size() == 10
+            && item.startDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          )
+        )
+        && (
+          !('presetKey' in item)
+          || (item.presetKey is string && item.presetKey.size() <= 24 && item.presetKey in ['ags-2027'])
+        );
+    }
+
     // Validation Blueprint: UserStudyProfile (users/{uid})
     function isValidUserProfile(data, uid) {
       return data.uid is string
@@ -54,6 +100,17 @@ service cloud.firestore {
         && data.categories[0].size() <= 40
         && data.dailyLog is map
         && data.dailyLog.size() <= 400
+        && (
+          !('examTargets' in data)
+          || (
+            data.examTargets is list
+            && data.examTargets.size() <= 12
+            && (
+              data.examTargets.size() == 0
+              || isValidExamTargetItem(data.examTargets[0])
+            )
+          )
+        )
         && data.theme is string
         && data.theme.size() <= 10
         && data.theme in ['light', 'dark']
@@ -209,6 +266,7 @@ service cloud.firestore {
           'activeCourseId',
           'categories',
           'dailyLog',
+          'examTargets',
           'theme',
           'courseOrder',
           'createdAt',
@@ -225,11 +283,12 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Update study settings, categories, dailyLog, theme, or courseOrder
+          // Action: Update study settings, categories, dailyLog, examTargets, theme, or courseOrder
           incoming().diff(existing()).affectedKeys().hasOnly([
             'activeCourseId',
             'categories',
             'dailyLog',
+            'examTargets',
             'theme',
             'courseOrder',
             'updatedAt'

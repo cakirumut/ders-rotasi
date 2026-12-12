@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import type { CoursePlaylist, ScheduledDay } from '../types/study';
 import { normalizeCourseCategory } from '../utils/courseOrganization';
-import { CategorySelect } from './CategorySelect';
 import {
   formatDurationClock,
   formatDurationTurkish,
@@ -25,8 +24,6 @@ import { getPrimaryBookmarkSeconds, isVideoBookmarked } from '../utils/videoBook
 interface VideoListViewProps {
   course: CoursePlaylist;
   schedule: ScheduledDay[];
-  categories?: string[];
-  onUpdateCategory?: (category: string) => void;
   onToggleComplete: (videoId: string) => void;
   onToggleBookmark: (videoId: string) => void;
   onDeleteVideo: (videoId: string) => void;
@@ -40,8 +37,6 @@ type StatusFilter = 'all' | 'pending' | 'completed' | 'bookmarked';
 export const VideoListView = React.memo(function VideoListView({
   course,
   schedule,
-  categories,
-  onUpdateCategory,
   onToggleComplete,
   onToggleBookmark,
   onDeleteVideo,
@@ -200,10 +195,7 @@ export const VideoListView = React.memo(function VideoListView({
     };
   }, [course.videos, course.plan, course.lastWatchedVideoId]);
 
-  const normalizedCategories = useMemo(
-    () => (categories ? categories.map((c) => normalizeCourseCategory(c)) : undefined),
-    [categories]
-  );
+  const courseCategoryLabel = normalizeCourseCategory(course.category);
 
   return (
     <div className="space-y-6">
@@ -213,7 +205,7 @@ export const VideoListView = React.memo(function VideoListView({
             Video Listesi
           </h1>
           <p className="text-sm text-ink-muted mt-1 tabular-nums">
-            {counts.all} video · {counts.completed}/{counts.all} tamamlandı
+            {courseCategoryLabel} · {counts.all} video · {counts.completed}/{counts.all} tamamlandı
             {counts.pending > 0
               ? ` · Kalan ${formatDurationTurkish(remainingEffectiveSeconds)} (${course.plan.playbackSpeed}x)`
               : counts.all > 0
@@ -224,16 +216,6 @@ export const VideoListView = React.memo(function VideoListView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {normalizedCategories && onUpdateCategory && (
-            <CategorySelect
-              ariaLabel="Liste kategorisi"
-              showTagIcon
-              align="right"
-              value={normalizeCourseCategory(course.category)}
-              options={normalizedCategories}
-              onChange={onUpdateCategory}
-            />
-          )}
           {resumeVideo && (
             <button
               type="button"

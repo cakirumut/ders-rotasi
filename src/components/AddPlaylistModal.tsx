@@ -4,7 +4,6 @@ import {
   Calendar,
   CheckCircle2,
   Loader2,
-  Plus,
   RefreshCw,
   Sparkles,
   X,
@@ -47,8 +46,6 @@ interface AddPlaylistModalProps {
   isGuest?: boolean;
   youtubeAccessToken: string | null;
   youtubeAuthLoading: boolean;
-  onAddCategory: (name: string) => string | null;
-  onDeleteCategory: (name: string) => void;
   onYouTubeSignIn: (loginHintEmail?: string) => Promise<string | null>;
   onYouTubeTokenExpired: () => void;
   onClose: () => void;
@@ -81,8 +78,6 @@ export function AddPlaylistModal({
   isGuest = false,
   youtubeAccessToken,
   youtubeAuthLoading,
-  onAddCategory,
-  onDeleteCategory,
   onYouTubeSignIn,
   onYouTubeTokenExpired,
   onClose,
@@ -101,9 +96,6 @@ export function AddPlaylistModal({
   const [titleManuallyEdited, setTitleManuallyEdited] = useState(false);
   const [category, setCategory] = useState<string>(() => categories[categories.length - 1] || 'Genel');
   const [categoryManuallyEdited, setCategoryManuallyEdited] = useState(false);
-  const [manageCategoriesOpen, setManageCategoriesOpen] = useState(false);
-  const [newCategoryInput, setNewCategoryInput] = useState('');
-  const [categoryError, setCategoryError] = useState('');
   const [goalMode, setGoalMode] = useState<StudyGoalMode>('days');
   const [targetDays, setTargetDays] = useState<number>(DEFAULT_TARGET_DAYS);
   const [targetDaysManuallyEdited, setTargetDaysManuallyEdited] = useState(false);
@@ -138,9 +130,6 @@ export function AddPlaylistModal({
     setCourseTitle('');
     setTitleManuallyEdited(false);
     setCategoryManuallyEdited(false);
-    setManageCategoriesOpen(false);
-    setNewCategoryInput('');
-    setCategoryError('');
     setGoalMode('days');
     setTargetDays(DEFAULT_TARGET_DAYS);
     setTargetDaysManuallyEdited(false);
@@ -238,33 +227,6 @@ export function AddPlaylistModal({
   ]);
 
   if (!open) return null;
-
-  const handleAddCategorySubmit = () => {
-    const trimmed = newCategoryInput.trim();
-    if (!trimmed) {
-      setCategoryError('Bir kategori adı gir.');
-      return;
-    }
-    const added = onAddCategory(trimmed);
-    if (!added) {
-      setCategoryError('Bu kategori zaten listede mevcut.');
-      return;
-    }
-    setCategory(added);
-    setCategoryManuallyEdited(true);
-    setNewCategoryInput('');
-    setCategoryError('');
-  };
-
-  const handleRemoveCategory = (name: string) => {
-    if (categories.length <= 1) return;
-    if (category === name) {
-      const next = categories.find((c) => c !== name);
-      if (next) setCategory(next);
-    }
-    onDeleteCategory(name);
-    setCategoryError('');
-  };
 
   const toggleDay = (dayIdx: number) => {
     setStudyDays((prev) => {
@@ -746,24 +708,12 @@ export function AddPlaylistModal({
               />
             </div>
             <div className="sm:col-span-5">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label
-                  htmlFor="modal-course-category"
-                  className="block text-xs font-semibold text-ink dark:text-ink-body"
-                >
-                  Kategori
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setManageCategoriesOpen((prev) => !prev);
-                    setCategoryError('');
-                  }}
-                  className="inline-flex min-h-[32px] items-center justify-end px-1.5 text-xs font-semibold text-primary hover:underline whitespace-nowrap"
-                >
-                  {manageCategoriesOpen ? 'Kapat' : 'Ekle / Sil'}
-                </button>
-              </div>
+              <label
+                htmlFor="modal-course-category"
+                className="block text-xs font-semibold text-ink dark:text-ink-body mb-1.5"
+              >
+                Kategori
+              </label>
               <CategorySelect
                 id="modal-course-category"
                 ariaLabel="Kategori"
@@ -778,84 +728,6 @@ export function AddPlaylistModal({
               />
             </div>
           </div>
-
-          {/* Inline Category Manager (Add & Delete) */}
-          {manageCategoriesOpen && (
-            <div className="rounded-lg border border-line bg-surface-hover/55 dark:bg-page/45 p-4 space-y-3">
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input
-                  type="text"
-                  value={newCategoryInput}
-                  onChange={(e) => {
-                    setNewCategoryInput(e.target.value);
-                    if (categoryError) setCategoryError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddCategorySubmit();
-                    }
-                  }}
-                  maxLength={40}
-                  placeholder="Yeni kategori adı (ör. KPSS Tarih)"
-                  aria-label="Yeni kategori adı"
-                  className="min-h-[36px] flex-1 rounded-lg border border-line-strong bg-surface px-3 py-1.5 text-xs text-ink placeholder:text-ink-muted focus:border-primary focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddCategorySubmit}
-                  className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-lg bg-primary hover:bg-primary-hover text-on-primary px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-                >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Kategori Ekle</span>
-                </button>
-              </div>
-
-              {categoryError && (
-                <p role="alert" className="text-xs text-danger-ink">
-                  {categoryError}
-                </p>
-              )}
-
-              <div className="flex flex-wrap gap-2">
-                {categories.map((cat) => {
-                  const isSelected = cat === category;
-                  const canDelete = categories.length > 1;
-                  return (
-                    <div
-                      key={cat}
-                      className={`inline-flex items-center rounded-md border text-xs transition-colors overflow-hidden ${
-                        isSelected
-                          ? 'border-primary bg-accent/35 text-ink dark:bg-surface-hover dark:text-accent'
-                          : 'border-line-strong bg-surface text-ink-body'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCategory(cat);
-                          setCategoryManuallyEdited(true);
-                        }}
-                        className="min-h-[34px] px-2.5 py-1 font-medium"
-                      >
-                        {cat}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!canDelete}
-                        onClick={() => handleRemoveCategory(cat)}
-                        aria-label={`"${cat}" kategorisini sil`}
-                        title={canDelete ? 'Kategoriyi sil' : 'En az bir kategori kalmalıdır'}
-                        className="inline-flex h-8 w-8 items-center justify-center text-ink-muted hover:text-danger-ink disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           {/* Initial Schedule Preferences & Finish Goal */}
           <div className="space-y-5 pt-4 border-t border-line">

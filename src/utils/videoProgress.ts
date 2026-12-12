@@ -34,22 +34,33 @@ export function consumePendingWatchMinutes(
 }
 
 /**
- * Pure state transition for incrementing daily study minutes.
+ * Pure state transition for incrementing daily study minutes (with optional per-course attribution).
  */
 export function applyStudyMinutesLog(
   prev: StudyAppState,
   minutes: number,
-  todayIso: string
+  todayIso: string,
+  courseId?: string | null
 ): StudyAppState {
   if (!Number.isFinite(minutes) || minutes <= 0) return prev;
   const rounded = Math.round(minutes);
   if (rounded <= 0) return prev;
   const existing = prev.dailyLog[todayIso] ?? { minutes: 0, completedVideos: 0 };
+  const normalizedCourseId = typeof courseId === 'string' && courseId.trim() ? courseId.trim() : null;
+  let nextByCourse = existing.byCourse;
+  if (normalizedCourseId) {
+    nextByCourse = {
+      ...(existing.byCourse ?? {}),
+      [normalizedCourseId]: (existing.byCourse?.[normalizedCourseId] ?? 0) + rounded,
+    };
+  }
   return {
     ...prev,
     dailyLog: {
       ...prev.dailyLog,
-      [todayIso]: { ...existing, minutes: existing.minutes + rounded },
+      [todayIso]: nextByCourse
+        ? { ...existing, minutes: existing.minutes + rounded, byCourse: nextByCourse }
+        : { ...existing, minutes: existing.minutes + rounded },
     },
   };
 }
@@ -371,8 +382,23 @@ export function applyToggleVideoComplete(
     const existingLog = nextDailyLog[adj.date] ?? { minutes: 0, completedVideos: 0 };
     const nextMinutes = Math.max(0, existingLog.minutes + adj.deltaMinutes);
     const nextCompletedVideos = Math.max(0, existingLog.completedVideos + adj.deltaCompleted);
+    const nextByCourse: Record<string, number> = { ...(existingLog.byCourse ?? {}) };
+    if (adj.deltaMinutes !== 0) {
+      const updatedCourseMinutes = Math.max(0, (nextByCourse[courseId] ?? 0) + adj.deltaMinutes);
+      if (updatedCourseMinutes > 0) {
+        nextByCourse[courseId] = updatedCourseMinutes;
+      } else {
+        delete nextByCourse[courseId];
+      }
+    }
     if (nextMinutes === 0 && nextCompletedVideos === 0) {
       delete nextDailyLog[adj.date];
+    } else if (Object.keys(nextByCourse).length > 0) {
+      nextDailyLog[adj.date] = {
+        minutes: nextMinutes,
+        completedVideos: nextCompletedVideos,
+        byCourse: nextByCourse,
+      };
     } else {
       nextDailyLog[adj.date] = {
         minutes: nextMinutes,

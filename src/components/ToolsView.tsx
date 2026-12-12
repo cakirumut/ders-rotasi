@@ -1,14 +1,12 @@
 import React, { useMemo } from 'react';
 import { ChevronRight, GraduationCap, Timer } from 'lucide-react';
-import type { CoursePlaylist } from '../types/study';
+import type { ExamTarget } from '../types/study';
 import {
-  AGS_EXAM_SESSION,
-  computeCountdownParts,
+  getNearestUpcomingTarget,
+  resolveExamTargetSession,
+  resolveExamTargets,
 } from '../utils/agsCountdown';
-import { AgsCounterView } from './AgsCounterView';
 import { useTodayIso } from '../hooks/useTodayIso';
-
-export type ToolsSubView = 'menu' | 'ags-counter';
 
 interface ToolsPomodoroSummary {
   phase: 'idle' | 'focus' | 'break';
@@ -18,48 +16,33 @@ interface ToolsPomodoroSummary {
 }
 
 interface ToolsViewProps {
-  subView: ToolsSubView;
-  courses: CoursePlaylist[];
+  examTargets?: ExamTarget[];
   pomodoroSummary?: ToolsPomodoroSummary;
-  onChangeSubView: (subView: ToolsSubView) => void;
   onOpenPomodoro: () => void;
-  onSelectCourseView: (
-    courseId: string,
-    view: 'schedule' | 'videos' | 'studio',
-    videoId?: string
-  ) => void;
-  onOpenAddPlaylist?: () => void;
+  onOpenExamCounter: () => void;
 }
 
 export const ToolsView = React.memo(function ToolsView({
-  subView,
-  courses,
+  examTargets,
   pomodoroSummary,
-  onChangeSubView,
   onOpenPomodoro,
-  onSelectCourseView,
-  onOpenAddPlaylist,
+  onOpenExamCounter,
 }: ToolsViewProps) {
   const todayIso = useTodayIso();
-  const agsDaysLeft = useMemo(() => {
-    const parts = computeCountdownParts(
-      AGS_EXAM_SESSION.targetIso,
-      Date.now(),
-      AGS_EXAM_SESSION.cycleStartIso
-    );
-    return parts.isPassed ? null : parts.days;
-  }, [todayIso]);
+  const resolvedTargets = useMemo(() => resolveExamTargets(examTargets), [examTargets]);
 
-  if (subView === 'ags-counter') {
-    return (
-      <AgsCounterView
-        courses={courses}
-        onBack={() => onChangeSubView('menu')}
-        onSelectCourseView={onSelectCourseView}
-        onOpenAddPlaylist={onOpenAddPlaylist}
-      />
-    );
-  }
+  const nearestMeta = useMemo(() => {
+    const nearest = getNearestUpcomingTarget(resolvedTargets, Date.now());
+    const session = resolveExamTargetSession(nearest.target).session;
+    if (resolvedTargets.length === 1) {
+      return nearest.daysLeft !== null
+        ? `${nearest.target.title} · ${nearest.daysLeft} gün kaldı`
+        : `${nearest.target.title} · ${session.dateLabel}`;
+    }
+    return nearest.daysLeft !== null
+      ? `${resolvedTargets.length} hedef · En yakın: ${nearest.target.title} (${nearest.daysLeft} gün)`
+      : `${resolvedTargets.length} hedef · ${nearest.target.title}`;
+  }, [resolvedTargets, todayIso]);
 
   const pomodoroMeta =
     pomodoroSummary && pomodoroSummary.phase !== 'idle'
@@ -69,11 +52,6 @@ export const ToolsView = React.memo(function ToolsView({
           : 'Mola sürüyor'
         : 'Oturum duraklatıldı'
       : `${pomodoroSummary?.focusMinutes ?? 25} dk odak · ${pomodoroSummary?.shortBreakMinutes ?? 5} dk mola`;
-
-  const agsMeta =
-    agsDaysLeft !== null
-      ? `${agsDaysLeft} gün kaldı · ${AGS_EXAM_SESSION.dateLabel}`
-      : AGS_EXAM_SESSION.dateLabel;
 
   const tools = [
     {
@@ -87,12 +65,12 @@ export const ToolsView = React.memo(function ToolsView({
     },
     {
       id: 'ags-counter',
-      name: 'AGS Sayacı',
-      description: 'MEB-AGS 2027 canlı geri sayımı ve derslerinin sınava yetişme analizi.',
-      meta: agsMeta,
+      name: 'Sınav ve Hedef Sayaçları',
+      description: 'MEB-AGS 2027 yetişme analizi ve özel sınav veya hedef geri sayımları.',
+      meta: nearestMeta,
       highlightMeta: false,
       icon: GraduationCap,
-      onOpen: () => onChangeSubView('ags-counter'),
+      onOpen: onOpenExamCounter,
     },
   ];
 
@@ -136,7 +114,7 @@ export const ToolsView = React.memo(function ToolsView({
                     {tool.description}
                   </p>
                   <p
-                    className={`font-mono text-xs tabular-nums pt-0.5 ${
+                    className={`font-mono text-xs tabular-nums pt-0.5 truncate ${
                       tool.highlightMeta
                         ? 'font-semibold text-primary dark:text-accent'
                         : 'text-ink-muted'

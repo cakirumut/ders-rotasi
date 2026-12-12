@@ -16,11 +16,12 @@ import {
 import type {
   ActiveView,
   CoursePlaylist,
+  ExamTarget,
   StudyAppState,
   StudyPlanSettings,
   VideoItem,
 } from './types/study';
-import { testFirestoreConnection } from './firebase';
+import { auth, testFirestoreConnection } from './firebase';
 import { MAX_VIDEOS_PER_COURSE, createEmptySafeState } from './utils/storage';
 import {
   MAX_BACKUP_FILE_BYTES,
@@ -80,6 +81,7 @@ import {
 } from './utils/firestoreSync';
 import { VIDEO_PAUSE_SYNC_DELAY_MS } from './utils/pomodoro';
 import {
+  getGuestSamplePlaylist,
   loadGuestState,
   readGuestActiveFlag,
   resetGuestState,
@@ -87,6 +89,15 @@ import {
   shouldAutoStartGuestFromSearch,
   writeGuestActiveFlag,
 } from './utils/guestMode';
+import {
+  fetchAuthenticatedYouTubePlaylist,
+  YouTubeAuthError,
+} from './utils/youtubeApi';
+import {
+  getSyncableYouTubePlaylistId,
+  mergeFetchedPlaylistVideos,
+  type FetchedSyncVideo,
+} from './utils/playlistSync';
 import { usePomodoroTimer } from './hooks/usePomodoroTimer';
 import { useTodayIso } from './hooks/useTodayIso';
 import type { PlayerSyncStatus } from './components/YouTubeSyncPlayer';
@@ -107,11 +118,16 @@ import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { HeaderCourseSwitcher } from './components/HeaderCourseSwitcher';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { AppSplashScreen, WorkspaceLoadingSkeleton } from './components/AppSplashScreen';
-import type { ToolsSubView } from './components/ToolsView';
 
 // Code-split secondary views, drawers & modals so initial bundle stays minimal and fast
+const PlaylistsView = lazy(() =>
+  import('./components/PlaylistsView').then((m) => ({ default: m.PlaylistsView }))
+);
 const ToolsView = lazy(() =>
   import('./components/ToolsView').then((m) => ({ default: m.ToolsView }))
+);
+const AgsCounterView = lazy(() =>
+  import('./components/AgsCounterView').then((m) => ({ default: m.AgsCounterView }))
 );
 const ScheduleView = lazy(() =>
   import('./components/ScheduleView').then((m) => ({ default: m.ScheduleView }))
@@ -138,6 +154,7 @@ const SettingsDrawer = lazy(() =>
 
 const VIEW_LABELS: Record<ActiveView, string> = {
   home: 'Ana Sayfa',
+  playlists: 'Oynatma Listeleri',
   schedule: 'Çalışma Çizelgesi',
   videos: 'Video Listesi',
   studio: 'Çalışma Ortamı',
@@ -312,13 +329,15 @@ export default function App() {
       return next;
     });
   }, []);
-  const [toolsSubView, setToolsSubView] = useState<ToolsSubView>('menu');
   const [pomodoroOpen, setPomodoroOpen] = useState(false);
+  const [examCounterOpen, setExamCounterOpen] = useState(false);
   const sidebarToggleBtnRef = useRef<HTMLButtonElement | null>(null);
   const sidebarSettingsBtnRef = useRef<HTMLButtonElement | null>(null);
   const lastSettingsOpenerRef = useRef<HTMLElement | null>(null);
   const [isRestoringBackup, setIsRestoringBackup] = useState(false);
   const [rebuildingSummary, setRebuildingSummary] = useState(false);
+  const [syncingCourseId, setSyncingCourseId] = useState<string | null>(null);
+  const syncingCourseIdRef = useRef<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -534,7 +553,7 @@ export default function App() {
         setTrashModalOpen(false);
         setSettingsOpen(false);
         setSidebarOpen(false);
-        setToolsSubView('menu');
+        setExamCounterOpen(false);
         setPomodoroOpen(false);
         setIsRestoringBackup(false);
         setPendingConfirm(null);
@@ -626,7 +645,7 @@ export default function App() {
       );
     }
     if (pending.minutes > 0) {
-      nextState = applyStudyMinutesLog(nextState, pending.minutes, today);
+      nextState = applyStudyMinutesLog(nextState, pending.minutes, today, pending.courseId);
     }
     if (nextState !== stateRef.current) {
       stateRef.current = nextState;
@@ -1040,7 +1059,7 @@ export default function App() {
     setTrashModalOpen(false);
     setSettingsOpen(false);
     setSidebarOpen(false);
-    setToolsSubView('menu');
+    setExamCounterOpen(false);
     setPomodoroOpen(false);
     const skippedNote =
       parsed.stats.skippedCourses > 0
@@ -1640,20 +1659,168 @@ export default function App() {
     setFeedback(`Liste kategorisi "${cleaned}" olarak güncellendi.`);
   }, []);
 
-  const handleUpdateActiveCourseCategory = useCallback(
-    (newCategory: string) => {
-      if (!activeCourseId) return;
-      handleUpdateCourseCategory(activeCourseId, newCategory);
-    },
-    [activeCourseId, handleUpdateCourseCategory]
-  );
-
   const handleRequestDeleteCourse = useCallback((courseId: string) => {
     const target = stateRef.current.courses.find((c) => !c.deletedAt && c.id === courseId);
     if (!target) return;
     setSidebarOpen(false);
     setPendingConfirm({ kind: 'trash-course', course: target });
   }, []);
+
+  const handleSyncCourseFromYouTube = useCallback(
+    async (courseId: string) => {
+      if (syncingCourseIdRef.current) return;
+      const target = stateRef.current.courses.find((c) => !c.deletedAt && c.id === courseId);
+      if (!target) return;
+
+      const playlistId = getSyncableYouTubePlaylistId(target);
+      if (!playlistId) {
+        setFeedback('Bu liste YouTube oynatma listesi bağlantısına sahip değil.');
+        return;
+      }
+
+      syncingCourseIdRef.current = courseId;
+      setSyncingCourseId(courseId);
+
+      try {
+        let fetchedVideos: FetchedSyncVideo[] | null = null;
+        let fetchedTitle: string | undefined;
+        let fetchedChannel: string | undefined;
+
+        // 1. If YouTube OAuth token is active, try YouTube Data API v3 first (supports Katıl / private lists)
+        if (youtubeAccessToken) {
+          try {
+            const authData = await fetchAuthenticatedYouTubePlaylist(
+              playlistId,
+              youtubeAccessToken
+            );
+            fetchedVideos = authData.videos;
+            fetchedTitle = authData.title;
+            fetchedChannel = authData.channel;
+          } catch (err) {
+            if (err instanceof YouTubeAuthError && err.status === 401) {
+              handleYouTubeTokenExpired();
+              if (!auth.currentUser) {
+                setFeedback(
+                  'YouTube erişim süresi doldu. Yeni Liste Ekle penceresinden YouTube bağlantını yenileyebilirsin.'
+                );
+                return;
+              }
+            }
+            // Fall through to public backend route when signed in
+          }
+        }
+
+        // 2. Fallback to guest demo or authenticated backend route
+        if (!fetchedVideos) {
+          const currentUser = auth.currentUser;
+          if (!currentUser) {
+            if (isGuestMode) {
+              const sample = getGuestSamplePlaylist();
+              if (playlistId === sample.playlistId) {
+                fetchedVideos = sample.videos;
+                fetchedTitle = sample.title;
+                fetchedChannel = sample.channel;
+              } else {
+                setFeedback(
+                  'Misafir modunda gerçek YouTube listeleri taranamaz. Google hesabınla giriş yaparak listelerini güncelleyebilirsin.'
+                );
+                return;
+              }
+            } else {
+              setFeedback('Listeyi YouTube\'dan güncellemek için Google hesabınla giriş yap.');
+              return;
+            }
+          } else {
+            const requestUrl =
+              target.sourceUrl?.trim() ||
+              `https://www.youtube.com/playlist?list=${playlistId}`;
+            let idToken = await currentUser.getIdToken();
+            let res = await fetch('/api/playlist', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify({ url: requestUrl }),
+            });
+
+            if (res.status === 401) {
+              idToken = await currentUser.getIdToken(true);
+              res = await fetch('/api/playlist', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ url: requestUrl }),
+              });
+            }
+
+            const data = (await res.json().catch(() => null)) as {
+              title?: string;
+              playlistTitle?: string;
+              channel?: string;
+              videos?: FetchedSyncVideo[];
+              error?: string;
+            } | null;
+
+            if (!res.ok || !data || !Array.isArray(data.videos)) {
+              const baseErr = data?.error || 'YouTube listesi güncellenemedi.';
+              setFeedback(
+                res.status === 401 || res.status === 403 || res.status === 429
+                  ? baseErr
+                  : `${baseErr} Gizli veya Katıl listesi ise YouTube erişimini açarak tekrar dene.`
+              );
+              return;
+            }
+
+            fetchedVideos = data.videos;
+            fetchedTitle = data.title ?? data.playlistTitle;
+            fetchedChannel = data.channel;
+          }
+        }
+
+        const latestCourse = stateRef.current.courses.find(
+          (c) => !c.deletedAt && c.id === courseId
+        );
+        if (!latestCourse) return;
+
+        const merged = mergeFetchedPlaylistVideos(latestCourse, fetchedVideos, {
+          playlistTitle: fetchedTitle,
+          channel: fetchedChannel,
+          cleanTitles: true,
+        });
+
+        if (merged.addedCount > 0) {
+          setState((prev) => ({
+            ...prev,
+            courses: prev.courses.map((c) => (c.id === courseId ? merged.nextCourse : c)),
+          }));
+          if (merged.skippedDueToCap > 0) {
+            setFeedback(
+              `"${latestCourse.title}" listesine ${merged.addedCount} yeni video eklendi (liste ${MAX_VIDEOS_PER_COURSE} video sınırına ulaştığı için ${merged.skippedDueToCap} video eklenmedi).`
+            );
+          } else {
+            setFeedback(
+              `"${latestCourse.title}" listesine ${merged.addedCount} yeni video eklendi.`
+            );
+          }
+        } else if (merged.skippedDueToCap > 0) {
+          setFeedback(
+            `"${latestCourse.title}" zaten ${MAX_VIDEOS_PER_COURSE} video sınırında; yeni video eklenemedi.`
+          );
+        } else {
+          setFeedback(`"${latestCourse.title}" zaten güncel; yeni video bulunamadı.`);
+        }
+      } catch {
+        setFeedback('YouTube bağlantısı kurulamadı. İnternet bağlantını kontrol edip tekrar dene.');
+      } finally {
+        syncingCourseIdRef.current = null;
+        setSyncingCourseId(null);
+      }
+    },
+    [handleYouTubeTokenExpired, isGuestMode, youtubeAccessToken]
+  );
 
   const handleConfirmTrashCourse = useCallback(
     (courseId: string) => {
@@ -1828,17 +1995,24 @@ export default function App() {
     setFeedback(`"${name}" kategorisi silindi.`);
   }, []);
 
+  const handleUpdateExamTargets = useCallback((nextTargets: ExamTarget[]) => {
+    setState((prev) => ({
+      ...prev,
+      examTargets: nextTargets,
+    }));
+  }, []);
+
   const handleLogStudyMinutes = useCallback((minutes: number) => {
     if (!Number.isFinite(minutes) || minutes <= 0) return;
     const today = getTodayIso();
     const prevState = stateRef.current;
-    const nextState = applyStudyMinutesLog(prevState, minutes, today);
+    const targetCourseId = prevState.activeCourseId;
+    const nextState = applyStudyMinutesLog(prevState, minutes, today, targetCourseId);
     if (nextState === prevState) return;
     stateRef.current = nextState;
     setState(nextState);
 
     const delta = (nextState.dailyLog[today]?.minutes ?? 0) - (prevState.dailyLog[today]?.minutes ?? 0);
-    const targetCourseId = prevState.activeCourseId;
     if (delta > 0 && targetCourseId) {
       setCourseTodayMinutesState((prevSession) => {
         const base = prevSession.dateIso === today ? prevSession.byCourse : {};
@@ -1918,7 +2092,11 @@ export default function App() {
       setStudioSeekRequest(null);
       setActiveVideoId(null);
       setActiveView((prevView) =>
-        prevView === 'home' || prevView === 'tools' ? (isFree ? 'videos' : 'schedule') : prevView
+        prevView === 'home' || prevView === 'playlists' || prevView === 'tools'
+          ? isFree
+            ? 'videos'
+            : 'schedule'
+          : prevView
       );
     },
     [flushStudioProgressSynchronously]
@@ -1930,7 +2108,6 @@ export default function App() {
         flushStudioProgressSynchronously();
       }
       setActiveView(view);
-      setToolsSubView('menu');
     },
     [flushStudioProgressSynchronously]
   );
@@ -1945,6 +2122,7 @@ export default function App() {
       setAddModalOpen(false);
       setTrashModalOpen(false);
       setPomodoroOpen(false);
+      setExamCounterOpen(false);
       setSidebarOpen(false);
       setPendingConfirm(null);
       setSettingsInitialSection(section);
@@ -1988,6 +2166,7 @@ export default function App() {
     setAddModalOpen(false);
     setTrashModalOpen(false);
     setPomodoroOpen(false);
+    setExamCounterOpen(false);
     setSidebarOpen(true);
   }, []);
 
@@ -1999,12 +2178,26 @@ export default function App() {
     setSettingsOpen(false);
     setAddModalOpen(false);
     setTrashModalOpen(false);
+    setExamCounterOpen(false);
     setSidebarOpen(false);
     setPomodoroOpen(true);
   }, []);
 
   const handleClosePomodoro = useCallback(() => {
     setPomodoroOpen(false);
+  }, []);
+
+  const handleOpenExamCounter = useCallback(() => {
+    setSettingsOpen(false);
+    setAddModalOpen(false);
+    setTrashModalOpen(false);
+    setPomodoroOpen(false);
+    setSidebarOpen(false);
+    setExamCounterOpen(true);
+  }, []);
+
+  const handleCloseExamCounter = useCallback(() => {
+    setExamCounterOpen(false);
   }, []);
 
   const handleSelectCourseView = useCallback(
@@ -2150,7 +2343,12 @@ export default function App() {
     sidebarAutoHideSettings.delaySeconds
   );
   const hasBlockingOverlay = Boolean(
-    settingsOpen || addModalOpen || trashModalOpen || pomodoroOpen || pendingConfirm
+    settingsOpen ||
+      addModalOpen ||
+      trashModalOpen ||
+      pomodoroOpen ||
+      examCounterOpen ||
+      pendingConfirm
   );
 
   const handleEnterGoogleAuth = useCallback(() => {
@@ -2160,6 +2358,7 @@ export default function App() {
     setSettingsOpen(false);
     setAddModalOpen(false);
     setPomodoroOpen(false);
+    setExamCounterOpen(false);
     setSidebarOpen(false);
     setTrashModalOpen(true);
   }, []);
@@ -2176,6 +2375,7 @@ export default function App() {
     setSettingsOpen(false);
     setTrashModalOpen(false);
     setPomodoroOpen(false);
+    setExamCounterOpen(false);
     setSidebarOpen(false);
     setAddModalOpen(true);
   }, []);
@@ -2361,10 +2561,7 @@ export default function App() {
   return (
     <div className="min-h-screen flex bg-page text-ink">
       <Sidebar
-        courses={activeCourses}
-        categories={state.categories}
-        trashedCount={trashedCourses.length}
-        activeCourseId={activeCourse?.id ?? null}
+        coursesCount={activeCourses.length}
         activeView={activeView}
         theme={state.theme}
         open={sidebarOpen}
@@ -2373,12 +2570,6 @@ export default function App() {
         hasBlockingOverlay={hasBlockingOverlay}
         onClose={handleCloseSidebar}
         onSelectView={handleSelectView}
-        onSelectCourse={handleSelectCourse}
-        onRenameCourse={handleRenameCourse}
-        onMoveCourse={handleMoveCourse}
-        onDeleteCourse={handleRequestDeleteCourse}
-        onOpenTrash={handleOpenTrash}
-        onOpenAddModal={handleOpenAddModal}
         onToggleTheme={handleToggleTheme}
         settingsOpen={settingsOpen}
         settingsTriggerRef={sidebarSettingsBtnRef}
@@ -2402,31 +2593,13 @@ export default function App() {
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
             <nav aria-label="Konum" className="flex items-center gap-2 text-sm min-w-0">
-              {activeView === 'tools' && toolsSubView === 'ags-counter' ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setToolsSubView('menu')}
-                    className="font-semibold sm:font-medium text-ink-muted hover:text-ink transition-colors whitespace-nowrap shrink-0"
-                  >
-                    {VIEW_LABELS.tools}
-                  </button>
-                  <span
-                    aria-hidden="true"
-                    className="text-line-strong dark:text-brand-navy shrink-0"
-                  >
-                    /
-                  </span>
-                  <span className="font-semibold text-ink truncate">
-                    AGS Sayacı
-                  </span>
-                </>
-              ) : (
-                <span className="font-semibold sm:font-medium text-ink sm:text-ink-muted whitespace-nowrap shrink-0">
-                  {VIEW_LABELS[activeView]}
-                </span>
-              )}
-              {activeCourse && activeView !== 'home' && activeView !== 'tools' && (
+              <span className="font-semibold sm:font-medium text-ink sm:text-ink-muted whitespace-nowrap shrink-0">
+                {VIEW_LABELS[activeView]}
+              </span>
+              {activeCourse &&
+                activeView !== 'home' &&
+                activeView !== 'playlists' &&
+                activeView !== 'tools' && (
                 <>
                   <span
                     aria-hidden="true"
@@ -2537,16 +2710,35 @@ export default function App() {
               onRebuildSummary={handleRebuildStudySummaryFromFirebase}
               rebuildingSummary={rebuildingSummary}
             />
+          ) : activeView === 'playlists' ? (
+            <Suspense fallback={<ViewFallback />}>
+              <PlaylistsView
+                courses={activeCourses}
+                categories={state.categories}
+                trashedCount={trashedCourses.length}
+                activeCourseId={activeCourse?.id ?? null}
+                dailyLog={state.dailyLog}
+                checkedSegmentsToday={validCheckedSegmentsToday}
+                syncingCourseId={syncingCourseId}
+                onSelectCourseView={handleSelectCourseView}
+                onOpenAddModal={handleOpenAddModal}
+                onOpenTrash={handleOpenTrash}
+                onRenameCourse={handleRenameCourse}
+                onUpdateCourseCategory={handleUpdateCourseCategory}
+                onMoveCourse={handleMoveCourse}
+                onDeleteCourse={handleRequestDeleteCourse}
+                onSyncCourseFromYouTube={handleSyncCourseFromYouTube}
+                onAddCategory={handleAddCategory}
+                onDeleteCategory={handleDeleteCategory}
+              />
+            </Suspense>
           ) : activeView === 'tools' ? (
             <Suspense fallback={<ViewFallback />}>
               <ToolsView
-                subView={toolsSubView}
-                courses={activeCourses}
+                examTargets={state.examTargets}
                 pomodoroSummary={toolsPomodoroSummary}
-                onChangeSubView={setToolsSubView}
                 onOpenPomodoro={handleOpenPomodoro}
-                onSelectCourseView={handleSelectCourseView}
-                onOpenAddPlaylist={handleOpenAddModal}
+                onOpenExamCounter={handleOpenExamCounter}
               />
             </Suspense>
           ) : !activeCourse ? (
@@ -2600,8 +2792,6 @@ export default function App() {
                 <VideoListView
                   course={activeCourse}
                   schedule={schedule}
-                  categories={state.categories}
-                  onUpdateCategory={handleUpdateActiveCourseCategory}
                   onToggleComplete={handleToggleComplete}
                   onToggleBookmark={handleToggleBookmark}
                   onDeleteVideo={handleRequestDeleteVideo}
@@ -2648,8 +2838,6 @@ export default function App() {
             isGuest={!googleUser && isGuestMode}
             youtubeAccessToken={youtubeAccessToken}
             youtubeAuthLoading={youtubeAuthLoading}
-            onAddCategory={handleAddCategory}
-            onDeleteCategory={handleDeleteCategory}
             onYouTubeSignIn={handleYouTubeSignIn}
             onYouTubeTokenExpired={handleYouTubeTokenExpired}
             onClose={handleCloseAddModal}
@@ -2683,6 +2871,20 @@ export default function App() {
             checkedSegmentsToday={validCheckedSegmentsToday}
             courseTodayMinutes={validCourseTodayMinutes}
             onOpenVideoInStudio={handleOpenVideoInStudioFromPomodoro}
+          />
+        </Suspense>
+      )}
+
+      {examCounterOpen && (
+        <Suspense fallback={null}>
+          <AgsCounterView
+            open={examCounterOpen}
+            onClose={handleCloseExamCounter}
+            courses={activeCourses}
+            examTargets={state.examTargets}
+            onUpdateExamTargets={handleUpdateExamTargets}
+            onSelectCourseView={handleSelectCourseView}
+            onOpenAddPlaylist={handleOpenAddModal}
           />
         </Suspense>
       )}

@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSeedState } from '../data/seedData';
 import {
+  buildStudyBreakdown,
   buildStudySummary,
   computeManualCompletionMinutes,
   rebuildDailyLogFromCourses,
   reconcileDailyLogWithCourses,
 } from './studyStats';
+import { applyStudyMinutesLog, applyToggleVideoComplete, createToggleUndoStore } from './videoProgress';
 
 test('buildStudySummary builds continuous 7-day and 30-day windows with totals, averages, and streak', () => {
   const today = '2026-12-10';
@@ -62,8 +64,16 @@ test('rebuildDailyLogFromCourses calculates effective minutes per completedAt an
 
   const rebuilt = rebuildDailyLogFromCourses(courses, '2026-12-10');
   // course 0: 1.25x speed; tm-1 (1840s -> 25m) on 2026-12-08; tm-2 & tm-3 (2115s + 1520s -> 28m + 20m = 48m) on 2026-12-09
-  assert.deepEqual(rebuilt['2026-12-08'], { minutes: 25, completedVideos: 1 });
-  assert.deepEqual(rebuilt['2026-12-09'], { minutes: 48, completedVideos: 2 });
+  assert.deepEqual(rebuilt['2026-12-08'], {
+    minutes: 25,
+    completedVideos: 1,
+    byCourse: { [courses[0].id]: 25 },
+  });
+  assert.deepEqual(rebuilt['2026-12-09'], {
+    minutes: 48,
+    completedVideos: 2,
+    byCourse: { [courses[0].id]: 48 },
+  });
   assert.equal(rebuilt['2026-12-10'], undefined);
 });
 
@@ -80,8 +90,16 @@ test('reconcileDailyLogWithCourses preserves Pomodoro-only days while healing or
 
   const result = reconcileDailyLogWithCourses(corruptedLog, courses, '2026-12-10');
   assert.equal(result.changed, true);
-  assert.deepEqual(result.dailyLog['2026-12-08'], { minutes: 25, completedVideos: 1 });
-  assert.deepEqual(result.dailyLog['2026-12-09'], { minutes: 75, completedVideos: 3 });
+  assert.deepEqual(result.dailyLog['2026-12-08'], {
+    minutes: 25,
+    completedVideos: 1,
+    byCourse: { [courses[0].id]: 25 },
+  });
+  assert.deepEqual(result.dailyLog['2026-12-09'], {
+    minutes: 75,
+    completedVideos: 3,
+    byCourse: { [courses[0].id]: 48, [courses[1].id]: 27 },
+  });
   assert.deepEqual(result.dailyLog['2026-12-10'], { minutes: 25, completedVideos: 0 });
   assert.equal(result.dailyLog['2026-12-05'], undefined);
 
@@ -89,4 +107,91 @@ test('reconcileDailyLogWithCourses preserves Pomodoro-only days while healing or
   const second = reconcileDailyLogWithCourses(result.dailyLog, courses, '2026-12-10');
   assert.equal(second.changed, false);
   assert.equal(second.dailyLog, result.dailyLog);
+});
+
+test('buildStudyBreakdown computes category and course shares with 100% sum, legacy fallback, and imbalance notice', () => {
+  const state = createSeedState('2026-12-10');
+  const [mathCourse, historyCourse] = state.courses;
+
+  // Legacy log without byCourse: falls back to completed videos + unattributed remainder
+  const legacyBreakdown = buildStudyBreakdown(
+    state.courses,
+    {
+      '2026-12-08': { minutes: 25, completedVideos: 1 },
+      '2026-12-09': { minutes: 75, completedVideos: 3 },
+    },
+    7,
+    '2026-12-10'
+  );
+  assert.equal(legacyBreakdown.totalMinutes, 100);
+  assert.equal(legacyBreakdown.byCourse[0].courseId, mathCourse.id);
+  assert.equal(legacyBreakdown.byCourse[0].minutes, 73);
+  assert.equal(legacyBreakdown.byCourse[0].percent, 73);
+  assert.equal(legacyBreakdown.byCourse[1].courseId, historyCourse.id);
+  assert.equal(legacyBreakdown.byCourse[1].minutes, 27);
+  assert.equal(legacyBreakdown.byCourse[1].percent, 27);
+  assert.equal(
+    legacyBreakdown.byCategory.reduce((sum, item) => sum + item.percent, 0),
+    100
+  );
+  assert.ok(legacyBreakdown.dominantCategoryNotice?.includes('%73'));
+
+  // Explicit byCourse log takes precedence and respects rangeDays (7d vs 30d)
+  const explicitLog = {
+    '2026-11-20': {
+      minutes: 100,
+      completedVideos: 2,
+      byCourse: { [historyCourse.id]: 100 },
+    },
+    '2026-12-10': {
+      minutes: 60,
+      completedVideos: 1,
+      byCourse: { [mathCourse.id]: 30, [historyCourse.id]: 30 },
+    },
+  };
+  const weekly = buildStudyBreakdown(state.courses, explicitLog, 7, '2026-12-10');
+  assert.equal(weekly.totalMinutes, 60);
+  assert.equal(weekly.byCategory[0].percent, 50);
+  assert.equal(weekly.byCategory[1].percent, 50);
+  assert.equal(weekly.dominantCategoryNotice, null);
+
+  const monthly = buildStudyBreakdown(state.courses, explicitLog, 30, '2026-12-10');
+  assert.equal(monthly.totalMinutes, 160);
+  assert.equal(monthly.byCourse[0].courseId, historyCourse.id);
+  assert.equal(monthly.byCourse[0].minutes, 130);
+  assert.equal(monthly.byCourse[0].percent, 81);
+  assert.equal(monthly.byCourse[1].percent, 19);
+});
+
+test('applyStudyMinutesLog and applyToggleVideoComplete maintain dailyLog.byCourse accurately on log and undo', () => {
+  const base = createSeedState('2026-12-10');
+  const course = base.courses[0];
+  const uncompletedVideo = course.videos.find((v) => !v.completed)!;
+  const initialTodayMins = base.dailyLog['2026-12-10']?.minutes ?? 0;
+
+  const afterLog = applyStudyMinutesLog(base, 15, '2026-12-10', course.id);
+  assert.equal(afterLog.dailyLog['2026-12-10']?.minutes, initialTodayMins + 15);
+  assert.equal(afterLog.dailyLog['2026-12-10']?.byCourse?.[course.id], 15);
+
+  const undoStore = createToggleUndoStore();
+  const afterComplete = applyToggleVideoComplete(
+    afterLog,
+    course.id,
+    uncompletedVideo.id,
+    '2026-12-10',
+    undefined,
+    undoStore
+  );
+  assert.ok((afterComplete.dailyLog['2026-12-10']?.byCourse?.[course.id] ?? 0) > 15);
+
+  const afterUndo = applyToggleVideoComplete(
+    afterComplete,
+    course.id,
+    uncompletedVideo.id,
+    '2026-12-10',
+    undefined,
+    undoStore
+  );
+  assert.equal(afterUndo.dailyLog['2026-12-10']?.minutes, initialTodayMins + 15);
+  assert.equal(afterUndo.dailyLog['2026-12-10']?.byCourse?.[course.id], 15);
 });

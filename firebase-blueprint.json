@@ -28,7 +28,11 @@
         },
         "dailyLog": {
           "type": "object",
-          "description": "Map of YYYY-MM-DD date keys to { minutes, completedVideos } study logs (max 400 entries)."
+          "description": "Map of YYYY-MM-DD date keys to { minutes, completedVideos, byCourse? } study logs (max 400 entries)."
+        },
+        "examTargets": {
+          "type": "array",
+          "description": "Optional list of custom exam/goal countdown targets (max 12 items, each with id, title, targetDate, optional subtitle, targetTime, startDate, presetKey)."
         },
         "theme": {
           "type": "string",
@@ -37,7 +41,7 @@
         },
         "courseOrder": {
           "type": "array",
-          "description": "Ordered list of course IDs for deterministic sidebar display (max 50 items)."
+          "description": "Ordered list of course IDs for deterministic display (max 50 items)."
         },
         "createdAt": {
           "type": "string",

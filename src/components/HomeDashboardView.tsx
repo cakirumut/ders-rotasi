@@ -1256,9 +1256,12 @@ export const HomeDashboardView = React.memo(function HomeDashboardView({
         </section>
       )}
 
-      {/* Section 4: Weekly/Monthly Study Summary */}
+      {/* Section 4: Weekly/Monthly Study Summary & Breakdown */}
       <StudySummaryChart
         dailyLog={dailyLog}
+        courses={courses}
+        courseTodayMinutes={courseTodayMinutes}
+        onSelectCourseView={onSelectCourseView}
         onRebuildSummary={onRebuildSummary}
         rebuildingSummary={rebuildingSummary}
       />

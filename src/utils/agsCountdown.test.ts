@@ -5,13 +5,20 @@ import {
   AGS_2027_MILESTONES,
   AGS_EXAM_DATE_ISO,
   AGS_EXAM_SESSIONS,
+  DEFAULT_AGS_EXAM_TARGET,
   buildAgsCourseReadinessSummary,
   computeCountdownParts,
+  createCustomExamTargetId,
   diffYmdCalendarDays,
   formatRemainingSummaryTurkish,
+  formatTargetRemainingSummaryTurkish,
   getMilestoneCountdownInfo,
   getMilestoneStatus,
+  getNearestUpcomingTarget,
   padCountdownValue,
+  resolveExamTargetSession,
+  resolveExamTargets,
+  sanitizeExamTargets,
 } from './agsCountdown';
 
 function makeCourse(overrides: Partial<CoursePlaylist>): CoursePlaylist {
@@ -231,4 +238,71 @@ test('buildAgsCourseReadinessSummary classifies on-track, tight, late, completed
   assert.equal(summary.items[1].daysBeforeExam, 3);
   assert.ok((summary.items[2].daysBeforeExam ?? 0) > 100);
   assert.ok(summary.requiredDailyMinutes >= 1);
+});
+
+test('sanitizeExamTargets and resolveExamTargets handle defaults, deduplication, bounds, and custom targets', () => {
+  // Missing/empty falls back to default MEB-AGS 2027 target
+  const fallback = resolveExamTargets(undefined);
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0].id, DEFAULT_AGS_EXAM_TARGET.id);
+  assert.equal(fallback[0].targetDate, AGS_EXAM_DATE_ISO);
+
+  // Makes duplicate IDs unique, strips invalid entries, and preserves valid custom targets
+  const sanitized = sanitizeExamTargets([
+    { id: 'vize-1', title: 'Vize Haftası', targetDate: '2027-04-10', targetTime: '09:30' },
+    { id: 'vize-1', title: 'Final Haftası', targetDate: '2027-05-12' },
+    { id: 'bad', title: '', targetDate: '2027-04-12' },
+    { id: 'bad-date', title: 'Invalid', targetDate: '10/04/2027' },
+  ]);
+  assert.ok(sanitized);
+  assert.equal(sanitized.length, 2);
+  assert.equal(sanitized[0].id, 'vize-1');
+  assert.equal(sanitized[0].targetTime, '09:30');
+  assert.equal(sanitized[1].id, 'vize-1-2');
+
+  const customId = createCustomExamTargetId(['target-abc']);
+  assert.ok(customId.startsWith('target-'));
+  assert.notEqual(customId, 'target-abc');
+});
+
+test('resolveExamTargetSession enables ÖSYM milestones only for official MEB-AGS 2027 target and formats custom targets', () => {
+  const officialSession = resolveExamTargetSession(DEFAULT_AGS_EXAM_TARGET);
+  assert.equal(officialSession.showOfficialAgsMilestones, true);
+  assert.equal(officialSession.session.examDateIso, AGS_EXAM_DATE_ISO);
+
+  const customTarget = {
+    id: 'yks-2027',
+    title: 'YKS 2027 (TYT)',
+    subtitle: 'Üniversite Sınavı',
+    targetDate: '2027-06-19',
+    targetTime: '10:15',
+  };
+  const customSession = resolveExamTargetSession(customTarget);
+  assert.equal(customSession.showOfficialAgsMilestones, false);
+  assert.equal(customSession.session.targetIso, '2027-06-19T10:15:00+03:00');
+  assert.equal(/planlı derslerin/i.test(customSession.session.examDurationNote), false);
+
+  const parts = computeCountdownParts(
+    customSession.session.targetIso,
+    Date.parse('2027-06-09T10:15:00+03:00'),
+    customSession.session.cycleStartIso
+  );
+  assert.equal(parts.days, 10);
+  assert.match(formatTargetRemainingSummaryTurkish(customSession.session.title, parts), /10 gün/);
+});
+
+test('getNearestUpcomingTarget selects the closest future target and falls back cleanly when all passed', () => {
+  const targets = [
+    DEFAULT_AGS_EXAM_TARGET, // 2027-05-08
+    { id: 'vize', title: 'Vize Haftası', targetDate: '2027-03-15', targetTime: '09:00' },
+    { id: 'past', title: 'Eski Deneme', targetDate: '2026-11-01', targetTime: '10:00' },
+  ];
+  const nowMs = Date.parse('2027-01-10T10:00:00+03:00');
+  const nearest = getNearestUpcomingTarget(targets, nowMs);
+  assert.equal(nearest.target.id, 'vize');
+  assert.ok(nearest.daysLeft !== null && nearest.daysLeft > 60 && nearest.daysLeft < 66);
+
+  const afterAll = getNearestUpcomingTarget(targets, Date.parse('2028-01-01T10:00:00+03:00'));
+  assert.equal(afterAll.target.id, DEFAULT_AGS_EXAM_TARGET.id);
+  assert.equal(afterAll.daysLeft, null);
 });

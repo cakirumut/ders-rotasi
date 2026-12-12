@@ -1,9 +1,11 @@
-import type { CoursePlaylist } from '../types/study';
+import type { CoursePlaylist, ExamTarget } from '../types/study';
 import {
+  addDaysIso,
   computeCourseMetrics,
   computeSchedulePaceSummary,
   generateStudySchedule,
   getTodayIso,
+  parseIsoDate,
 } from './scheduler';
 
 type AgsExamId = 'ags';
@@ -398,3 +400,319 @@ export function buildAgsCourseReadinessSummary(
     items,
   };
 }
+
+// ============================================================================
+// Customizable Exam & Goal Targets
+// ============================================================================
+
+export const MAX_EXAM_TARGETS = 12;
+
+export const DEFAULT_AGS_EXAM_TARGET: ExamTarget = {
+  id: 'meb-ags-2027',
+  title: 'MEB-AGS 2027',
+  subtitle: 'Millî Eğitim Bakanlığı Akademi Giriş Sınavı',
+  targetDate: AGS_EXAM_DATE_ISO,
+  targetTime: '10:15',
+  startDate: '2026-07-26',
+  presetKey: 'ags-2027',
+};
+
+export interface ExamTargetPreset {
+  key: string;
+  label: string;
+  title: string;
+  subtitle: string;
+  defaultTime: string;
+  suggestedOffsetDays: number;
+  fixedDate?: string;
+  fixedStartDate?: string;
+  presetKey?: 'ags-2027';
+}
+
+export const EXAM_TARGET_PRESETS: ExamTargetPreset[] = [
+  {
+    key: 'yks',
+    label: 'YKS',
+    title: 'YKS (TYT / AYT)',
+    subtitle: 'Yükseköğretim Kurumları Sınavı',
+    defaultTime: '10:15',
+    suggestedOffsetDays: 180,
+  },
+  {
+    key: 'kpss',
+    label: 'KPSS',
+    title: 'KPSS Lisans',
+    subtitle: 'Genel Yetenek · Genel Kültür',
+    defaultTime: '10:15',
+    suggestedOffsetDays: 150,
+  },
+  {
+    key: 'ales',
+    label: 'ALES / DGS',
+    title: 'ALES',
+    subtitle: 'Akademik Personel ve Lisansüstü Eğitimi Giriş Sınavı',
+    defaultTime: '10:15',
+    suggestedOffsetDays: 90,
+  },
+  {
+    key: 'vize',
+    label: 'Vize / Final',
+    title: 'Vize Haftası',
+    subtitle: 'Dönem içi sınav haftası hazırlığı',
+    defaultTime: '09:00',
+    suggestedOffsetDays: 30,
+  },
+  {
+    key: 'deneme',
+    label: 'Deneme Sınavı',
+    title: 'Türkiye Geneli Deneme',
+    subtitle: 'Konu eksiği ve tempo kontrol hedefi',
+    defaultTime: '10:00',
+    suggestedOffsetDays: 14,
+  },
+  {
+    key: 'ags-2027',
+    label: 'MEB-AGS 2027',
+    title: 'MEB-AGS 2027',
+    subtitle: 'Millî Eğitim Bakanlığı Akademi Giriş Sınavı',
+    defaultTime: '10:15',
+    suggestedOffsetDays: 150,
+    fixedDate: AGS_EXAM_DATE_ISO,
+    fixedStartDate: '2026-07-26',
+    presetKey: 'ags-2027',
+  },
+];
+
+const ISO_YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+const HH_MM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const TARGET_ID_RE = /^[a-zA-Z0-9_\-]+$/;
+
+const TURKISH_WEEKDAY_NAMES = [
+  'Pazar',
+  'Pazartesi',
+  'Salı',
+  'Çarşamba',
+  'Perşembe',
+  'Cuma',
+  'Cumartesi',
+] as const;
+
+const TURKISH_MONTH_FULL_NAMES = [
+  'Ocak',
+  'Şubat',
+  'Mart',
+  'Nisan',
+  'Mayıs',
+  'Haziran',
+  'Temmuz',
+  'Ağustos',
+  'Eylül',
+  'Ekim',
+  'Kasım',
+  'Aralık',
+] as const;
+
+function formatTurkishDayMonthYear(iso: string): string {
+  const dt = parseIsoDate(iso);
+  return `${dt.getDate()} ${TURKISH_MONTH_FULL_NAMES[dt.getMonth()]} ${dt.getFullYear()}`;
+}
+
+export function sanitizeExamTargetId(raw: unknown, fallback = 'target-1'): string {
+  if (typeof raw === 'string') {
+    const cleaned = raw
+      .trim()
+      .replace(/[^a-zA-Z0-9_\-]/g, '-')
+      .replace(/-+/g, '-')
+      .slice(0, 64);
+    if (cleaned.length >= 1 && TARGET_ID_RE.test(cleaned)) {
+      return cleaned;
+    }
+  }
+  return fallback;
+}
+
+export function sanitizeExamTarget(raw: unknown, idx: number): ExamTarget | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+
+  const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 80) : '';
+  const targetDate = typeof obj.targetDate === 'string' ? obj.targetDate.trim() : '';
+  if (!title || !ISO_YMD_RE.test(targetDate)) return null;
+
+  const subtitle =
+    typeof obj.subtitle === 'string' && obj.subtitle.trim()
+      ? obj.subtitle.trim().slice(0, 140)
+      : undefined;
+
+  const targetTime =
+    typeof obj.targetTime === 'string' && HH_MM_RE.test(obj.targetTime.trim())
+      ? obj.targetTime.trim()
+      : '10:00';
+
+  const startDate =
+    typeof obj.startDate === 'string' && ISO_YMD_RE.test(obj.startDate.trim())
+      ? obj.startDate.trim()
+      : undefined;
+
+  const presetKey = obj.presetKey === 'ags-2027' ? 'ags-2027' : undefined;
+
+  return {
+    id: sanitizeExamTargetId(obj.id, `target-${idx + 1}`),
+    title,
+    ...(subtitle ? { subtitle } : {}),
+    targetDate,
+    targetTime,
+    ...(startDate ? { startDate } : {}),
+    ...(presetKey ? { presetKey } : {}),
+  };
+}
+
+export function sanitizeExamTargets(raw: unknown): ExamTarget[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seenIds = new Set<string>();
+  const out: ExamTarget[] = [];
+
+  for (let i = 0; i < raw.length; i += 1) {
+    if (out.length >= MAX_EXAM_TARGETS) break;
+    const item = sanitizeExamTarget(raw[i], i);
+    if (!item) continue;
+    let uniqueId = item.id;
+    let suffix = 2;
+    while (seenIds.has(uniqueId)) {
+      uniqueId = `${item.id.slice(0, 56)}-${suffix}`;
+      suffix += 1;
+    }
+    seenIds.add(uniqueId);
+    out.push(uniqueId === item.id ? item : { ...item, id: uniqueId });
+  }
+
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Resolves the active exam target list, falling back to the default MEB-AGS 2027 target
+ * whenever the user has not customized targets yet.
+ */
+export function resolveExamTargets(targets?: ExamTarget[] | null): ExamTarget[] {
+  const sanitized = sanitizeExamTargets(targets);
+  if (sanitized && sanitized.length > 0) return sanitized;
+  return [{ ...DEFAULT_AGS_EXAM_TARGET }];
+}
+
+export interface ResolvedExamTargetSession {
+  target: ExamTarget;
+  session: AgsExamSession;
+  cycleStartLabel: string;
+  daysDialMax: number;
+  showOfficialAgsMilestones: boolean;
+}
+
+export function resolveExamTargetSession(target: ExamTarget): ResolvedExamTargetSession {
+  const isOfficialAgs =
+    target.presetKey === 'ags-2027' && target.targetDate === AGS_EXAM_DATE_ISO;
+
+  if (isOfficialAgs) {
+    return {
+      target,
+      session: {
+        ...AGS_EXAM_SESSION,
+        title: target.title,
+        shortTitle: target.title,
+        subtitle: target.subtitle || AGS_EXAM_SESSION.subtitle,
+      },
+      cycleStartLabel: '26 Temmuz 2026 (Önceki AGS)',
+      daysDialMax: 290,
+      showOfficialAgsMilestones: true,
+    };
+  }
+
+  const time = target.targetTime && HH_MM_RE.test(target.targetTime) ? target.targetTime : '10:00';
+  const targetIso = `${target.targetDate}T${time}:00+03:00`;
+  const effectiveStartDate =
+    target.startDate && ISO_YMD_RE.test(target.startDate) && target.startDate < target.targetDate
+      ? target.startDate
+      : addDaysIso(target.targetDate, -180);
+  const cycleStartIso = `${effectiveStartDate}T00:00:00+03:00`;
+
+  const parsedTarget = parseIsoDate(target.targetDate);
+  const weekday = TURKISH_WEEKDAY_NAMES[parsedTarget.getDay()] ?? '';
+  const dateLabel = formatTurkishDayMonthYear(target.targetDate);
+  const dayTimeLabel = weekday ? `${weekday} · Saat ${time}` : `Saat ${time}`;
+  const totalCycleDays = Math.max(14, diffYmdCalendarDays(effectiveStartDate, target.targetDate));
+
+  return {
+    target,
+    session: {
+      id: 'ags',
+      shortTitle: target.title,
+      title: target.title,
+      subtitle: target.subtitle || 'Kişisel sınav ve çalışma hedefi',
+      targetIso,
+      cycleStartIso,
+      examDateIso: target.targetDate,
+      dateLabel,
+      dayTimeLabel,
+      examDurationNote: 'Kişisel sınav ve hedef tarih geri sayımı.',
+      scopeSummary: target.subtitle || 'Kişisel sınav ve çalışma hedefi takibi.',
+    },
+    cycleStartLabel: `${formatTurkishDayMonthYear(effectiveStartDate)} (Başlangıç)`,
+    daysDialMax: Math.min(365, Math.max(30, totalCycleDays)),
+    showOfficialAgsMilestones: false,
+  };
+}
+
+export function formatTargetRemainingSummaryTurkish(
+  title: string,
+  parts: CountdownParts
+): string {
+  if (parts.isPassed) {
+    return parts.isExamDay
+      ? `${title} zamanı geldi. Başarılar dileriz.`
+      : `${title} hedef tarihi geçti.`;
+  }
+  if (parts.days === 0) {
+    return `${title} için ${parts.hours} saat ${parts.minutes} dakika kaldı.`;
+  }
+  const weekPart = parts.approxWeeks >= 1 ? ` (yaklaşık ${parts.approxWeeks} hafta)` : '';
+  return `${title} için ${parts.days} gün ${parts.hours} saat${weekPart} kaldı.`;
+}
+
+export function getNearestUpcomingTarget(
+  targets: ExamTarget[],
+  nowMs: number = Date.now()
+): { target: ExamTarget; daysLeft: number | null } {
+  const list = resolveExamTargets(targets);
+  let nearestUpcoming: { target: ExamTarget; daysLeft: number; totalMs: number } | null = null;
+
+  for (const target of list) {
+    const resolved = resolveExamTargetSession(target);
+    const parts = computeCountdownParts(
+      resolved.session.targetIso,
+      nowMs,
+      resolved.session.cycleStartIso
+    );
+    if (!parts.isPassed) {
+      if (!nearestUpcoming || parts.totalMs < nearestUpcoming.totalMs) {
+        nearestUpcoming = { target, daysLeft: parts.days, totalMs: parts.totalMs };
+      }
+    }
+  }
+
+  if (nearestUpcoming) {
+    return { target: nearestUpcoming.target, daysLeft: nearestUpcoming.daysLeft };
+  }
+  return { target: list[0], daysLeft: null };
+}
+
+export function createCustomExamTargetId(existingIds: string[]): string {
+  const used = new Set(existingIds);
+  const stamp = Date.now().toString(36);
+  let candidate = `target-${stamp}`;
+  let idx = 2;
+  while (used.has(candidate)) {
+    candidate = `target-${stamp}-${idx}`;
+    idx += 1;
+  }
+  return candidate;
+}
+

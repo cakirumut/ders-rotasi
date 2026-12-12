@@ -1,6 +1,12 @@
-import { DEFAULT_CATEGORIES, type CoursePlaylist, type StudyAppState } from '../types/study';
+import {
+  DEFAULT_CATEGORIES,
+  type CoursePlaylist,
+  type DailyLogEntry,
+  type StudyAppState,
+} from '../types/study';
+import { sanitizeExamTargets } from './agsCountdown';
 import { getTodayIso } from './scheduler';
-import { sanitizeCourse } from './storage';
+import { sanitizeCourse, sanitizeCourseId } from './storage';
 
 const BACKUP_FORMAT_VERSION = 1;
 export const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -52,18 +58,34 @@ function normalizeBackupCategories(raw: unknown): string[] {
   return out.length > 0 ? out : [...DEFAULT_CATEGORIES];
 }
 
-function normalizeBackupDailyLog(
-  raw: unknown
-): Record<string, { minutes: number; completedVideos: number }> {
+function normalizeBackupByCourse(raw: unknown): Record<string, number> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const out: Record<string, number> = {};
+  let count = 0;
+  for (const [rawId, rawMin] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 50) break;
+    if (typeof rawMin !== 'number' || !Number.isFinite(rawMin)) continue;
+    const mins = Math.round(rawMin);
+    if (mins <= 0) continue;
+    const id = sanitizeCourseId(rawId, '');
+    if (!id) continue;
+    out[id] = (out[id] ?? 0) + mins;
+    count += 1;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeBackupDailyLog(raw: unknown): Record<string, DailyLogEntry> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const entries = Object.entries(raw as Record<string, unknown>)
     .filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && v && typeof v === 'object')
     .sort(([a], [b]) => b.localeCompare(a))
     .slice(0, 400);
 
-  const out: Record<string, { minutes: number; completedVideos: number }> = {};
+  const out: Record<string, DailyLogEntry> = {};
   for (const [k, rawEntry] of entries) {
     const entry = rawEntry as Record<string, unknown>;
+    const byCourse = normalizeBackupByCourse(entry.byCourse);
     out[k] = {
       minutes:
         typeof entry.minutes === 'number' && Number.isFinite(entry.minutes)
@@ -73,6 +95,7 @@ function normalizeBackupDailyLog(
         typeof entry.completedVideos === 'number' && Number.isFinite(entry.completedVideos)
           ? Math.max(0, Math.round(entry.completedVideos))
           : 0,
+      ...(byCourse ? { byCourse } : {}),
     };
   }
   return out;
@@ -120,6 +143,7 @@ function sanitizeStateForBackup(rawState: Record<string, unknown>): {
 
   const categories = normalizeBackupCategories(rawState.categories);
   const dailyLog = normalizeBackupDailyLog(rawState.dailyLog);
+  const examTargets = sanitizeExamTargets(rawState.examTargets);
   const theme = rawState.theme === 'dark' ? 'dark' : 'light';
 
   return {
@@ -129,6 +153,7 @@ function sanitizeStateForBackup(rawState: Record<string, unknown>): {
       activeCourseId,
       categories,
       dailyLog,
+      ...(examTargets ? { examTargets } : {}),
       theme,
     },
     skippedCourses,

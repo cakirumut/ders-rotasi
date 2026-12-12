@@ -120,14 +120,31 @@ export const DEFAULT_CATEGORIES = [
   'Genel',
 ] as const;
 
+export interface ExamTarget {
+  id: string;
+  title: string;
+  subtitle?: string;
+  targetDate: string; // YYYY-MM-DD
+  targetTime?: string; // HH:MM
+  startDate?: string; // YYYY-MM-DD
+  presetKey?: 'ags-2027';
+}
+
+export interface DailyLogEntry {
+  minutes: number;
+  completedVideos: number;
+  byCourse?: Record<string, number>;
+}
+
 export interface StudyAppState {
   version: number;
   courses: CoursePlaylist[];
   activeCourseId: string | null;
   categories: string[];
-  dailyLog: Record<string, { minutes: number; completedVideos: number }>;
+  dailyLog: Record<string, DailyLogEntry>;
+  examTargets?: ExamTarget[];
   theme: 'light' | 'dark';
   updatedAt?: string;
 }
 
-export type ActiveView = 'home' | 'schedule' | 'videos' | 'studio' | 'tools';
+export type ActiveView = 'home' | 'playlists' | 'schedule' | 'videos' | 'studio' | 'tools';
